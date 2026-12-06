@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { startLocalWorkspaceServer } from '../../src/host/local-http.ts';
+import type { WorkspaceView } from '../../src/browser/port.ts';
+
+async function setup(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'tori-local-http-test-'));
+  mkdirSync(join(root, 'assets'));
+  writeFileSync(join(root, 'index.html'), '<title>Synthetic Tori test</title>');
+  writeFileSync(join(root, 'assets', 'index-test.js'), 'export const pass = true;');
+  writeFileSync(join(root, 'not-allowed.txt'), 'synthetic non-build file');
+  const ids = new Set<string>();
+  let unsubscribeCount = 0;
+  const host = await startLocalWorkspaceServer({ assetsDir: root, createWorkspacePort(id) {
+    ids.add(id);
+    let view: WorkspaceView = {revision: 1, sessions: [], agents: [], sessionId: null, agentId: null, messages: [], run: null};
+    const listeners = new Set<(value: WorkspaceView) => void>();
+    const publish = (patch: Partial<WorkspaceView>) => {
+      view = { ...view, ...patch, revision: view.revision + 1 };
+      for (const listen of listeners) listen(view);
+    };
+    return {
+      read: async () => view,
+      subscribe: (receive) => { listeners.add(receive); return () => { listeners.delete(receive); unsubscribeCount++; }; },
+      selectSession: async (id) => publish({sessionId: id}),
+      selectAgent: async (id) => publish({agentId: id}),
+      send: async (text) => publish({messages: [{id: 'm1', role: 'user', text}]}),
+      stop: async () => publish({run: null}),
+    };
+  } });
+  t.after(async () => { await host.close(); rmSync(root, { recursive: true, force: true }); });
+  const authorize = async (url: string) => {
+    const response = await fetch(url, { redirect: 'manual' });
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('location'), '/');
+    const cookie = response.headers.get('set-cookie')!;
+    assert.match(cookie, /; HttpOnly; SameSite=Strict;/);
+    assert.equal(cookie.includes(url.split('/').at(-1)!), false);
+    return cookie.split(';')[0];
+  };
+  const get = (cookie?: string, path = '/api/workspace') => fetch(host.origin + path, { headers: cookie ? { Cookie: cookie } : {} });
+  const post = (cookie: string | undefined, body: unknown, origin?: string) => fetch(host.origin + '/api/workspace', {
+    method: 'POST', headers: { ...(cookie ? {Cookie: cookie} : {}), ...(origin ? {Origin: origin} : {}), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { host, ids, authorize, get, post, unsubscribeCount: () => unsubscribeCount };
+}
+
+test('requires a one-use local bootstrap, protects assets and denies an unexpected Host', async (t) => {
+  const { host, ids, authorize, get, post } = await setup(t);
+  assert.equal(await get().then((r) => r.status), 401);
+  assert.equal(await post(undefined, {action: 'stop'}, host.origin).then((r) => r.status), 401);
+  assert.equal(await get(undefined, '/').then((r) => r.status), 401);
+  const wrongHost = await new Promise<number | undefined>((resolve, reject) => {
+    request(host.origin + '/api/workspace', { headers: {Host: 'untrusted.invalid'} }, (r) => { resolve(r.statusCode); r.resume(); }).on('error', reject).end();
+  });
+  assert.equal(wrongHost, 421);
+  const cookie = await authorize(host.bootstrapUrl);
+  assert.equal(await fetch(host.bootstrapUrl).then((r) => r.status), 401);
+  assert.equal(ids.size, 1);
+  assert.match(await get(cookie, '/').then((r) => r.text()), /Synthetic Tori test/);
+  assert.equal(await get(cookie, '/assets/index-test.js').then((r) => r.status), 200);
+  assert.equal(await get(cookie, '/not-allowed.txt').then((r) => r.status), 404);
+  assert.equal(await get(cookie, '/assets/%2e%2e%2fnot-allowed.txt').then((r) => r.status), 404);
+});
+
+test('allows only closed same-origin actions, and does not share browser-session selection', async (t) => {
+  const { host, ids, authorize, get, post } = await setup(t);
+  const a = await authorize(host.bootstrapUrl);
+  const b = await authorize(host.issueBootstrapUrl());
+  assert.equal(ids.size, 2);
+  assert.equal(await post(a, {action: 'select-session', id: 'first'}, 'http://evil.invalid').then((r) => r.status), 403);
+  assert.equal(await post(a, {action: 'select-session', id: 'first'}).then((r) => r.status), 403);
+  assert.equal(await post(a, {action: 'stop', threadId: 'foreign'}, host.origin).then((r) => r.status), 400);
+  assert.equal(await post(a, {action: 'send', text: 'x'.repeat(30_000)}, host.origin).then((r) => r.status), 413);
+  const selected = await post(a, {action: 'select-session', id: 'first'}, host.origin).then((r) => r.json());
+  assert.equal(selected.sessionId, 'first');
+  assert.equal(await get(b).then((r) => r.json()).then((v) => v.sessionId), null);
+});
+
+test('streams a named workspace event on connect and after a write; disconnect unsubscribes', async (t) => {
+  const { host, authorize, get, post, unsubscribeCount } = await setup(t);
+  const cookie = await authorize(host.bootstrapUrl);
+  const response = await get(cookie, '/api/workspace/events');
+  assert.match(response.headers.get('content-type')!, /^text\/event-stream/);
+  const reader = response.body!.getReader();
+  const readerText = async () => new TextDecoder().decode((await reader.read()).value);
+  try {
+    assert.match(await readerText(), /^event: workspace\ndata: \{"revision":1,/);
+    const changed = await post(cookie, {action: 'send', text: 'Hi.'}, host.origin).then((r) => r.json());
+    assert.equal(changed.messages[0].text, 'Hi.');
+    assert.match(await readerText(), /^event: workspace\ndata: \{"revision":2,.*Hi\./);
+  } finally { await reader.cancel(); }
+  const end = Date.now() + 1500;
+  while (!unsubscribeCount() && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(unsubscribeCount(), 1);
+});

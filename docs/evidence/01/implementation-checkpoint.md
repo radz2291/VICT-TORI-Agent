@@ -24,3 +24,9 @@ Connect the ordinary browser surface to the selected host. Prove persisted histo
 The exact locked install succeeded on Windows with 419 packages and 255 MiB free afterward. Sixteen app-owned fixture tests passed. The installed VICT Foundry composite built the two declared profiles, published one graph-free release and matched the native App Inspector assembly.
 
 The stock-VICT Svelte production bundle built and a real in-app browser reached the Tori screen. With no host port injected, the screen correctly reports Workspace not connected; no live message, provider summary or Stop was exercised. The programmed model/activation/connection adapter imports from the exact installed Mastra package; actual transport and twice-live-provider proof remain open.
+
+## Connected offline browser checkpoint
+
+On MyTingkap, the same-origin local preview admitted a synthetic message through the installed VICT runtime, displayed the deterministic response and completed run, and kept that message out of the second conversation. This preview uses no provider credentials, network model or tools. Its loopback bootstrap is single-use and creates a private browser session. The 23-test combined app suite passed, including restart persistence, cross-session isolation, and mismatched Stop rejection.
+
+This does not close Stage 01. Normal provider-backed chat, model switching, governed effects, permitted live summaries and browser Stop are not qualified by this run. Live testing requires a provider route and credential permitted for this application; a coding-tool subscription is not assumed to authorize a standalone app.

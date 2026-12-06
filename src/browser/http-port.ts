@@ -1,0 +1,70 @@
+import type { WorkspacePort, WorkspaceView } from './port';
+
+const endpoint = '/api/workspace';
+type Action = { action: 'select-session' | 'select-agent'; id: string } |
+  { action: 'send'; text: string } | { action: 'stop' };
+export class WorkspaceDisconnected extends Error {
+  constructor() { super('Workspace not connected'); this.name = 'WorkspaceDisconnected'; }
+}
+
+/** Same-origin local host transport. Session credentials stay in the host's HttpOnly cookie. */
+export function createHttpWorkspacePort(): WorkspacePort {
+  const listeners = new Set<(view: WorkspaceView) => void>();
+  const disconnected = new Set<() => void>();
+  let events: EventSource | undefined;
+  let checking = false;
+  const disconnect = () => {
+    events?.close();
+    events = undefined;
+    for (const notify of disconnected) notify();
+  };
+  const publish = (view: WorkspaceView) => {
+    for (const notify of listeners) notify(view);
+  };
+  const read = async (action?: Action): Promise<WorkspaceView> => {
+    const response = await fetch(endpoint, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+      ...(action ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) } : {}),
+    });
+    if (response.status === 401) { disconnect(); throw new WorkspaceDisconnected(); }
+    if (!response.ok) throw new Error('Workspace request rejected');
+    return await response.json() as WorkspaceView;
+  };
+  const mutate = async (action: Action): Promise<void> => publish(await read(action));
+  const startEvents = () => {
+    if (events) return;
+    const source = new EventSource(endpoint + '/events');
+    events = source;
+    source.addEventListener('workspace', (event: MessageEvent<string>) => {
+      if (source !== events) return;
+      try { publish(JSON.parse(event.data) as WorkspaceView); } catch { /* Wait for a valid snapshot. */ }
+    });
+    source.onerror = () => {
+      if (checking || source !== events) return;
+      // EventSource does not expose HTTP status; confirm a lost session with the exact GET.
+      checking = true;
+      void read().then(view => { if (source === events) publish(view); }, () => {
+        // A temporary failure is not an authentication failure. EventSource may reconnect.
+      }).finally(() => { checking = false; });
+    };
+  };
+  return {
+    read: () => read(),
+    subscribe(onView, onDisconnected) {
+      listeners.add(onView);
+      if (onDisconnected) disconnected.add(onDisconnected);
+      startEvents();
+      return () => {
+        listeners.delete(onView);
+        if (onDisconnected) disconnected.delete(onDisconnected);
+        if (!listeners.size) { events?.close(); events = undefined; }
+      };
+    },
+    selectSession: id => mutate({ action: 'select-session', id }),
+    selectAgent: id => mutate({ action: 'select-agent', id }),
+    send: text => mutate({ action: 'send', text }),
+    stop: () => mutate({ action: 'stop' }),
+  };
+}

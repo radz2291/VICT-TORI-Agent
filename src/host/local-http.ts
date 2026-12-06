@@ -1,0 +1,217 @@
+import { randomBytes } from 'node:crypto';
+import { readFile, realpath } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { extname, isAbsolute, join, relative, sep } from 'node:path';
+import { TextDecoder } from 'node:util';
+import type { WorkspacePort, WorkspaceView } from '../browser/port.ts';
+
+const LIMIT = 24 * 1024;
+const BOOTSTRAP_TTL = 5 * 60 * 1000;
+const SESSION_TTL = 12 * 60 * 60 * 1000;
+const TYPES: Record<string, string> = {
+  '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+};
+const nonce = () => randomBytes(32).toString('base64url');
+
+type Action = { action: 'select-session' | 'select-agent'; id: string }
+  | { action: 'send'; text: string } | { action: 'stop' };
+
+function actionFrom(input: unknown): Action | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return;
+  const obj = input as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  if (obj.action === 'stop' && keys.length === 1) return { action: 'stop' };
+  if (keys.length !== 2) return;
+  if ((obj.action === 'select-session' || obj.action === 'select-agent')
+      && typeof obj.id === 'string' && obj.id.length <= 128 && /^[a-zA-Z0-9_.:-]+$/.test(obj.id)) {
+    return { action: obj.action, id: obj.id };
+  }
+  if (obj.action === 'send' && typeof obj.text === 'string' && obj.text.trim() && obj.text.length <= 8000) {
+    return { action: 'send', text: obj.text };
+  }
+}
+
+function readAction(req: IncomingMessage): Promise<Action | undefined> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    req.on('data', (chunk: Buffer) => {
+      bytes += chunk.length;
+      if (bytes > LIMIT) { req.pause(); resolve(undefined); return; }
+      chunks.push(chunk);
+    });
+    req.once('error', () => resolve(undefined));
+    req.once('aborted', () => resolve(undefined));
+    req.once('end', () => {
+      try { resolve(actionFrom(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))))); }
+      catch { resolve(undefined); }
+    });
+  });
+}
+
+/** Trusted local launcher: never publish the returned bootstrap URL. */
+export async function startLocalWorkspaceServer(options: {
+  assetsDir: string;
+  createWorkspacePort: (sessionId: string) => WorkspacePort | Promise<WorkspacePort>;
+  port?: number;
+}) {
+  if (!isAbsolute(options.assetsDir)) throw new Error('TORI_ASSETS_UNAVAILABLE');
+  const root = await realpath(options.assetsDir);
+  const cookieName = 'tori_' + randomBytes(8).toString('hex');
+  const bootstraps = new Map<string, number>();
+  const sessions = new Map<string, { port: WorkspacePort; expires: number }>();
+  let origin: string;
+  let host: string;
+  let closed = false;
+
+  function prune() {
+    const now = Date.now();
+    for (const [token, expires] of bootstraps) if (expires <= now) bootstraps.delete(token);
+    for (const [token, session] of sessions) if (session.expires <= now) sessions.delete(token);
+  }
+
+  const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    void handle(req, res).catch(() => {
+      if (res.headersSent) res.destroy(); else respond(res, 500, { error: 'TORI_WORKSPACE_UNAVAILABLE' });
+    });
+  });
+
+  function respond(res: ServerResponse, status: number, body: unknown) {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(body));
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    if (req.headers.host !== host) { respond(res, 421, { error: 'INVALID_HOST' }); return; }
+    if (req.headers.origin && req.headers.origin !== origin) { respond(res, 403, { error: 'INVALID_ORIGIN' }); return; }
+    if (req.headers['sec-fetch-site'] === 'cross-site') { respond(res, 403, { error: 'INVALID_ORIGIN' }); return; }
+    const raw = req.url ?? '';
+    if (!raw.startsWith('/') || raw.startsWith('//')) { respond(res, 404, { error: 'NOT_FOUND' }); return; }
+    const tokenMatch = /^\/bootstrap\/([\w-]{43})$/.exec(raw);
+    prune();
+    if (req.method === 'GET' && tokenMatch) {
+      const token = tokenMatch[1];
+      if (!bootstraps.delete(token) || sessions.size >= 16) { respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return; }
+      const sessionId = nonce();
+      const cookieToken = nonce();
+      const browserPort = await options.createWorkspacePort(sessionId);
+      if (closed) return;
+      sessions.set(cookieToken, { port: browserPort, expires: Date.now() + SESSION_TTL });
+      res.writeHead(303, {
+        Location: '/',
+        'Set-Cookie': cookieName + '=' + cookieToken + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200',
+      });
+      res.end();
+      return;
+    }
+
+    const cookies = (req.headers.cookie ?? '').split(';').map((part) => part.trim());
+    const supplied = cookies.filter((part) => part.startsWith(cookieName + '='));
+    const session = supplied.length === 1 ? sessions.get(supplied[0].slice(cookieName.length + 1)) : undefined;
+    if (!session) { respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return; }
+    const port = session.port;
+
+    if (raw === '/api/workspace') {
+      if (req.method === 'GET') { respond(res, 200, await port.read()); return; }
+      if (req.method === 'POST') {
+        if (req.headers.origin !== origin) { respond(res, 403, { error: 'INVALID_ORIGIN' }); return; }
+        if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) {
+          respond(res, 415, { error: 'JSON_REQUIRED' }); return;
+        }
+        if (Number(req.headers['content-length']) > LIMIT) {
+          res.setHeader('Connection', 'close'); respond(res, 413, { error: 'BODY_TOO_LARGE' }); return;
+        }
+        const action = await readAction(req);
+        if (!action) { res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_ACTION' }); return; }
+        switch (action.action) {
+          case 'select-session': await port.selectSession(action.id); break;
+          case 'select-agent': await port.selectAgent(action.id); break;
+          case 'send': await port.send(action.text); break;
+          case 'stop': await port.stop(); break;
+        }
+        respond(res, 200, await port.read());
+        return;
+      }
+      res.setHeader('Allow', 'GET, POST'); respond(res, 405, { error: 'INVALID_METHOD' }); return;
+    }
+
+    if (req.method === 'GET' && raw === '/api/workspace/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' });
+      res.flushHeaders();
+      let last = -1;
+      let unsubscribe: (() => void) | undefined;
+      const write = (text: string) => { if (!res.destroyed && !res.write(text)) res.destroy(); };
+      const push = (view: WorkspaceView) => {
+        if (res.destroyed || view.revision <= last) return;
+        last = view.revision;
+        write('event: workspace\ndata: ' + JSON.stringify(view) + '\n\n');
+      };
+      const heartbeat = setInterval(() => {
+        if (session.expires <= Date.now()) { res.end(); return; }
+        write(': heartbeat\n\n');
+      }, 15_000);
+      res.once('close', () => { clearInterval(heartbeat); unsubscribe?.(); });
+      unsubscribe = port.subscribe(push);
+      if (res.destroyed) { unsubscribe?.(); return; }
+      push(await port.read());
+      return;
+    }
+
+    if (req.method === 'GET' && (raw === '/' || /^\/assets\/[A-Za-z0-9_-]+\.[a-z0-9]+$/.test(raw))) {
+      const type = raw === '/' ? 'text/html; charset=utf-8' : TYPES[extname(raw)];
+      if (type) {
+        // Resolve links before reading. Only build files inside the selected root are served.
+        const candidate = await realpath(join(root, raw === '/' ? 'index.html' : raw.slice(1))).catch(() => undefined);
+        if (candidate) {
+          const inside = relative(root, candidate);
+          if (inside && inside !== '..' && !inside.startsWith('..' + sep) && !isAbsolute(inside)) {
+            res.setHeader('Content-Type', type);
+            res.end(await readFile(candidate));
+            return;
+          }
+        }
+      }
+    }
+    respond(res, 404, { error: 'NOT_FOUND' });
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: Error) => reject(error);
+    server.once('error', onError);
+    server.listen({ host: '127.0.0.1', port: options.port ?? 0, exclusive: true }, () => {
+      server.removeListener('error', onError);
+      const address = server.address();
+      if (!address || typeof address === 'string') { reject(new Error('TORI_LOCAL_SERVER_UNAVAILABLE')); return; }
+      host = '127.0.0.1:' + address.port;
+      origin = 'http://' + host;
+      resolve();
+    });
+  });
+
+  function issueBootstrapUrl() {
+    prune();
+    if (closed || bootstraps.size >= 16) throw new Error('TORI_BOOTSTRAP_UNAVAILABLE');
+    const token = nonce();
+    bootstraps.set(token, Date.now() + BOOTSTRAP_TTL);
+    return origin + '/bootstrap/' + token;
+  }
+
+  return {
+    origin, bootstrapUrl: issueBootstrapUrl(), issueBootstrapUrl,
+    close: async () => {
+      closed = true;
+      bootstraps.clear();
+      sessions.clear();
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+        server.closeAllConnections();
+      });
+    },
+  };
+}

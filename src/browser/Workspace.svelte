@@ -9,6 +9,7 @@
   let { port }: { port?: WorkspacePort } = $props();
   let view = $state.raw<WorkspaceView>();
   let error = $state('');
+  let disconnected = $state(false);
   let draft = $state('');
   let pending = $state(false);
   let session = $derived(view?.sessions.find(item => item.id === view?.sessionId));
@@ -19,14 +20,14 @@
     if (!port) return;
     let mounted = true;
     const accept = (next: WorkspaceView) => {
-      if (!mounted || (view && next.revision <= view.revision)) return;
+      if (!mounted || disconnected || (view && next.revision <= view.revision)) return;
       if (view?.sessionId !== next.sessionId) draft = '';
       view = next;
     };
-    const fail = () => { if (mounted && !view) error = 'Could not open your private workspace.'; };
+    const fail = () => { if (mounted && !disconnected && !view) error = 'Could not open your private workspace.'; };
     let unsubscribe: (() => void) | undefined;
     try {
-      unsubscribe = port.subscribe(accept);
+      unsubscribe = port.subscribe(accept, () => { disconnected = true; view = undefined; draft = ""; error = ""; });
       void port.read().then(accept, fail);
     } catch { fail(); }
     return () => { mounted = false; unsubscribe?.(); };
@@ -35,7 +36,7 @@
     if (pending) return;
     error = '';
     pending = true;
-    try { await action(); } catch { error = failure; } finally { pending = false; }
+    try { await action(); } catch { if (!disconnected) error = failure; } finally { pending = false; }
   }
   function select(kind: 'agent' | 'session', id: string) {
     const host = port;
@@ -59,7 +60,7 @@
 
 <main>
   <header>
-    <div><small>Private workspace</small><h1>Tori</h1></div>
+    <div><small>Private workspace</small><h1>Tori</h1>{#if view?.qualificationMode === "synthetic"}<small class="qualification">Synthetic qualification</small>{/if}</div>
     {#if view}
       <ControlScope>
         <div class="selectors">
@@ -80,7 +81,7 @@
     {/if}
   </header>
   {#if error}<p role="alert">{error}</p>{/if}
-  {#if !port}
+  {#if !port || disconnected}
     <h2>Workspace not connected</h2><p>Open Tori through its local host to access your private conversations.</p>
   {:else if view}
     <div class="desk">
@@ -122,7 +123,7 @@
   main{max-width:78rem;margin:auto;padding:clamp(.8rem,3vw,2rem)}
   header{display:flex;justify-content:space-between;align-items:end;gap:1rem;border-bottom:1px solid #dadbd6;padding-bottom:1rem}
   h1{margin:.2rem 0 0;letter-spacing:-.04em;font-size:clamp(1.9rem,5vw,3rem)}
-  small{color:#4b5753}
+  small{color:#4b5753}.qualification{display:inline-block;padding:.25rem .5rem;background:#e7e8e1;border-radius:.3rem}
   .selectors{display:flex;gap:.75rem;flex-wrap:wrap}
   .picker{display:grid;gap:.25rem;min-width:8rem;font-size:.85rem}
   .desk{display:flex;gap:1rem;padding-top:1rem}

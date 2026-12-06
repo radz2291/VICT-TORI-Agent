@@ -1,5 +1,6 @@
 export interface WorkspaceView {
   revision: number;
+  qualificationMode?: 'synthetic';
   sessions: readonly { id: string; title: string }[];
   agents: readonly { id: string; title: string }[];
   sessionId: string | null;
@@ -16,7 +17,7 @@ export interface WorkspaceView {
 }
 export interface WorkspacePort {
   read(): Promise<WorkspaceView>;
-  subscribe(onView: (view: WorkspaceView) => void): () => void;
+  subscribe(onView: (view: WorkspaceView) => void, onDisconnected?: () => void): () => void;
   selectSession(id: string): Promise<void>;
   selectAgent(id: string): Promise<void>;
   /** Resolves on admission, not after the response. */

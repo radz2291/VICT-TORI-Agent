@@ -1,0 +1,150 @@
+import { randomUUID } from 'node:crypto';
+import type { AgentTurnStartResult } from '@victframework/control';
+import type { AgentStreamHub, AgentTurnRecord } from '@victframework/runtime';
+import type { WorkspacePort, WorkspaceView } from '../browser/port.ts';
+
+type Message = WorkspaceView['messages'][number];
+type RunView = NonNullable<WorkspaceView['run']>;
+type Tool = RunView['tools'][number];
+
+export interface WorkspaceRuntime {
+  sessions(): readonly {id:string;title:string;profileId:string}[];
+  readonly agents:readonly {id:string;title:string}[];
+  readonly hub:AgentStreamHub;
+  history(sessionId:string):Promise<readonly Message[]>;
+  start(sessionId:string,text:string):Promise<AgentTurnStartResult>;
+  stop(sessionId:string,turnId:string):Promise<unknown>;
+}
+
+function phase(status:AgentTurnRecord['status']):RunView['phase'] {
+  if(status==='completed'||status==='cancelled'||status==='failed')return status;
+  return status==='blocked'?'interrupted':'running';
+}
+interface Run {
+  turn:AgentTurnRecord;
+  baseline:readonly Message[];
+  user:Message;
+  answer:string;
+  phase:RunView['phase'];
+  tools:Map<string,Tool>;
+  subscriberId:string;
+}
+const MAX_TEXT=48_000;
+
+/** Bounded app projection over authoritative VICT run and conversation ports. */
+export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:'synthetic'}={}){
+  const runs=new Map<string,Run>();
+  const starting=new Set<string>();
+  const listeners=new Set<()=>void>();
+  let revision=0;
+  function changed(){
+    revision++;
+    for(const notify of listeners){try{notify();}catch{/* Consumer exceptions cannot alter run state. */}}
+  }
+
+  return function createPort(_browserSessionId:string):WorkspacePort {
+    let selected=runtime.sessions()[0]?.id??null;
+    async function read():Promise<WorkspaceView>{
+      const rev=revision;
+      const sessions=runtime.sessions();
+      const session=sessions.find(s=>s.id===selected);
+      // Capture selection and active run before awaiting durable history.
+      const id=session?.id??null;
+      const run=id===null?undefined:runs.get(id);
+      const running=run?.phase==='running';
+      const history=id===null?[]:running?run.baseline:await runtime.history(id);
+      const draft = running && run.answer !== '' ? [{id:run.turn.turnId+':assistant',role:'assistant' as const,text:run.answer}] : [];
+      return {
+        revision:rev,
+        ...(opts.qualificationMode===undefined?{}:{qualificationMode:opts.qualificationMode}),
+        sessions:sessions.map(({id,title})=>({id,title})),agents:runtime.agents,
+        sessionId:id,agentId:session?.profileId??null,
+        messages:running?[...history,run.user,...draft]:history,
+        run:run?{id:run.turn.turnId,phase:run.phase,activity:[
+          {id:run.turn.turnId+':admitted',label:'Admitted by VICT'},
+          ...(running?[]:[{id:run.turn.turnId+':closed',label:'Run '+run.phase}]),
+        ],tools:[...run.tools.values()]}:null,
+      };
+    }
+    return {
+      read,
+      subscribe(onView){
+        let active=true, queued=false, publishing=false;
+        const publish=()=>{
+          queued=true;
+          if(publishing)return;
+          publishing=true;
+          void (async()=>{
+            try{
+              while(active&&queued){
+                queued=false;
+                const view=await read();
+                if(active&&!queued)onView(view);
+              }
+            }catch{/* An unavailable view is retried by the next read/change. */}
+            finally{publishing=false;if(active&&queued)publish();}
+          })();
+        };
+        listeners.add(publish);
+        publish();
+        return ()=>{active=false;listeners.delete(publish);};
+      },
+      async selectSession(id){
+        if(!runtime.sessions().some(s=>s.id===id))throw new Error('TORI_SESSION_UNAVAILABLE');
+        selected=id;changed();
+      },
+      async selectAgent(id){
+        if(!runtime.agents.some(a=>a.id===id))throw new Error('TORI_AGENT_UNAVAILABLE');
+        const session=runtime.sessions().find(s=>s.profileId===id);
+        if(!session)throw new Error('TORI_AGENT_UNAVAILABLE');
+        selected=session.id;changed();
+      },
+      async send(text){
+        const id=selected;
+        if(id===null||!text.trim()||text.length>MAX_TEXT||starting.has(id)||runs.get(id)?.phase==='running')
+          throw new Error('TORI_TURN_UNAVAILABLE');
+        starting.add(id);
+        try{
+          const baseline=await runtime.history(id);
+          const {turn,outcomePromise}=await runtime.start(id,text);
+          const run:Run={turn,baseline,user:{id:turn.turnId+':user',role:'user',text},
+            answer:'',phase:'running',tools:new Map(),subscriberId:randomUUID()};
+          runs.set(id,run);changed();
+          async function settle(settled:AgentTurnRecord|undefined){
+            if(runs.get(id)!==run)return;
+            run.phase=settled?phase(settled.status):'interrupted';
+            if(run.phase==='running')run.phase='interrupted';
+            // Never retain draft text after VICT settles; the next view reads the real history.
+            run.answer='';run.baseline=[];run.user={id:run.user.id,role:'user',text:''};
+            runtime.hub.unsubscribe(turn.streamId,run.subscriberId);changed();
+          }
+          // Snapshot live events from the installed VICT hub; no secondary provider dispatch.
+          let subscription:Promise<void>;
+          try{
+            subscription=runtime.hub.subscribe(turn.streamId,{subscriberId:run.subscriberId,deliver(event){
+              if(runs.get(id)!==run||run.phase!=='running'||event.turnId!==turn.turnId||
+                 event.streamId!==turn.streamId||event.threadId!==turn.threadId||event.actorId!==turn.actorId)return true;
+              if(event.kind==='text.delta')run.answer=(run.answer+event.delta).slice(0,MAX_TEXT);
+              if(event.kind==='tool.requested'||event.kind==='tool.started'||event.kind==='tool.completed'||event.kind==='tool.failed'){
+                const state=event.kind==='tool.requested'?'pending':event.kind==='tool.started'?'running':
+                  event.kind==='tool.completed'?'completed':'error';
+                if(run.tools.size<64||run.tools.has(event.toolCallId))
+                  run.tools.set(event.toolCallId,{id:event.toolCallId,label:event.toolName,state});
+              }
+              changed();return true;
+            }});
+          }catch{subscription=Promise.resolve();}
+          // Start may settle before replay has attached. Either way, remove the subscription after both.
+          void subscription.catch(()=>undefined).then(()=>outcomePromise).then(settle,()=>settle(undefined));
+        }finally{starting.delete(id);}
+      },
+      async stop(){
+        const id=selected;
+        if(id===null)throw new Error('TORI_TURN_UNAVAILABLE');
+        const run=runs.get(id);
+        if(!run||run.phase!=='running')throw new Error('TORI_TURN_UNAVAILABLE');
+        await runtime.stop(id,run.turn.turnId);
+      },
+    };
+  };
+}
