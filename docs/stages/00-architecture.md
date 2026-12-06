@@ -1,8 +1,8 @@
 # Stage 00 · Architecture and framework alignment
 
-**Closure candidate · 7 December 2026 · final owner review pending**
+**Closed · 7 December 2026 (MYT) · verified with non-blocking observations**
 
-The owner accepted the initial architecture subject to five amendments, then added the native reasoning requirement for Stage 01. This candidate records the six changes in the official [Tori repository](https://github.com/radz2291/VICT-TORI-Agent). The review branch is `codex/tori-stage-00-closure`, based on the initial README commit `0574e6a0d73bb0cbd9049e36df6c42144997d3a5`. Review the exact commit containing this record.
+The owner accepted the initial architecture subject to five amendments, then added the native reasoning requirement for Stage 01. This candidate records the six changes in the official [Tori repository](https://github.com/radz2291/VICT-TORI-Agent). The review branch is `codex/tori-stage-00-closure`, based on the initial README commit `0574e6a0d73bb0cbd9049e36df6c42144997d3a5`. Accepted source reviewed: [`bfbc58d`](https://github.com/radz2291/VICT-TORI-Agent/commit/bfbc58dbef18efce1f8437e69c60a279faf52cae).
 
 ## Amendment trace
 
@@ -21,6 +21,6 @@ The owner accepted the initial architecture subject to five amendments, then add
 - The [Stage 00 evidence](../evidence/00/README.md) records an exact installed rerun of the seven synthetic probes and separate reproductions of the three native composer refusals. It identifies the VICT mount and Foundry source and records the observed native Mastra reasoning lifecycle and the public VICT stream boundary.
 - The [master specification](../architecture/MASTER-SPEC.md) is canonical. The [decision record](../architecture/DECISIONS.md) explains owner amendments, and [STATE.md](../../STATE.md) records authority and the next handoff.
 
-## Final review gate
+## Final disposition
 
-Review the amendment-to-acceptance links, the current VICT and Mastra pins, and the reproduction evidence. This is an architecture and repository closure candidate. Live model behavior and reasoning, concurrent product execution, support for multiple native contributions and the installed Foundry loop remain stage-specific proofs. Record the owner verdict here and update [STATE.md](../../STATE.md). Stage 01 starts after final acceptance, using the [scoped handoff](01-minimal-core.md).
+The six amendments are accepted and traceable to the stage gates. The owner authorized Stage 00 closure and delivery of Stages 01–06 in sequence. This closes the architecture and repository foundation only. The recorded synthetic probes and upstream source findings are baseline evidence, not qualification of the product. Live distinct models, isolated overlapping runs, provider-approved reasoning and browser cancellation remain required in the [Stage 01 handoff](01-minimal-core.md).
