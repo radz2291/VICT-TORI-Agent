@@ -68,7 +68,7 @@
 
 <main>
   <header>
-    <div><small>Private workspace</small><h1>Tori</h1>{#if view?.qualificationMode === "synthetic"}<small class="qualification">Synthetic qualification</small>{/if}</div>
+    <div><small>Private workspace</small><h1>Tori</h1>{#if view?.qualificationMode}<small class="qualification">{view.qualificationMode === 'synthetic' ? 'Synthetic qualification' : 'ChatGPT plan qualification'}</small>{/if}</div>
     {#if view}
       <ControlScope>
         <div class="selectors">

@@ -9,8 +9,8 @@ import { AgentTurnService } from '@victframework/control';
 import {
   conversationIdForThreadId, createDedicatedMastraStore, createDeterministicOfflineModel,
   createGovernedMemoryDeletionPort, MastraConversationExportPort, MASTRA_ADAPTER_COMPATIBILITY,
-  OFFLINE_MODEL_ID, OFFLINE_MODEL_IDENTITY, OFFLINE_MODEL_PROVIDER, prepareMastraTurnExecutor,
-  type MastraTurnExecutorDeps,
+  OFFLINE_MODEL_ID, OFFLINE_MODEL_PROVIDER, prepareMastraTurnExecutor,
+  type MastraProductAgentConfig, type MastraTurnExecutorDeps,
 } from '@victframework/mastra';
 import { AgentProfileRegistry, AgentStreamHub, authenticatedActorContext } from '@victframework/runtime';
 import { checked, scaffold } from '@victframework/scaffolder/composite';
@@ -19,10 +19,7 @@ import { createSqliteAgentControlStores } from '@victframework/store-sqlite';
 import { createToriAdmissionResolver } from './admission.ts';
 import { openToriProductState } from './product-state.ts';
 
-const OWNER = 'tori.fixture.owner';
-const APP = 'tori.stage01-fixture';
-const ALIAS = 'tori-local-native-fixture';
-const agents = Object.freeze([
+const OFFLINE_AGENTS = Object.freeze([
   Object.freeze({ id:'tori', title:'Tori' }),
   Object.freeze({ id:'tori.reviewer', title:'Reviewer' }),
 ]);
@@ -31,24 +28,37 @@ const common = {
   memoryPolicy:{id:'tori.fixture.memory',revision:'1'},
 };
 
-async function prepareMount(directory:string) {
-  const modules = ['declarations/tori.yaml', 'declarations/reviewer.yaml'];
+type NativeModelFactory = MastraProductAgentConfig['modelFactory'];
+type ModelPin = Parameters<NativeModelFactory>[0];
+type Route = {
+  readonly provider: string;
+  readonly modelId: string;
+  readonly connectionId: string;
+  readonly createModel?: NativeModelFactory;
+};
+
+async function prepareMount(directory:string, context:{
+  appId:string; alias:string; name:string; agents:readonly {id:string; title:string}[];
+  route:Route; instructions:string;
+}) {
+  const {appId,alias,name,agents,route,instructions}=context;
+  const modules = agents.map((_agent,i) => i===0?'declarations/tori.yaml':'declarations/reviewer.yaml');
   const refs = agents.map(({id})=>({id,revision:'1'}));
   scaffold(directory,{
-    app:{format:'vict-composite@1',app:{id:APP,name:'Tori local qualification fixture',revision:'1',composition:{}},modules},
+    app:{format:'vict-composite@1',app:{id:appId,name,revision:'1',composition:{}},modules},
     fragments:refs.map((ref,i)=>[modules[i]!,{
       id:i===0?'tori':'reviewer',
       ...(i===0?{routes:[{id:'home',path:'/',screenId:'fixture'}],
         screens:[{id:'fixture',title:'Tori qualification fixture',layout:[]}]}:{}),
       agents:[{schema:AGENT_PROFILE_SCHEMA,...ref,...common,
-        modelProfile:{id:'fixture-model',revision:'1',provider:OFFLINE_MODEL_PROVIDER,routerModel:OFFLINE_MODEL_IDENTITY},
+        modelProfile:{id:route.createModel?'qualification-model':'fixture-model',revision:'1',provider:route.provider,routerModel:route.provider+'/'+route.modelId},
         generation:{},turnPolicy:{maxSteps:1,maxToolCalls:0,onLimit:'fail-closed'},adapter:MASTRA_ADAPTER_COMPATIBILITY}],
     }]),
   },{});
   const {candidate,plan}=checked(directory,{});
   const registry=new AgentProfileRegistry();
   registry.installArtifacts([
-    {kind:'instructions',...common.instructions,text:'Synthetic qualification only. No live provider or external tools.'},
+    {kind:'instructions',...common.instructions,text:instructions},
     {kind:'memory-policy',...common.memoryPolicy,
       config:{lastMessages:4,workingMemory:{enabled:false},semanticRecall:false}},
   ]);
@@ -61,14 +71,14 @@ async function prepareMount(directory:string) {
   const dataAdapter=createInMemoryApplicationData([]);
   const noWorkflow=async()=>{throw new Error('TORI_FIXTURE_WORKFLOW_DENIED');};
   const mount:NativeApplicationMount={
-    deploymentRef:ALIAS,plan,renderer,dataAdapter,contracts:[],workflows:[],
-    releaseManifest:{schema:APPLICATION_RELEASE_SCHEMA,applicationId:APP,applicationRevision:'1',
+    deploymentRef:alias,plan,renderer,dataAdapter,contracts:[],workflows:[],
+    releaseManifest:{schema:APPLICATION_RELEASE_SCHEMA,applicationId:appId,applicationRevision:'1',
       applicationVersion:plan.applicationVersion,renderer:{id:renderer.id,revision:renderer.revision},
       dataAdapter:{id:dataAdapter.id,revision:dataAdapter.revision},victCompatibility:'^0.1.0',
       activation:{kind:'policy',selection:'latest'}},
     runtime:{readSelection:noWorkflow,readActivationIdentity:noWorkflow},
   };
-  const host=createNativeApplicationHost({appId:APP,alias:ALIAS,graphIds:[],authorize:()=>undefined});
+  const host=createNativeApplicationHost({appId,alias,graphIds:[],authorize:()=>undefined});
   const selection=await host.publish(prepareNativeAgentApplicationAssembly({
     mount,declaredAgentProfiles:refs,agentActivations:activations,contractRefs:[],capabilityRefs:[],
   }),null);
@@ -82,18 +92,53 @@ export interface FixtureMessage {
   readonly author?:string;
 }
 
-/** Explicit local fixture only: real VICT/Mastra/SQLite, deterministic synthetic replies, no tools or provider. */
-export async function openNativeFixture(options:{
-  readonly directory:string;readonly vaultKey:Uint8Array;
-  /** Optional synthetic test barrier. The actual turn cancellation signal must reach the model. */
+interface RuntimeOptions {
+  readonly directory:string;
+  readonly vaultKey:Uint8Array;
+  /** Synthetic test barrier. The actual turn cancellation signal must reach the model. */
   readonly beforeStream?:(profileId:string,signal:AbortSignal|undefined)=>Promise<void>;
+}
+
+/** Explicit local fixture only: no external provider or tools. */
+export function openNativeFixture(options:RuntimeOptions) {
+  return openQualificationRuntime(options, {
+    provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
+  });
+}
+
+/**
+ * One local text-only native qualification profile. The trusted launcher must
+ * first verify app-specific plan consent and model availability. No fixture
+ * fallback, no token in the declaration or settings, and no second agent loop.
+ */
+export function openNativeChatGPTPlanQualification(options:Omit<RuntimeOptions,'beforeStream'> & {
+  readonly modelId:string; readonly createModel:NativeModelFactory;
 }) {
-  const product=openToriProductState({...options,ownerActorId:OWNER,catalog:{routes:[],modes:[]}});
+  if(!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/.test(options.modelId) ||
+     typeof options.createModel !== 'function') throw new Error('TORI_PLAN_MODEL_NOT_APPROVED');
+  return openQualificationRuntime(options,{
+    provider:'openai-chatgpt-plan',modelId:options.modelId,connectionId:'qualification.chatgpt-plan',
+    createModel:options.createModel,
+  });
+}
+
+async function openQualificationRuntime(options:RuntimeOptions,route:Route){
+  const plan=route.createModel!==undefined;
+  const agents=plan?OFFLINE_AGENTS.slice(0,1):OFFLINE_AGENTS;
+  const appId=plan?'tori.stage01-plan-qualification':'tori.stage01-fixture';
+  const ownerId=plan?'tori.qualification.owner':'tori.fixture.owner';
+  const database=plan?'plan-control.sqlite':'fixture-control.sqlite';
+  const product=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
+    ownerActorId:ownerId,catalog:{routes:[],modes:[]}});
   let control:ReturnType<typeof createSqliteAgentControlStores>|undefined;
   let memory:Awaited<ReturnType<typeof createDedicatedMastraStore>>|undefined;
   try {
-    const native=await prepareMount(mkdtempSync(join(options.directory,'native-release-')));
-    const controlPath=join(options.directory,'fixture-control.sqlite');
+    const native=await prepareMount(mkdtempSync(join(options.directory,'native-release-')),{
+      appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',name:plan?'Tori ChatGPT plan qualification':'Tori local qualification fixture',
+      agents,route,instructions:plan?'You are Tori. Respond concisely to the owner. No external tools are enabled.':
+        'Synthetic qualification only. No live provider or external tools.',
+    });
+    const controlPath=join(options.directory,database);
     const previous=lstatSync(controlPath,{throwIfNoEntry:false});
     if(previous && (!previous.isFile() || previous.isSymbolicLink())) throw new Error('TORI_FIXTURE_STATE_DENIED');
     const stores=control=createSqliteAgentControlStores({path:controlPath});
@@ -101,13 +146,13 @@ export async function openNativeFixture(options:{
     const dedicated=memory=await createDedicatedMastraStore({
       dataDir:options.directory,retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
     });
-    const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:dedicated.store,actorId:OWNER});
-    const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:OWNER,threadCoordinator});
-    const actorRecord={actorId:OWNER,status:'active' as const,roles:[],createdAt:Date.now(),
+    const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:dedicated.store,actorId:ownerId});
+    const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:ownerId,threadCoordinator});
+    const actorRecord={actorId:ownerId,status:'active' as const,roles:[],createdAt:Date.now(),
       scopes:['agent.turn.start','run.read']};
-    const existingActor=await stores.actors.get(OWNER);
+    const existingActor=await stores.actors.get(ownerId);
     if(!existingActor) await stores.actors.upsert(actorRecord);
-    const actor=authenticatedActorContext(await stores.actors.get(OWNER),OWNER);
+    const actor=authenticatedActorContext(await stores.actors.get(ownerId),ownerId);
     const owner=product.forOwner(actor);
     const selectedSessions=agents.map(agent=>{
       const matches=owner.listSessions().filter(s=>s.profileId===agent.id);
@@ -138,8 +183,17 @@ export async function openNativeFixture(options:{
           return model.doStream(request);
         },
       };
+      const modelFactory=(pin:ModelPin)=>{
+        if(pin.provider!==route.provider||pin.routerModel!==route.provider+'/'+route.modelId||
+          pin.providerCredentialVar!==undefined) throw new Error('TORI_QUALIFICATION_MODEL_PIN_MISMATCH');
+        if(!plan) return selectedModel;
+        const supplied=route.createModel!(pin);
+        if(!supplied || typeof supplied!=='object' || !('provider' in supplied) || supplied.provider!==route.provider ||
+          !('modelId' in supplied) || supplied.modelId!==route.modelId) throw new Error('TORI_PLAN_MODEL_PIN_MISMATCH');
+        return supplied;
+      };
       return prepareMastraTurnExecutor({stores,activation,hub,capabilityBridge,allowedTools:[],
-        agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:"never"}},modelFactory:()=>selectedModel},
+        agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:"never"}},modelFactory},
       }).executor;
     });
     const service=new AgentTurnService({stores,resolveAdmission:createToriAdmissionResolver({
@@ -147,7 +201,7 @@ export async function openNativeFixture(options:{
         const current=native.host.current();
         const assembly=current?.assembly;
         if(assembly?.schema!=='vict.native-agent-application-assembly@1' || current?.generation!==native.selection.generation) return;
-        return {applicationId:APP,applicationReleaseVersion:native.selection.releaseVersion,
+        return {applicationId:appId,applicationReleaseVersion:native.selection.releaseVersion,
           // This fixture publishes exactly once; the opaque generation is verified above.
           releaseSelectionRevision:1,agentActivations:assembly.agentActivations};
       },
@@ -162,12 +216,16 @@ export async function openNativeFixture(options:{
         if(requester.actorId!==actor.actorId) return;
         const activation=native.host.current()?.assembly?.agentActivations?.find(a=>a.id===session.profileId);
         if(!activation) return;
-        return {selectionId:'fixture.'+session.profileId,settingsRevision:'1',policyRevision:'1',profileId:session.profileId,
-          targetActivationVersion:activation.activationVersion,providerConnectionId:'fixture.offline',
-          providerId:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,behaviorMode:'fixture-no-tools',
+        return {selectionId:(plan?'qualification.':'fixture.')+session.profileId,settingsRevision:'1',policyRevision:'1',profileId:session.profileId,
+          targetActivationVersion:activation.activationVersion,providerConnectionId:route.connectionId,
+          providerId:route.provider,modelId:route.modelId,behaviorMode:plan?'qualification-no-tools':'fixture-no-tools',
           requestedTools:[],permittedTools:[]};
       },
-      prepareExecutor(binding){return executors.find(e=>e.activationVersion===binding.activationVersion);},
+      prepareExecutor(binding){
+        if(binding.providerId!==route.provider || binding.modelId!==route.modelId ||
+           binding.providerConnectionId!==route.connectionId || binding.allowedTools.length) return;
+        return executors.find(e=>e.activationVersion===binding.activationVersion);
+      },
     }),ids:{turnId:randomUUID,streamId:randomUUID,invocationId:randomUUID,approvalId:randomUUID,
       idempotencyKey:randomUUID,cancelId:randomUUID}});
     await service.reconcileAfterRestart();

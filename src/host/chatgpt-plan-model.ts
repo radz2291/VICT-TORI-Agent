@@ -1,0 +1,269 @@
+/**
+ * Bounded text-only ChatGPT plan model for VICT's native Mastra model factory.
+ * The caller supplies an access-token resolver backed by app-specific consent.
+ * No sign-in state, API keys, arbitrary destinations, or response logs live here.
+ */
+export const CHATGPT_PLAN_PROVIDER = 'openai-chatgpt-plan';
+const endpoint = 'https://api.openai.com/v1/responses';
+const maxFrame = 512 * 1024;
+const maxAnswer = 128 * 1024;
+const maxPrompt = 256 * 1024;
+const maxEvents = 20_000;
+
+type Role = 'developer' | 'user' | 'assistant';
+type Message = { role: string; content: unknown };
+type Call = {
+  prompt: readonly Message[];
+  tools?: readonly unknown[];
+  toolChoice?: { type: string };
+  responseFormat?: { type: string };
+  abortSignal?: AbortSignal;
+};
+type Usage = {
+  inputTokens: { total: number | undefined; noCache: number | undefined; cacheRead: number | undefined; cacheWrite: undefined };
+  outputTokens: { total: number | undefined; text: number | undefined; reasoning: number | undefined };
+};
+type Part =
+  | { type: 'stream-start'; warnings: [] }
+  | { type: 'response-metadata'; modelId: string }
+  | { type: 'text-start' | 'text-end'; id: string }
+  | { type: 'text-delta'; id: string; delta: string }
+  | { type: 'finish'; finishReason: 'stop'; usage: Usage };
+
+type JsonObject = Record<string, unknown>;
+const obj = (value: unknown): JsonObject | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as JsonObject : undefined;
+const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+const fail = (code: 'UNSUPPORTED' | 'AUTH_REQUIRED' | 'FAILED' | 'CANCELLED' | 'MODEL_MISMATCH') =>
+  new Error('TORI_CHATGPT_PLAN_' + code);
+const abortIfNeeded = (signal: AbortSignal) => { if (signal.aborted) throw fail('CANCELLED'); };
+
+function textInput(call: Call): Array<{ role: Role; content: string }> {
+  if (call.tools?.length || (call.toolChoice && !['auto', 'none'].includes(call.toolChoice.type)) ||
+      (call.responseFormat && call.responseFormat.type !== 'text') ||
+      !Array.isArray(call.prompt) || !call.prompt.length) throw fail('UNSUPPORTED');
+  let size = 0;
+  let hasUser = false;
+  const input = call.prompt.map<{ role: Role; content: string }>(message => {
+    const { role, content } = message;
+    if (role !== 'system' && role !== 'user' && role !== 'assistant') throw fail('UNSUPPORTED');
+    if (role === 'user') hasUser = true;
+    const value = role === 'system' && typeof content === 'string'
+      ? content
+      : Array.isArray(content) && content.length
+        ? content.map((part: unknown) => {
+            const item = obj(part);
+            if (!item || item.type !== 'text' || typeof item.text !== 'string') throw fail('UNSUPPORTED');
+            return item.text;
+          }).join('')
+        : undefined;
+    if (value === undefined || (size += value.length) > maxPrompt) throw fail('UNSUPPORTED');
+    return { role: role === 'system' ? 'developer' as const : role, content: value };
+  });
+  if (!hasUser) throw fail('UNSUPPORTED');
+  return input;
+}
+
+function usageFor(response: JsonObject): Usage {
+  const raw = obj(response.usage);
+  const input = count(raw?.input_tokens);
+  const cached = count(obj(raw?.input_tokens_details)?.cached_tokens);
+  const output = count(raw?.output_tokens);
+  const reasoning = count(obj(raw?.output_tokens_details)?.reasoning_tokens);
+  return {
+    inputTokens: { total: input, noCache: input !== undefined && cached !== undefined && cached <= input ? input - cached : undefined, cacheRead: cached, cacheWrite: undefined },
+    outputTokens: { total: output, text: output !== undefined && reasoning !== undefined && reasoning <= output ? output - reasoning : undefined, reasoning },
+  };
+}
+
+/** Separate SSE framing from provider projection; never return an upstream event object. */
+async function* frames(body: ReadableStream<Uint8Array>, signal: AbortSignal): AsyncGenerator<JsonObject> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let pending = '';
+  let data = '';
+  let events = 0;
+  const stop = () => { void reader.cancel().catch(() => {}); };
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    for (;;) {
+      abortIfNeeded(signal);
+      const read = await reader.read();
+      abortIfNeeded(signal);
+      if (read.done) break;
+      pending += decoder.decode(read.value, { stream: true });
+      let newline: number;
+      while ((newline = pending.indexOf('\n')) !== -1) {
+        const line = pending.slice(0, newline).replace(/\r$/, '');
+        pending = pending.slice(newline + 1);
+        if (line.length > maxFrame) throw fail('FAILED');
+        if (line === '') {
+          if (!data) continue;
+          const value = data.slice(0, -1);
+          data = '';
+          if (value === '[DONE]') return;
+          if (++events > maxEvents) throw fail('FAILED');
+          const payload = obj(JSON.parse(value));
+          if (!payload) throw fail('FAILED');
+          yield payload;
+        } else if (line === 'data' || line.startsWith('data:')) {
+          data += line.slice(5).replace(/^ /, '') + '\n';
+          if (data.length > maxFrame) throw fail('FAILED');
+        }
+      }
+      if (pending.length > maxFrame) throw fail('FAILED');
+    }
+  } finally {
+    signal.removeEventListener('abort', stop);
+    stop();
+    reader.releaseLock();
+  }
+}
+
+export function createChatGPTPlanModel(options: {
+  readonly modelId: string;
+  readonly getAccessToken: (signal?: AbortSignal) => Promise<string>;
+  /** Trusted server injection for deterministic test transport; not caller-controlled. */
+  readonly fetch?: typeof globalThis.fetch;
+}) {
+  const { modelId, getAccessToken } = options;
+  const request = options.fetch ?? globalThis.fetch;
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(modelId)) throw fail('UNSUPPORTED');
+
+  async function open(call: Call): Promise<{ stream: ReadableStream<Part> }> {
+    const input = textInput(call);
+    const controller = new AbortController();
+    const signal = call.abortSignal ? AbortSignal.any([controller.signal, call.abortSignal]) : controller.signal;
+    abortIfNeeded(signal);
+    let token: string;
+    try {
+      token = await getAccessToken(signal);
+      if (typeof token !== 'string' || !/^[a-zA-Z0-9._~+\/=-]{1,16384}$/.test(token)) throw fail('AUTH_REQUIRED');
+    } catch {
+      if (signal.aborted) throw fail('CANCELLED');
+      throw fail('AUTH_REQUIRED');
+    }
+    abortIfNeeded(signal);
+
+    let response: Response;
+    try {
+      response = await request(endpoint, {
+        method: 'POST',
+        redirect: 'error',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify({ model: modelId, store: false, stream: true, input }),
+        signal,
+      });
+    } catch {
+      if (signal.aborted) throw fail('CANCELLED');
+      throw fail('FAILED');
+    } finally {
+      token = '';
+    }
+    if (!response.ok || !response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+      void response.body?.cancel().catch(() => {});
+      if (response.status === 401 || response.status === 403) throw fail('AUTH_REQUIRED');
+      throw fail('FAILED');
+    }
+    const source = response.body;
+
+    async function* project(): AsyncGenerator<Part> {
+      yield { type: 'stream-start', warnings: [] };
+      let hasModel = false;
+      let textStarted = false;
+      let size = 0;
+      const id = 'reply';
+      for await (const event of frames(source, signal)) {
+        abortIfNeeded(signal);
+        const item = obj(event.item);
+        if (event.type === 'response.output_item.added' && item?.type !== 'message' && item?.type !== 'reasoning') {
+          throw fail('UNSUPPORTED');
+        }
+        if (event.type === 'response.created' || event.type === 'response.completed') {
+          const row = obj(event.response);
+          if (!row || row.model !== modelId) throw fail('MODEL_MISMATCH');
+          if (!hasModel) {
+            hasModel = true;
+            yield { type: 'response-metadata', modelId };
+          }
+          if (event.type === 'response.completed') {
+            if (row.status !== 'completed' || !textStarted) throw fail('FAILED');
+            yield { type: 'text-end', id };
+            yield { type: 'finish', finishReason: 'stop', usage: usageFor(row) };
+            return;
+          }
+        }
+        if (event.type === 'response.failed' || event.type === 'response.incomplete' || event.type === 'error' ||
+            event.type === 'response.refusal.delta' || event.type === 'response.refusal.done') throw fail('FAILED');
+        if (event.type === 'response.output_text.delta') {
+          if (!hasModel || typeof event.delta !== 'string' || (size += event.delta.length) > maxAnswer) throw fail('FAILED');
+          if (!event.delta) continue;
+          if (!textStarted) {
+            textStarted = true;
+            yield { type: 'text-start', id };
+          }
+          yield { type: 'text-delta', id, delta: event.delta };
+        }
+        // Reasoning, raw events, opaque metadata and errors are never projected.
+      }
+      throw fail('FAILED');
+    }
+
+    const events = project();
+    return {
+      stream: new ReadableStream<Part>({
+        async pull(out) {
+          try {
+            abortIfNeeded(signal);
+            const next = await events.next();
+            abortIfNeeded(signal);
+            if (next.done) out.close();
+            else out.enqueue(next.value);
+          } catch (error) {
+            controller.abort();
+            await events.return(undefined).catch(() => {});
+            await source.cancel().catch(() => {});
+            const known = error instanceof Error && /^TORI_CHATGPT_PLAN_(UNSUPPORTED|AUTH_REQUIRED|FAILED|CANCELLED|MODEL_MISMATCH)$/.test(error.message);
+            out.error(known ? fail(error.message.slice('TORI_CHATGPT_PLAN_'.length) as Parameters<typeof fail>[0]) : fail('FAILED'));
+          }
+        },
+        async cancel() {
+          controller.abort();
+          await events.return(undefined).catch(() => {});
+          await source.cancel().catch(() => {});
+        },
+      }),
+    };
+  }
+
+  return Object.freeze({
+    specificationVersion: 'v2' as const,
+    provider: CHATGPT_PLAN_PROVIDER,
+    modelId,
+    supportedUrls: {},
+    doStream: open,
+    async doGenerate(call: Call) {
+      const reader = (await open(call)).stream.getReader();
+      let answer = '';
+      try {
+        for (;;) {
+          const next = await reader.read();
+          if (next.done) throw fail('FAILED');
+          const part = next.value;
+          if (part.type === 'text-delta') answer += part.delta;
+          if (part.type === 'finish') return {
+            content: [{ type: 'text' as const, text: answer }],
+            usage: part.usage,
+            finishReason: part.finishReason,
+            warnings: [],
+          };
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
+    },
+  });
+}

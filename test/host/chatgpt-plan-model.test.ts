@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CHATGPT_PLAN_PROVIDER, createChatGPTPlanModel } from '../../src/host/chatgpt-plan-model.ts';
+
+const modelId = 'gpt-test';
+const testToken = 'not-a-real-token';
+const prompt = [
+  { role: 'system', content: 'Use plain language.' },
+  { role: 'user', content: [{ type: 'text', text: 'One?' }] },
+  { role: 'assistant', content: [{ type: 'text', text: 'One.' }] },
+  { role: 'user', content: [{ type: 'text', text: 'Two?' }] },
+];
+const created = { type: 'response.created', response: { model: modelId } };
+const completed = { type: 'response.completed', response: {
+  model: modelId, status: 'completed', usage: { input_tokens: 21, output_tokens: 4, output_tokens_details: { reasoning_tokens: 1 } },
+} };
+const text = (delta: string) => ({ type: 'response.output_text.delta', delta });
+
+function sse(events: readonly unknown[]): Response {
+  const raw = new TextEncoder().encode(': heartbeat\r\n\r\n' + events.map(value =>
+    'data: ' + JSON.stringify(value) + '\r\n\r\n').join(''));
+  return new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      // Exercise arbitrary byte boundaries, including partial UTF-8 and CRLF.
+      for (let index = 0; index < raw.length; index += 5) controller.enqueue(raw.slice(index, index + 5));
+      controller.close();
+    },
+  }), { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } });
+}
+
+async function collect<T>(stream: ReadableStream<T>): Promise<T[]> {
+  const reader = stream.getReader();
+  const parts: T[] = [];
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) return parts;
+      parts.push(next.value);
+    }
+  } finally { reader.releaseLock(); }
+}
+
+test('uses the fixed subscription endpoint and allows only text history in the open request', async () => {
+  let calls = 0;
+  const model = createChatGPTPlanModel({
+    modelId, getAccessToken: async () => testToken,
+    fetch: async (url, init) => {
+      calls++;
+      assert.equal(url, 'https://api.openai.com/v1/responses');
+      assert.equal(init?.redirect, 'error');
+      assert.equal(init?.credentials, 'omit');
+      assert.equal(init?.method, 'POST');
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ' + testToken);
+      assert.deepEqual(JSON.parse(String(init?.body)), {
+        model: modelId, store: false, stream: true,
+        input: [
+          { role: 'developer', content: 'Use plain language.' },
+          { role: 'user', content: 'One?' },
+          { role: 'assistant', content: 'One.' },
+          { role: 'user', content: 'Two?' },
+        ],
+      });
+      return sse([
+        created,
+        { type: 'response.output_item.added', item: { type: 'reasoning', encrypted_content: 'opaque-canary' } },
+        { type: 'response.reasoning_text.delta', delta: 'raw-canary' },
+        { type: 'response.reasoning_summary_text.delta', delta: 'summary-canary-unqualified' },
+        text('T'), text('wö.'), completed,
+      ]);
+    },
+  });
+  assert.equal(model.provider, CHATGPT_PLAN_PROVIDER);
+  const call = { prompt, maxOutputTokens: 100, temperature: 0.8, headers: { 'x-untrusted': 'ignored' } };
+  const result = await model.doStream(call);
+  const parts = await collect(result.stream);
+  assert.deepEqual(parts.map(value => value.type), [
+    'stream-start', 'response-metadata', 'text-start', 'text-delta', 'text-delta', 'text-end', 'finish',
+  ]);
+  assert.doesNotMatch(JSON.stringify(parts), /canary|not-a-real-token/);
+  const generated = await model.doGenerate(call);
+  assert.deepEqual(generated.content, [{ type: 'text', text: 'Twö.' }]);
+  assert.equal(generated.usage.outputTokens.text, 3);
+  assert.equal(calls, 2);
+});
+
+test('rejects tools, non-text history and pre-aborted calls before resolving authorization', async () => {
+  const client = createChatGPTPlanModel({
+    modelId, getAccessToken: async () => assert.fail('Token resolver must remain untouched'),
+    fetch: async () => assert.fail('No request may be made'),
+  });
+  await assert.rejects(client.doStream({ prompt, tools: [{ name: 'forbidden' }] }), /UNSUPPORTED/);
+  await assert.rejects(client.doStream({ prompt: [{ role: 'tool', content: [] }] }), /UNSUPPORTED/);
+  await assert.rejects(client.doStream({ prompt: [{ role: 'user', content: [{ type: 'file' }] }] }), /UNSUPPORTED/);
+  await assert.rejects(client.doStream({ prompt, abortSignal: AbortSignal.abort(new Error('private reason')) }), /CANCELLED/);
+});
+
+test('sanitizes upstream error content and refuses unverified identity, tools and truncated streams', async () => {
+  const client = (fetch: typeof globalThis.fetch) => createChatGPTPlanModel({ modelId, getAccessToken: async () => testToken, fetch });
+  const failsWith = (code: string) => (error: unknown) =>
+    error instanceof Error && error.message === 'TORI_CHATGPT_PLAN_' + code && error.cause === undefined;
+  await assert.rejects(client(async () => { throw new Error('token or upstream details'); }).doStream({ prompt }), failsWith('FAILED'));
+  await assert.rejects(client(async () => new Response('sensitive denial', { status: 401 })).doStream({ prompt }), failsWith('AUTH_REQUIRED'));
+  for (const [events, code] of [
+    [[{ type: 'response.created', response: { model: 'another-model' } }, text('private')], 'MODEL_MISMATCH'],
+    [[created, { type: 'response.output_item.added', item: { type: 'function_call', arguments: 'private' } }], 'UNSUPPORTED'],
+    [[created, { type: 'response.failed', response: { error: { message: 'private' } } }], 'FAILED'],
+    [[created, text('Partial')], 'FAILED'],
+  ] as const) {
+    const stream = (await client(async () => sse(events)).doStream({ prompt })).stream;
+    await assert.rejects(collect(stream), failsWith(code));
+  }
+});
+
+test('Stop cancels the provider body and never finishes a pending response', async () => {
+  const abort = new AbortController();
+  let cancelled = false;
+  let requestSignal: AbortSignal | null | undefined;
+  const model = createChatGPTPlanModel({
+    modelId, getAccessToken: async () => testToken,
+    fetch: async (_url, init) => {
+      requestSignal = init?.signal;
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          const initial = [created, text('Early')].map(value => 'data: ' + JSON.stringify(value) + '\n\n').join('');
+          controller.enqueue(new TextEncoder().encode(initial));
+        },
+        cancel() { cancelled = true; },
+      }), { headers: { 'Content-Type': 'text/event-stream' } });
+    },
+  });
+  const stream = (await model.doStream({ prompt, abortSignal: abort.signal })).stream;
+  const reader = stream.getReader();
+  for (const type of ['stream-start', 'response-metadata', 'text-start', 'text-delta']) {
+    assert.equal((await reader.read()).value?.type, type);
+  }
+  const pending = reader.read();
+  abort.abort('private cancellation detail');
+  await assert.rejects(pending, /TORI_CHATGPT_PLAN_CANCELLED/);
+  assert.equal(requestSignal?.aborted, true);
+  assert.equal(cancelled, true);
+});

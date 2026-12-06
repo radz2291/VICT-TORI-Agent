@@ -32,7 +32,7 @@ interface Run {
 const MAX_TEXT=48_000;
 
 /** Bounded app projection over authoritative VICT run and conversation ports. */
-export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:'synthetic'}={}){
+export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:WorkspaceView['qualificationMode']}={}){
   const runs=new Map<string,Run>();
   const starting=new Set<string>();
   const listeners=new Set<()=>void>();

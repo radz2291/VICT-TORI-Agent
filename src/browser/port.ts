@@ -2,7 +2,7 @@ import type { InstructionsPort } from './instructions-port';
 
 export interface WorkspaceView {
   revision: number;
-  qualificationMode?: 'synthetic';
+  qualificationMode?: 'synthetic' | 'chatgpt-plan';
   sessions: readonly { id: string; title: string }[];
   agents: readonly { id: string; title: string }[];
   sessionId: string | null;
