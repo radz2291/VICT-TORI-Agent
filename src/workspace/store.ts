@@ -1,0 +1,160 @@
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+
+export interface WorkspaceActor {
+  readonly actorId: string;
+}
+export interface Workspace {
+  readonly id: string;
+  readonly ownerActorId: string;
+  readonly title: string;
+  readonly createdAt: string;
+}
+export interface WorkSession {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly threadId: string;
+  readonly profileId: string;
+  readonly title: string;
+  readonly defaultSelectionId: string | null;
+  readonly createdAt: string;
+}
+interface SessionScope {
+  readonly workspaceId: string;
+  readonly sessionId: string;
+}
+
+export class WorkspaceError extends Error {
+  readonly code: 'SCOPE_DENIED' | 'INVALID_INPUT' | 'STORE_OWNER_MISMATCH';
+  constructor(code: WorkspaceError['code']) {
+    super(code);
+    this.name = 'WorkspaceError';
+    this.code = code;
+  }
+}
+function identifier(value: string): string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value)) {
+    throw new WorkspaceError('INVALID_INPUT');
+  }
+  return value;
+}
+function sessionTitle(value: string): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 120 || /[\u0000-\u001f\u007f]/u.test(value)) {
+    throw new WorkspaceError('INVALID_INPUT');
+  }
+  return value.trim();
+}
+
+const sessionFields = `id, workspace_id AS workspaceId, thread_id AS threadId,
+  profile_id AS profileId, title, default_selection_id AS defaultSelectionId, created_at AS createdAt`;
+
+/**
+ * Tori metadata only. No messages, receipts, model authority or scheduling are
+ * stored here. The host passes its authenticated actor, not values claimed by a
+ * browser, and resolves eligible profiles and selections through VICT.
+ */
+export function openWorkspaceStore(path: string, options: { ownerActorId: string }) {
+  const owner = identifier(options.ownerActorId);
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(`
+      PRAGMA foreign_keys = ON;
+      PRAGMA busy_timeout = 2500;
+      CREATE TABLE IF NOT EXISTS tori_workspace_owner (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        owner_actor_id TEXT NOT NULL UNIQUE
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS tori_workspace (
+        id TEXT PRIMARY KEY NOT NULL,
+        owner_actor_id TEXT NOT NULL UNIQUE REFERENCES tori_workspace_owner(owner_actor_id),
+        title TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS tori_work_session (
+        id TEXT PRIMARY KEY NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES tori_workspace(id),
+        thread_id TEXT NOT NULL UNIQUE,
+        profile_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        default_selection_id TEXT,
+        created_at TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS tori_work_session_workspace
+        ON tori_work_session(workspace_id, created_at, id);
+    `);
+    db.prepare('INSERT INTO tori_workspace_owner VALUES (1, ?) ON CONFLICT(singleton) DO NOTHING').run(owner);
+    if (db.prepare('SELECT owner_actor_id FROM tori_workspace_owner WHERE singleton = 1').get()?.owner_actor_id !== owner) {
+      throw new WorkspaceError('STORE_OWNER_MISMATCH');
+    }
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+
+  function requireOwner(actor: WorkspaceActor) {
+    if (actor?.actorId !== owner) throw new WorkspaceError('SCOPE_DENIED');
+  }
+  function requireWorkspace(actor: WorkspaceActor, workspaceId: string) {
+    requireOwner(actor);
+    if (typeof workspaceId !== 'string' || workspaceId.length > 128 ||
+      !db.prepare('SELECT 1 FROM tori_workspace WHERE id = ? AND owner_actor_id = ?').get(workspaceId, owner)) {
+      throw new WorkspaceError('SCOPE_DENIED');
+    }
+  }
+  function resolveSession(actor: WorkspaceActor, scope: SessionScope & { expectedThreadId?: string }): WorkSession {
+    requireWorkspace(actor, scope.workspaceId);
+    const row = typeof scope.sessionId === 'string' && scope.sessionId.length <= 128
+      ? db.prepare(`SELECT ${sessionFields} FROM tori_work_session WHERE workspace_id = ? AND id = ?`)
+        .get(scope.workspaceId, scope.sessionId)
+      : undefined;
+    if (!row || (scope.expectedThreadId !== undefined && scope.expectedThreadId !== row.threadId)) {
+      throw new WorkspaceError('SCOPE_DENIED');
+    }
+    return Object.freeze(row) as unknown as WorkSession;
+  }
+
+  return {
+    ensureDefaultWorkspace(actor: WorkspaceActor): Workspace {
+      requireOwner(actor);
+      db.prepare(`INSERT INTO tori_workspace VALUES (?, ?, 'Personal', ?)
+        ON CONFLICT(owner_actor_id) DO NOTHING`).run(randomUUID(), owner, new Date().toISOString());
+      return Object.freeze(db.prepare(`SELECT id, owner_actor_id AS ownerActorId, title, created_at AS createdAt
+        FROM tori_workspace WHERE owner_actor_id = ?`).get(owner)) as unknown as Workspace;
+    },
+    createSession(actor: WorkspaceActor, input: { workspaceId: string; profileId: string; title: string }): WorkSession {
+      requireWorkspace(actor, input.workspaceId);
+      const id = randomUUID();
+      db.prepare(`INSERT INTO tori_work_session
+        (id, workspace_id, thread_id, profile_id, title, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+        .run(id, input.workspaceId, 'vict-conv-' + randomUUID(), identifier(input.profileId),
+          sessionTitle(input.title), new Date().toISOString());
+      return resolveSession(actor, { workspaceId: input.workspaceId, sessionId: id });
+    },
+    listSessions(actor: WorkspaceActor, workspaceId: string): readonly WorkSession[] {
+      requireWorkspace(actor, workspaceId);
+      return Object.freeze(db.prepare(`SELECT ${sessionFields} FROM tori_work_session
+        WHERE workspace_id = ? ORDER BY created_at, id`).all(workspaceId)
+        .map((row) => Object.freeze(row) as unknown as WorkSession));
+    },
+    resolveSession,
+    resolveThread(actor: WorkspaceActor, scope: { workspaceId: string; threadId: string }): WorkSession {
+      requireWorkspace(actor, scope.workspaceId);
+      const row = typeof scope.threadId === 'string' && scope.threadId.length <= 128
+        ? db.prepare(`SELECT ${sessionFields} FROM tori_work_session WHERE workspace_id = ? AND thread_id = ?`)
+          .get(scope.workspaceId, scope.threadId)
+        : undefined;
+      if (!row) throw new WorkspaceError('SCOPE_DENIED');
+      return Object.freeze(row) as unknown as WorkSession;
+    },
+    setDefaultSelection(actor: WorkspaceActor, input: SessionScope & { selectionId: string | null }): WorkSession {
+      const current = resolveSession(actor, input);
+      db.prepare(`UPDATE tori_work_session SET default_selection_id = ? WHERE workspace_id = ? AND id = ?`)
+        .run(input.selectionId === null ? null : identifier(input.selectionId), current.workspaceId, current.id);
+      return resolveSession(actor, input);
+    },
+    close() {
+      db.close();
+    },
+  };
+}
+export type WorkspaceStore = ReturnType<typeof openWorkspaceStore>;

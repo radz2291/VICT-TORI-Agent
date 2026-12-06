@@ -1,0 +1,25 @@
+{
+  "name": "vict-tori-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@victframework/appdata-sqlite": "file:.local-vict/victframework-appdata-sqlite-0.4.0-rc.1.tgz",
+    "@victframework/application": "file:.local-vict/victframework-application-0.4.0-rc.1.tgz",
+    "@victframework/contracts": "file:.local-vict/victframework-contracts-0.4.0-rc.1.tgz",
+    "@victframework/control": "file:.local-vict/victframework-control-0.4.0-rc.1.tgz",
+    "@victframework/kernel": "file:.local-vict/victframework-kernel-0.4.0-rc.1.tgz",
+    "@victframework/mastra": "file:.local-vict/victframework-mastra-0.4.0-rc.1.tgz",
+    "@victframework/runtime": "file:.local-vict/victframework-runtime-0.4.0-rc.1.tgz",
+    "@victframework/scaffolder": "file:.local-vict/victframework-scaffolder-0.4.0-rc.1.tgz",
+    "@victframework/sdk": "file:.local-vict/victframework-sdk-0.4.0-rc.1.tgz",
+    "@victframework/server": "file:.local-vict/victframework-server-0.4.0-rc.1.tgz",
+    "@victframework/store-sqlite": "file:.local-vict/victframework-store-sqlite-0.4.0-rc.1.tgz",
+    "@victframework/ui-ai-svelte": "file:.local-vict/victframework-ui-ai-svelte-0.4.0-rc.1.tgz",
+    "@victframework/ui-svelte": "file:.local-vict/victframework-ui-svelte-0.4.0-rc.1.tgz",
+    "@victframework/ui": "file:.local-vict/victframework-ui-0.4.0-rc.1.tgz",
+    "svelte": "5.57.0",
+    "vite": "6.4.3",
+    "@sveltejs/vite-plugin-svelte": "5.1.1"
+  }
+}

@@ -1,0 +1,82 @@
+import { lstatSync, mkdirSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createOwnerSettings, type SettingsCatalog } from '../settings/owner-settings.ts';
+import { createSqliteSettingsRepository } from '../settings/sqlite-settings-repository.ts';
+import { openWorkspaceStore, type WorkspaceActor } from '../workspace/store.ts';
+import { openCredentialVault } from '../secrets/credential-vault.ts';
+
+type SettingsOptions=Parameters<typeof createOwnerSettings>[0];
+
+/**
+ * Host-owned Tori metadata only. The authorization layer supplies the authenticated
+ * actor. VICT owns turns, provider dispatch and receipts; these handles must never
+ * be exposed as a blanket browser RPC API.
+ */
+export function openToriProductState(options:{
+  readonly directory:string;
+  readonly ownerActorId:string;
+  readonly vaultKey:Uint8Array;
+  readonly catalog:SettingsCatalog;
+  readonly probe?:SettingsOptions['probe'];
+  readonly onRemove?:SettingsOptions['onRemove'];
+}){
+  if(!isAbsolute(options.directory)) throw new Error('TORI_STATE_DIRECTORY_INVALID');
+  const dir=resolve(options.directory);
+  mkdirSync(dir,{recursive:true,mode:0o700});
+  const directory=lstatSync(dir);
+  if(!directory.isDirectory()||directory.isSymbolicLink()||
+     (process.platform!=='win32'&&(directory.mode&0o077)!==0)) {
+    throw new Error('TORI_STATE_DIRECTORY_INVALID');
+  }
+  function dbPath(name:string){
+    const p=join(dir,name);
+    const file=lstatSync(p,{throwIfNoEntry:false});
+    if(file&&(!file.isFile()||file.isSymbolicLink())) throw new Error('TORI_STATE_DIRECTORY_INVALID');
+    return p;
+  }
+  const workspacePath=dbPath('workspaces.sqlite');
+  const settingsPath=dbPath('settings.sqlite');
+  const credentialsPath=dbPath('credentials.sqlite');
+  let workspace:ReturnType<typeof openWorkspaceStore>|undefined;
+  let settingsDatabase:DatabaseSync|undefined;
+  let vault:ReturnType<typeof openCredentialVault>|undefined;
+  try{
+    vault=openCredentialVault(credentialsPath,{key:options.vaultKey});
+    workspace=openWorkspaceStore(workspacePath,{ownerActorId:options.ownerActorId});
+    settingsDatabase=new DatabaseSync(settingsPath);
+    const abc=workspace;
+    const credentials=vault;
+    const metadata=settingsDatabase;
+    const personal=abc.ensureDefaultWorkspace({actorId:options.ownerActorId});
+    const settings=createOwnerSettings({
+      repository:createSqliteSettingsRepository(metadata,personal.id), credentials, catalog:options.catalog,
+      ...(options.probe===undefined?{}:{probe:options.probe}),
+      ...(options.onRemove===undefined?{}:{onRemove:options.onRemove}),
+    });
+    let closed=false;
+    function assertOwner(actor:WorkspaceActor){
+      if(closed||actor.actorId!==personal.ownerActorId) throw new Error('TORI_STATE_SCOPE_DENIED');
+    }
+    return Object.freeze({
+      forOwner(actor:WorkspaceActor){
+        assertOwner(actor);
+        return Object.freeze({workspace:personal,settings,
+          listSessions:()=>{assertOwner(actor);return abc.listSessions(actor,personal.id);},
+          resolveThread:(threadId:string)=>{assertOwner(actor);return abc.resolveThread(actor,{workspaceId:personal.id,threadId});},
+          createSession:(profileId:string,title:string)=>{assertOwner(actor);return abc.createSession(actor,{workspaceId:personal.id,profileId,title});},
+        });
+      },
+      /** Server-side credential port; never part of the owner-facing projection. */
+      credentials:Object.freeze({get:(ref:string)=>credentials.get(ref)}),
+      close(){
+        if(closed)return;
+        closed=true;
+        try{metadata.close();} finally{try{abc.close();} finally{credentials.close();}}
+      },
+    });
+  }catch(error){
+    try{settingsDatabase?.close();} finally{try{workspace?.close();} finally{vault?.close();}}
+    throw error;
+  }
+}
