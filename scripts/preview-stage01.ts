@@ -28,7 +28,7 @@ try{
 finally{vaultKey.fill(0);}
 try{
   const server=await startLocalWorkspaceServer({
-    assetsDir:join(varDir,'browser-build'),createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'synthetic'}),
+    assetsDir:join(varDir,'browser-build'),instructions:runtime.instructions,createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'synthetic'}),
   });
   let closing=false;
   async function close(){

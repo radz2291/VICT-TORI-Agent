@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
 import type { WorkspacePort, WorkspaceView } from '../browser/port.ts';
+import { SettingsError } from '../settings/owner-settings.ts';
 
 const LIMIT = 24 * 1024;
 const BOOTSTRAP_TTL = 5 * 60 * 1000;
@@ -32,19 +33,19 @@ function actionFrom(input: unknown): Action | undefined {
   }
 }
 
-function readAction(req: IncomingMessage): Promise<Action | undefined> {
+function readJson(req: IncomingMessage, limit: number): Promise<unknown> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let bytes = 0;
     req.on('data', (chunk: Buffer) => {
       bytes += chunk.length;
-      if (bytes > LIMIT) { req.pause(); resolve(undefined); return; }
+      if (bytes > limit) { req.pause(); resolve(undefined); return; }
       chunks.push(chunk);
     });
     req.once('error', () => resolve(undefined));
     req.once('aborted', () => resolve(undefined));
     req.once('end', () => {
-      try { resolve(actionFrom(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))))); }
+      try { resolve(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)))); }
       catch { resolve(undefined); }
     });
   });
@@ -54,6 +55,11 @@ function readAction(req: IncomingMessage): Promise<Action | undefined> {
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
   createWorkspacePort: (sessionId: string) => WorkspacePort | Promise<WorkspacePort>;
+  // Explicit narrow owner port, not the settings repository or credential vault.
+  instructions?: {
+    view(): Promise<{revision:number;instructions:string}>;
+    setInstructions(revision:number,instructions:string): Promise<{revision:number;instructions:string}>;
+  };
   port?: number;
 }) {
   if (!isAbsolute(options.assetsDir)) throw new Error('TORI_ASSETS_UNAVAILABLE');
@@ -117,6 +123,40 @@ export async function startLocalWorkspaceServer(options: {
     if (!session) { respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return; }
     const port = session.port;
 
+    if (raw === '/api/environment/instructions' && options.instructions) {
+      const settings = options.instructions;
+      const project = ({revision,instructions}:{revision:number;instructions:string}) => ({revision,instructions});
+      if (req.method === 'GET') { respond(res, 200, project(await settings.view())); return; }
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'GET, POST'); respond(res, 405, { error: 'INVALID_METHOD' }); return;
+      }
+      if (req.headers.origin !== origin) { respond(res, 403, { error: 'INVALID_ORIGIN' }); return; }
+      if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) {
+        respond(res, 415, { error: 'JSON_REQUIRED' }); return;
+      }
+      const limit = 200 * 1024;
+      if (Number(req.headers['content-length']) > limit) {
+        res.setHeader('Connection', 'close'); respond(res, 413, { error: 'BODY_TOO_LARGE' }); return;
+      }
+      const body = await readJson(req, limit);
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+        res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_SETTINGS' }); return;
+      }
+      const {revision,instructions} = body as Record<string,unknown>;
+      if (Object.keys(body).length !== 2 || typeof revision !== 'number' || !Number.isSafeInteger(revision) ||
+          revision < 0 || typeof instructions !== 'string' || instructions.length > 32768 || instructions.includes('\0')) {
+        res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_SETTINGS' }); return;
+      }
+      try { respond(res, 200, project(await settings.setInstructions(revision,instructions))); }
+      catch (error) {
+        if (error instanceof SettingsError && error.code === 'TORI_SETTINGS_STALE') {
+          respond(res, 409, { error: 'SETTINGS_CHANGED' }); return;
+        }
+        throw error;
+      }
+      return;
+    }
+
     if (raw === '/api/workspace') {
       if (req.method === 'GET') { respond(res, 200, await port.read()); return; }
       if (req.method === 'POST') {
@@ -127,7 +167,7 @@ export async function startLocalWorkspaceServer(options: {
         if (Number(req.headers['content-length']) > LIMIT) {
           res.setHeader('Connection', 'close'); respond(res, 413, { error: 'BODY_TOO_LARGE' }); return;
         }
-        const action = await readAction(req);
+        const action = actionFrom(await readJson(req, LIMIT));
         if (!action) { res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_ACTION' }); return; }
         switch (action.action) {
           case 'select-session': await port.selectSession(action.id); break;

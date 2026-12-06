@@ -186,6 +186,10 @@ export async function openNativeFixture(options:{
     }
     return Object.freeze({
       agents, hub,
+      instructions:Object.freeze({
+        view:()=>owner.settings.view(),
+        setInstructions:(revision:number,instructions:string)=>owner.settings.setInstructions(revision,instructions),
+      }),
       sessions:()=>selectedSessions.map(({id,profileId,title})=>({id,profileId,title})),
       async start(sessionId:string,text:string){
         const session=requireSession(sessionId);

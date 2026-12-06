@@ -17,7 +17,7 @@ test('same-origin browser contract sends a real VICT fixture turn and persists h
   const native=await openNativeFixture({directory,vaultKey:key});
   key.fill(0);
   try{
-    const server=await startLocalWorkspaceServer({assetsDir:join(varDir,'browser-build'),
+    const server=await startLocalWorkspaceServer({assetsDir:join(varDir,'browser-build'),instructions:native.instructions,
       createWorkspacePort:createWorkspacePorts(native,{qualificationMode:'synthetic'})});
     try{
       const headers=await fetch(server.bootstrapUrl,{redirect:'manual'});
@@ -33,7 +33,22 @@ test('same-origin browser contract sends a real VICT fixture turn and persists h
       const post=async(body:object)=>await fetch(url,{method:'POST',headers:{
         Cookie:cookie,Origin:server.origin,'Content-Type':'application/json',
       },body:JSON.stringify(body)});
+      const settingsUrl=server.origin+'/api/environment/instructions';
+      const writeSettings=(body:object,origin?:string)=>fetch(settingsUrl,{method:'POST',headers:{
+        Cookie:cookie,'Content-Type':'application/json',...(origin?{Origin:origin}:{}),
+      },body:JSON.stringify(body)});
+      assert.equal((await fetch(settingsUrl)).status,401);
+      assert.equal((await writeSettings({revision:0,instructions:'Private instruction.'})).status,403);
+      assert.equal((await writeSettings({revision:0,instructions:'Private instruction.',credential:'never'},server.origin)).status,400);
+      const written=await writeSettings({revision:0,instructions:'Private instruction.'},server.origin);
+      assert.equal(written.status,200);
+      assert.deepEqual(await written.json(),{revision:1,instructions:'Private instruction.'});
+      assert.equal((await writeSettings({revision:0,instructions:'Stale edit.'},server.origin)).status,409);
+      const currentSettings=await fetch(settingsUrl,{headers:{Cookie:cookie}});
+      assert.equal(currentSettings.headers.get('cache-control'),'no-store');
+      assert.deepEqual(await currentSettings.json(),{revision:1,instructions:'Private instruction.'});
       const original=await read();
+      assert.doesNotMatch(JSON.stringify(original),/Private instruction/);
       assert.equal(original.qualificationMode,'synthetic');
       const sent=await post({action:'send',text:'Verify the native connected workspace.'});
       assert.equal(sent.status,200);
