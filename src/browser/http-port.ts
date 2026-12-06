@@ -1,4 +1,5 @@
 import type { WorkspacePort, WorkspaceView } from './port';
+import { createInstructionsPort } from './instructions-port';
 
 const endpoint = '/api/workspace';
 type Action = { action: 'select-session' | 'select-agent'; id: string } |
@@ -51,6 +52,7 @@ export function createHttpWorkspacePort(): WorkspacePort {
     };
   };
   return {
+    instructions: createInstructionsPort(disconnect),
     read: () => read(),
     subscribe(onView, onDisconnected) {
       listeners.add(onView);

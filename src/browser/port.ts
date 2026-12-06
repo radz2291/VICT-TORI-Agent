@@ -1,3 +1,5 @@
+import type { InstructionsPort } from './instructions-port';
+
 export interface WorkspaceView {
   revision: number;
   qualificationMode?: 'synthetic';
@@ -16,6 +18,7 @@ export interface WorkspaceView {
   } | null;
 }
 export interface WorkspacePort {
+  readonly instructions?: InstructionsPort;
   read(): Promise<WorkspaceView>;
   subscribe(onView: (view: WorkspaceView) => void, onDisconnected?: () => void): () => void;
   selectSession(id: string): Promise<void>;

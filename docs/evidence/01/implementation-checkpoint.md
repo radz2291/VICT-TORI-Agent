@@ -38,3 +38,11 @@ The MyTingkap in-app browser also exercised the visible Stop button on the activ
 The MyTingkap in-app browser verified overlapping runs from a single tab. Selectors now remain available after admission. Started the first run, switched to Reviewer and confirmed first-run text was absent, started the Reviewer run, returned to the still-active first run and stopped it. On returning to Reviewer its Stop control was still visible; it then completed and showed only its own message and reply. The production browser bundle built against the locked packs. This remains offline evidence.
 
 An authenticated, no-store owner endpoint can now read and save the initial agent instruction draft. The connected local tests verified origin/cookie checks, rejection of extra fields, stale-write protection, and absence from the conversation projection. This verifies the storage and transport only; the Environment editor and applying selected instructions to a real turn are still open. No provider settings or credentials are exposed by this route.
+
+## Owner instructions browser checkpoint
+
+The Environment screen stays separate from Conversation. It uses the installed VICT catalog buttons and a labeled browser textarea for this multiline draft field; the pinned base catalog did not expose a multiline text field. The draft reads and saves through the narrow, authenticated local endpoint only after opening Environment. It is not sent in the workspace projection and does not activate an instructions revision or edit a live model.
+
+The installed production bundle on MyTingkap passed an in-app browser save and page reload with fictional text. With the editor open in two tabs, a newer revision saved successfully. The older tab's save was rejected without clearing its edits or replacing the newer text. The explicit discard-and-reload action restored the newer saved revision. The desktop layout and draft-only label were visually inspected. This is partial 01.2 evidence: provider controls and binding owner instructions to the next eligible turn are not yet verified.
+
+The full app-owned suite passed 24/24 (Node 24.22.3, serial discovery under test); Vite production build passed. No model credential or provider was used in this proof.

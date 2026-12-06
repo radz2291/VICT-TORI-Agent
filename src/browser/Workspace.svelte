@@ -4,6 +4,8 @@
   import { PromptInput, Reasoning, Tool } from '@victframework/ui-ai-svelte/patterns';
   import { ControlScope } from '@victframework/ui-svelte';
   import { Select } from '@victframework/ui-svelte/catalog/select';
+  import { Button } from '@victframework/ui-svelte/catalog/button';
+  import Environment from './Environment.svelte';
   import type { WorkspacePort, WorkspaceView } from './port';
 
   let { port }: { port?: WorkspacePort } = $props();
@@ -12,6 +14,12 @@
   let disconnected = $state(false);
   let draft = $state('');
   let pending = $state(false);
+  let showEnvironment = $state(false);
+  let openedEnvironment = $state(false);
+  function openEnvironment() {
+    openedEnvironment = true;
+    showEnvironment = true;
+  }
   let session = $derived(view?.sessions.find(item => item.id === view?.sessionId));
   let agent = $derived(view?.agents.find(item => item.id === view?.agentId));
   let running = $derived(view?.run?.phase === 'running');
@@ -84,7 +92,18 @@
   {#if !port || disconnected}
     <h2>Workspace not connected</h2><p>Open Tori through its local host to access your private conversations.</p>
   {:else if view}
-    <div class="desk">
+    {#if port.instructions}
+      <ControlScope>
+        <nav class="surfaces" aria-label="Workspace">
+          <Button.Root type="button" aria-pressed={!showEnvironment} onclick={() => showEnvironment = false}>Conversations</Button.Root>
+          <Button.Root type="button" aria-pressed={showEnvironment} onclick={openEnvironment}>Environment</Button.Root>
+        </nav>
+      </ControlScope>
+      {#if openedEnvironment}
+        <div hidden={!showEnvironment}><Environment port={port.instructions} /></div>
+      {/if}
+    {/if}
+    <div class="desk" class:surfaceHidden={showEnvironment}>
       <div class="thread">
         <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'Start with a message.' : 'Choose a conversation to begin.'}>
           {#snippet composer()}
@@ -127,6 +146,9 @@
   .selectors{display:flex;gap:.75rem;flex-wrap:wrap}
   .picker{display:grid;gap:.25rem;min-width:8rem;font-size:.85rem}
   .desk{display:flex;gap:1rem;padding-top:1rem}
+  .surfaceHidden{display:none}
+  .surfaces{display:flex;flex-wrap:wrap;gap:.5rem;padding-top:.85rem}
+  .surfaces :global([aria-pressed="true"]){outline:1px solid #52635a;outline-offset:-1px}
   .thread{flex:1;min-width:0;height:max(22rem,calc(100dvh - 10rem))}
   .run{width:min(16rem,24vw);overflow-wrap:anywhere;border-left:1px solid #dadbd6;padding-left:1rem}
   .run h2{font-size:.875rem}
