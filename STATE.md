@@ -1,8 +1,8 @@
 # Project state
 
-**7 December 2026 · Stage 00 closure candidate · final owner review pending**
+**7 December 2026 (MYT) · Stage 00 accepted · Stage 01 authorized**
 
-The owner accepted the architecture subject to five amendments and added native reasoning streaming as a sixth requirement. All six are represented in the [master specification](docs/architecture/MASTER-SPEC.md) and traced to acceptance in the [Stage 00 closure candidate](docs/stages/00-architecture.md). The official repository is [radz2291/VICT-TORI-Agent](https://github.com/radz2291/VICT-TORI-Agent). The review candidate is on `codex/tori-stage-00-closure`, based on the repository's bootstrap commit `0574e6a0d73bb0cbd9049e36df6c42144997d3a5`.
+The owner accepted the architecture subject to five amendments and added native reasoning streaming as a sixth requirement. All six are represented in the [master specification](docs/architecture/MASTER-SPEC.md) and traced to acceptance in the [Stage 00 closure record](docs/stages/00-architecture.md). The official repository is [radz2291/VICT-TORI-Agent](https://github.com/radz2291/VICT-TORI-Agent). The accepted architecture and baseline evidence are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1).
 
 ## Verified baseline
 
@@ -13,6 +13,6 @@ The owner accepted the architecture subject to five amendments and added native 
 
 ## Open work and authority
 
-- **Current authority:** review and resolve Stage 00 findings. This candidate contains architecture, onboarding and evidence.
+- **Current authority:** the owner authorized delivery from Stage 00 through Stage 06. Begin Stage 01 after the Stage 00 merge. Record and verify each stage before moving on; do not carry a failed or unproven gate forward.
 - **Open upstream work:** VICT turn and provider admission (A1/A2), the first two-profile composition slice (A7) and the provider-approved reasoning projection (A9). The full workflow and schedule composition proof belongs to Stage 02.
-- **Stage 01 gate:** final owner acceptance of Stage 00 opens the [Stage 01 handoff](docs/stages/01-minimal-core.md). The live two-model switch, overlapping isolated executions, and live browser reasoning and cancellation remain product proof requirements.
+- **Stage 01 gate:** follow the [Stage 01 handoff](docs/stages/01-minimal-core.md). The live two-model switch, overlapping isolated executions, and live browser reasoning and cancellation remain product proof requirements. Owner settings must also support provider removal and editing the initial agent’s instructions.
