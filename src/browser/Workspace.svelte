@@ -40,7 +40,7 @@
   }
   function select(kind: 'agent' | 'session', id: string) {
     const host = port;
-    if (!host || !id || running) return;
+    if (!host || !id) return;
     void request(() => kind === 'agent' ? host.selectAgent(id) : host.selectSession(id), 'Could not change the selection.');
   }
   function send(text: string) {
@@ -65,13 +65,13 @@
       <ControlScope>
         <div class="selectors">
           <div class="picker"><span id="session-label">Conversation</span>
-            <Select.Root type="single" value={session?.id ?? ''} onValueChange={(id) => select('session', id)} disabled={pending || running || !view.sessions.length}>
+            <Select.Root type="single" value={session?.id ?? ''} onValueChange={(id) => select('session', id)} disabled={pending || !view.sessions.length}>
               <Select.Trigger aria-label="Conversation">{session?.title ?? 'Choose a conversation'}</Select.Trigger>
               <Select.Portal><Select.Content>{#each view.sessions as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
             </Select.Root>
           </div>
           <div class="picker"><span id="agent-label">Agent</span>
-            <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending || running || !view.agents.length}>
+            <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending || !view.agents.length}>
               <Select.Trigger aria-label="Agent">{agent?.title ?? 'Choose an agent'}</Select.Trigger>
               <Select.Portal><Select.Content>{#each view.agents as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
             </Select.Root>

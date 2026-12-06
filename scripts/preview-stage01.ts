@@ -21,7 +21,7 @@ try{
   runtime=await openNativeFixture({directory,vaultKey,
     ...(stopPreview?{beforeStream:async (profileId:string,signal:AbortSignal|undefined)=>{
       // Keep the first profile in-flight long enough to use the actual browser Stop control.
-      await delay(profileId==='tori'?90_000:1_500,undefined,{signal});
+      await delay(profileId==='tori'?90_000:15_000,undefined,{signal});
     }}:{}),
   });
 }
