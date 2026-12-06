@@ -1,0 +1,32 @@
+VICT codex/cf03-stage-06 at 4bfac02691539cb9f02aef3b7753a1030e99b2cf
+Node 24.22.3, npm 11.19.1
+
+Installed consumer
+✔ Mastra sends two routes, different instructions and provider settings per turn (98.413288ms)
+✔ Pinned Mastra router selects Z.AI Coding Plan and Ollama Cloud with independent credentials (89.6463ms)
+✔ Packed VICT executes both registered profiles with their respective pins and public events (985.294623ms)
+✔ Pinned upstream Controller changes mode and model, then reopens a stored thread (173.853371ms)
+✔ Mastra reads a SKILL.md and runs a harmless local workspace command (213.228893ms)
+✔ Compatible Mastra MCP discovers and invokes a fixture server over stdio (1741.51183ms)
+✔ Mastra Voice sends public text for speech and accepts a transcript through fixture transport (91.500484ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5711.610118
+
+Mastra regression suite
+Test Files  31 passed | 3 skipped (34)
+Tests  350 passed | 25 skipped (375)
+
+Identity, configuration, governance and stream regressions
+Test Files  7 passed (7)
+Tests  139 passed (139)
+Tori disposable overlay
+Vite build passed with 16 freshly packed CF03 archives.
+18 selected Tori regressions passed.
+CF03 Conversation rendered the public reply. Supplied turn attachment absent.
+Applying the four existing Conversation files restored the supplied turn attachment.

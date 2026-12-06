@@ -1,0 +1,22 @@
+# Working on Tori
+
+1. Read [STATE.md](STATE.md), the active stage record it links to and [the master specification](docs/architecture/MASTER-SPEC.md). Verify the checkout, remote, scope and exact upstream VICT source and package pins before making changes.
+2. Reconstruct the latest decision and evidence from this repository. Follow current owner instructions and record decisions that change product scope, authority or acceptance. Use [DECISIONS.md](docs/architecture/DECISIONS.md) for architectural changes.
+3. Own the authorized stage through implementation, evidence, correction and handoff. Give the owner a working way to inspect the result. Stop at that stage's review boundary.
+
+## Architecture rules
+
+- Build this fresh application in `radz2291/VICT-TORI-Agent`. The retired TORI platform carries no implementation, data or compatibility obligations. Its comparisons in the retained audit are historical.
+- Reuse Mastra for agent execution, model routing and supported workspace or agent primitives. Use VICT for native declarations, governed actions, run and approval authority, release selection and source-backed inspection.
+- Keep workspace, identity, owner settings and product assembly in Tori. Keep extension-specific work behind declared contracts. Conversation is the first replaceable surface. A surface sends typed intents and reads authorized projections.
+- Use the pinned VICT Foundry paths to author, inspect, test and evolve the app. Demonstrate stock VICT composition before adding a specialist component. Keep the application declaration readable and use typed adapters at supported boundaries.
+- Make necessary framework changes in [VICT](https://github.com/radz2291/vict-02). Record the exact VICT source commit, package names and versions, archive integrity, tool pins and installed Tori proof in stage evidence. Route missing authority or composition behavior through those upstream contracts.
+- Preserve actor and workspace isolation, exact run bindings and owner control. A builder can prepare a candidate. Activation requires the separately authorized VICT decision for the exact release and selection occurrence.
+
+## Development and handoff
+
+- Work on scoped branches. Reconcile any concurrent changes at the recorded base. Carry forward previous evidence and disclose a new gap with its practical consequence.
+- Test through the ordinary user or integration entry point on the exact installed candidate. Keep fixture, live, observed and unproven results distinct. A separate reviewer validates critical authority and recovery behavior against the proposed source revision.
+- Store sanitized evidence in `docs/evidence/<stage>/`. Give commands, exact inputs and versions, the outcomes that support each claim, denied or failed cases and any limits. Keep credentials, private messages, production records and machine-specific paths out of Git.
+- For each gate, leave the stage criteria and closure record in `docs/stages/`, update `STATE.md` with verdict, evidence and next authorized work, and link the candidate and verification commits. Use a stage record for detailed acceptance and state for its current status.
+- Commit and submit the authorized candidate for review. Merge, publication, deployment and the next stage follow the project's recorded authority. Preserve the review gate if a required proof or owner decision remains open.

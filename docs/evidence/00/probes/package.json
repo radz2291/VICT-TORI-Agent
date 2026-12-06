@@ -1,0 +1,25 @@
+{
+  "name": "tori-stage00-probes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-timeout=25000 stage00.test.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "2.0.0",
+    "@mastra/core": "1.64.0",
+    "@mastra/libsql": "1.22.3",
+    "@mastra/mcp": "1.17.3",
+    "@mastra/memory": "1.28.2",
+    "@mastra/voice-openai": "0.13.1",
+    "@victframework/contracts": "file:packs/victframework-contracts-0.4.0-rc.1.tgz",
+    "@victframework/control": "file:packs/victframework-control-0.4.0-rc.1.tgz",
+    "@victframework/kernel": "file:packs/victframework-kernel-0.4.0-rc.1.tgz",
+    "@victframework/mastra": "file:packs/victframework-mastra-0.4.0-rc.1.tgz",
+    "@victframework/runtime": "file:packs/victframework-runtime-0.4.0-rc.1.tgz",
+    "@victframework/sdk": "file:packs/victframework-sdk-0.4.0-rc.1.tgz",
+    "@victframework/store-sqlite": "file:packs/victframework-store-sqlite-0.4.0-rc.1.tgz",
+    "@victframework/ui": "file:packs/victframework-ui-0.4.0-rc.1.tgz",
+    "zod": "3.25.76"
+  }
+}
