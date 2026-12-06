@@ -1,0 +1,53 @@
+{
+  "source": "4bfac02691539cb9f02aef3b7753a1030e99b2cf",
+  "archives": [
+    {
+      "name": "@victframework/contracts",
+      "version": "0.4.0-rc.1",
+      "file": "victframework-contracts-0.4.0-rc.1.tgz",
+      "integrity": "sha512-90Nhz2/hmUzM4Q9SFzc3zD78lOKVLBIlrPWDoy9Q2Xv6IswgsYtZwh1Yf/I5N8sdzYaCyyOO8p4ViZtWbl1jAg=="
+    },
+    {
+      "name": "@victframework/control",
+      "version": "0.4.0-rc.1",
+      "file": "victframework-control-0.4.0-rc.1.tgz",
+      "integrity": "sha512-gv+i5Fkt8oCrGlDNypamCkswxZJS+hS8VkYSEq56mvfnHQaAEsEog89yDUdCi1UdBcSGLo/6zjBhWoHO/cuWmA=="
+    },
+    {
+      "name": "@victframework/kernel",
+      "version": "0.4.0-rc.1",
+      "file": "victframework-kernel-0.4.0-rc.1.tgz",
+      "integrity": "sha512-7pt9eZ1pMEFEGaGdnTmOcfGbUPeMhhGp0howTKE9Y0l9ztna8y5f6G5eeZwKheBJtZu0xz01snWsVhiZUnnqXw=="
+    },
+    {
+      "name": "@victframework/mastra",
+      "version": "0.4.0-rc.1",
+      "file": "victframework-mastra-0.4.0-rc.1.tgz",
+      "integrity": "sha512-dBzNrC3+bHDnGWuKJlpfGG7YXOW2Tu+gbbk7fUqLfZctiRt13pwJBcJDdPIyNAbVjqfIQ8GGDd0VdN1bKwIsbw=="
+    },
+    {
+      "name": "@victframework/runtime",
+      "version": "0.4.0-rc.1",
+      "file": "victframework-runtime-0.4.0-rc.1.tgz",
+      "integrity": "sha512-U2ka71TKMeTCR911I1Lf3B9Es/VxvPtQZpw7JjIdYF34QMxDiANuAmPQ3Eb6rlZ9nXlocP+Owzrx3d9/LIKndQ=="
+    },
+    {
+      "name": "@victframework/sdk",
+      "version": "0.4.0-rc.1",
+      "file": "victframework-sdk-0.4.0-rc.1.tgz",
+      "integrity": "sha512-laTEU3twdvRTJj3nL9KtAYE1NYiwmMtn6IsifIyoIKOm47FjbUYWwWKQ8vvX1YtaPIby1bwYIv8tGjlUr9jA2w=="
+    },
+    {
+      "name": "@victframework/store-sqlite",
+      "version": "0.4.0-rc.1",
+      "file": "victframework-store-sqlite-0.4.0-rc.1.tgz",
+      "integrity": "sha512-gR5OUC+qE6KWtDlY06xhhfGc4rR2C1EbYaTi2Ztchg+3eheinUlOqMtTj6EvDuvgT3vvt6jOZoemMg+F5oXvPA=="
+    },
+    {
+      "name": "@victframework/ui",
+      "version": "0.4.0-rc.1",
+      "file": "victframework-ui-0.4.0-rc.1.tgz",
+      "integrity": "sha512-zobQELIijYzh7l5GRrgXOt8WeCNt/lmZJxGPVRw5ohzddHGuF5Qxmy5AfO/aS82fPNAIW0qd3MQkjwtvi1iqAg=="
+    }
+  ]
+}
