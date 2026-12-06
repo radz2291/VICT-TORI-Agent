@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { startLocalWorkspaceServer } from '../../src/host/local-http.ts';
+import { AgentReasoningLiveHub } from '@victframework/runtime';
+import { AGENT_REASONING_SCHEMA } from '@victframework/contracts';
 import type { WorkspaceView } from '../../src/browser/port.ts';
 
 async function setup(t: TestContext) {
@@ -98,4 +100,70 @@ test('streams a named workspace event on connect and after a write; disconnect u
   const end = Date.now() + 1500;
   while (!unsubscribeCount() && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
   assert.equal(unsubscribeCount(), 1);
+});
+
+test('SSE forwards authorized reasoning only live; GET and reconnect never replay text', async(t)=>{
+  const root=mkdtempSync(join(tmpdir(),'tori-reasoning-http-'));
+  writeFileSync(join(root,'index.html'),'<title>Synthetic reasoning test</title>');
+  const scope={streamId:'stream',actorId:'owner',workspaceId:'private',threadId:'thread',turnId:'turn'};
+  const hub=new AgentReasoningLiveHub<string>({authorize:(principal,registered)=>principal===registered.actorId});
+  const publisher=hub.register(scope)!;
+  let notice:()=>void=()=>{};
+  let attached=new Promise<void>(resolve=>{notice=resolve;});
+  let ordinal=0;
+  const running:WorkspaceView={revision:1,sessions:[],agents:[],sessionId:null,agentId:null,messages:[],
+    run:{id:scope.turnId,phase:'running',tools:[],activity:[]}};
+  const host=await startLocalWorkspaceServer({assetsDir:root,createWorkspacePort(){
+    const principal=++ordinal===1?'owner':'stranger';
+    return {
+      read:async()=>running,
+      subscribe:()=>()=>{},
+      async selectSession(){},async selectAgent(){},async send(){},async stop(){},
+      async openReasoning(turnId,signal){
+        if(turnId!==scope.turnId)return;
+        const subscription=await hub.subscribe(principal,scope.streamId,signal);
+        notice();
+        return subscription?{scope,subscription}:undefined;
+      },
+    };
+  }});
+  t.after(async()=>{publisher.finish('cancelled');await host.close();rmSync(root,{recursive:true,force:true});});
+  const cookie=async(url:string)=>(await fetch(url,{redirect:'manual'})).headers.get('set-cookie')!.split(';')[0]!;
+  const owner=await cookie(host.bootstrapUrl);
+  const foreign=await cookie(host.issueBootstrapUrl());
+  const open=(who:string,signal:AbortSignal)=>fetch(host.origin+'/api/workspace/events',{headers:{Cookie:who},signal});
+  const read=async(reader:ReadableStreamDefaultReader<Uint8Array>, contains:RegExp)=>{
+    let text='';
+    while(!contains.test(text)){
+      const chunk=await reader.read();
+      if(chunk.done)break;
+      text+=new TextDecoder().decode(chunk.value);
+      if(text.length>20000)throw new Error('Unexpectedly large stream');
+    }
+    assert.match(text,contains);
+    return text;
+  };
+  const controller=new AbortController();
+  try{
+    const stream=await open(owner,controller.signal);
+    const reader=stream.body!.getReader();
+    await attached;
+    const prefix={...scope,schema:AGENT_REASONING_SCHEMA,segmentId:'part'};
+    assert.ok(publisher.publish({...prefix,seq:1,kind:'reasoning.started',displayKind:'summary'}));
+    assert.ok(publisher.publish({...prefix,seq:2,kind:'reasoning.delta',delta:'Synthetic live summary.'}));
+    const seen=await read(reader,/Synthetic live summary\./);
+    assert.match(seen,/event: workspace/);
+    assert.match(seen,/event: reasoning/);
+    assert.doesNotMatch(seen,/actorId|workspaceId|threadId|streamId/);
+    assert.doesNotMatch(await fetch(host.origin+'/api/workspace',{headers:{Cookie:owner}}).then(r=>r.text()),/Synthetic live summary/);
+    await reader.cancel();
+    const second=await open(owner,controller.signal);
+    const next=await read(second.body!.getReader(),/"kind":"unavailable"/);
+    assert.doesNotMatch(next,/Synthetic live summary/);
+    attached=new Promise(resolve=>{notice=resolve;});
+    const denied=await open(foreign,controller.signal);
+    const deniedReader=denied.body!.getReader();
+    await attached;
+    assert.doesNotMatch(await read(deniedReader,/event: workspace/),/event: reasoning|Synthetic live summary/);
+  } finally {controller.abort();}
 });

@@ -4,6 +4,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
 import type { WorkspacePort, WorkspaceView } from '../browser/port.ts';
+import type { AgentReasoningScope } from '@victframework/contracts';
+import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
+import { drainBrowserReasoning } from './reasoning-browser-bridge.ts';
 import { SettingsError } from '../settings/owner-settings.ts';
 
 const LIMIT = 24 * 1024;
@@ -51,10 +54,16 @@ function readJson(req: IncomingMessage, limit: number): Promise<unknown> {
   });
 }
 
+export interface LocalWorkspacePort extends WorkspacePort {
+  /** Resolves the exact current turn using the already-authenticated browser port. */
+  openReasoning?(turnId:string,signal:AbortSignal):
+    Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
+}
+
 /** Trusted local launcher: never publish the returned bootstrap URL. */
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
-  createWorkspacePort: (sessionId: string) => WorkspacePort | Promise<WorkspacePort>;
+  createWorkspacePort: (sessionId: string) => LocalWorkspacePort | Promise<LocalWorkspacePort>;
   // Explicit narrow owner port, not the settings repository or credential vault.
   instructions?: {
     view(): Promise<{revision:number;instructions:string}>;
@@ -66,7 +75,7 @@ export async function startLocalWorkspaceServer(options: {
   const root = await realpath(options.assetsDir);
   const cookieName = 'tori_' + randomBytes(8).toString('hex');
   const bootstraps = new Map<string, number>();
-  const sessions = new Map<string, { port: WorkspacePort; expires: number }>();
+  const sessions = new Map<string, { port: LocalWorkspacePort; expires: number }>();
   let origin: string;
   let host: string;
   let closed = false;
@@ -186,17 +195,39 @@ export async function startLocalWorkspaceServer(options: {
       res.flushHeaders();
       let last = -1;
       let unsubscribe: (() => void) | undefined;
-      const write = (text: string) => { if (!res.destroyed && !res.write(text)) res.destroy(); };
+      let reasoning: {turnId:string;controller:AbortController}|undefined;
+      const write = (text: string) => {
+        if (res.destroyed || res.writableEnded) return false;
+        if (res.write(text)) return true;
+        res.destroy();
+        return false;
+      };
+      const followReasoning = (turnId:string|undefined) => {
+        if (reasoning?.turnId===turnId) return;
+        reasoning?.controller.abort();
+        reasoning=undefined;
+        if (!turnId || !port.openReasoning) return;
+        const current={turnId,controller:new AbortController()};
+        reasoning=current;
+        const isCurrent=()=>reasoning===current && !current.controller.signal.aborted && !res.destroyed &&
+          !res.writableEnded && session.expires>Date.now();
+        void port.openReasoning(turnId,current.controller.signal).then(async live=>{
+          if(!live) return;
+          if(live.scope.turnId!==turnId) {live.subscription.close();return;}
+          await drainBrowserReasoning({...live,isCurrent,write:frame=>write('event: reasoning\ndata: '+JSON.stringify(frame)+'\n\n')});
+        }).catch(()=>{ /* No provider text or error becomes a workspace message. */ });
+      };
       const push = (view: WorkspaceView) => {
         if (res.destroyed || view.revision <= last) return;
         last = view.revision;
-        write('event: workspace\ndata: ' + JSON.stringify(view) + '\n\n');
+        if (write('event: workspace\ndata: ' + JSON.stringify(view) + '\n\n'))
+          followReasoning(view.run?.phase==='running'?view.run.id:undefined);
       };
       const heartbeat = setInterval(() => {
         if (session.expires <= Date.now()) { res.end(); return; }
         write(': heartbeat\n\n');
       }, 15_000);
-      res.once('close', () => { clearInterval(heartbeat); unsubscribe?.(); });
+      res.once('close', () => { reasoning?.controller.abort(); clearInterval(heartbeat); unsubscribe?.(); });
       unsubscribe = port.subscribe(push);
       if (res.destroyed) { unsubscribe?.(); return; }
       push(await port.read());

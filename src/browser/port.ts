@@ -1,3 +1,4 @@
+import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
 import type { InstructionsPort } from './instructions-port';
 
 export interface WorkspaceView {
@@ -13,14 +14,13 @@ export interface WorkspaceView {
     phase: 'running' | 'completed' | 'cancelled' | 'failed' | 'interrupted';
     activity: readonly { id: string; label: string }[];
     tools: readonly { id: string; label: string; state: 'pending' | 'running' | 'completed' | 'error' | 'denied' }[];
-    /** Approved provider text, live only. Never persisted in the transcript. */
-    approvedSummary?: { text: string; running: boolean };
   } | null;
 }
 export interface WorkspacePort {
   readonly instructions?: InstructionsPort;
   read(): Promise<WorkspaceView>;
-  subscribe(onView: (view: WorkspaceView) => void, onDisconnected?: () => void): () => void;
+  subscribe(onView: (view: WorkspaceView) => void, onDisconnected?: () => void,
+    onReasoning?: (frame:BrowserReasoningFrame|null)=>void): () => void;
   selectSession(id: string): Promise<void>;
   selectAgent(id: string): Promise<void>;
   /** Resolves on admission, not after the response. */

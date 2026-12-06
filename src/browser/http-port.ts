@@ -1,5 +1,7 @@
 import type { WorkspacePort, WorkspaceView } from './port';
 import { createInstructionsPort } from './instructions-port';
+import { parseBrowserReasoning } from './reasoning-view';
+import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
 
 const endpoint = '/api/workspace';
 type Action = { action: 'select-session' | 'select-agent'; id: string } |
@@ -12,6 +14,7 @@ export class WorkspaceDisconnected extends Error {
 export function createHttpWorkspacePort(): WorkspacePort {
   const listeners = new Set<(view: WorkspaceView) => void>();
   const disconnected = new Set<() => void>();
+  const reasoningListeners = new Set<(frame:BrowserReasoningFrame|null)=>void>();
   let events: EventSource | undefined;
   let checking = false;
   const disconnect = () => {
@@ -42,8 +45,15 @@ export function createHttpWorkspacePort(): WorkspacePort {
       if (source !== events) return;
       try { publish(JSON.parse(event.data) as WorkspaceView); } catch { /* Wait for a valid snapshot. */ }
     });
+    source.addEventListener('reasoning',(event:MessageEvent<string>)=>{
+      if(source!==events)return;
+      const frame=parseBrowserReasoning(event.data);
+      if(frame)for(const notify of reasoningListeners)notify(frame);
+    });
     source.onerror = () => {
-      if (checking || source !== events) return;
+      if (source !== events) return;
+      for(const notify of reasoningListeners)notify(null);
+      if (checking) return;
       // EventSource does not expose HTTP status; confirm a lost session with the exact GET.
       checking = true;
       void read().then(view => { if (source === events) publish(view); }, () => {
@@ -54,12 +64,14 @@ export function createHttpWorkspacePort(): WorkspacePort {
   return {
     instructions: createInstructionsPort(disconnect),
     read: () => read(),
-    subscribe(onView, onDisconnected) {
+    subscribe(onView, onDisconnected, onReasoning) {
       listeners.add(onView);
+      if(onReasoning)reasoningListeners.add(onReasoning);
       if (onDisconnected) disconnected.add(onDisconnected);
       startEvents();
       return () => {
         listeners.delete(onView);
+        if(onReasoning)reasoningListeners.delete(onReasoning);
         if (onDisconnected) disconnected.delete(onDisconnected);
         if (!listeners.size) { events?.close(); events = undefined; }
       };

@@ -6,6 +6,7 @@
   import { Select } from '@victframework/ui-svelte/catalog/select';
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import Environment from './Environment.svelte';
+  import { acceptReasoning, type ReasoningView } from './reasoning-view';
   import type { WorkspacePort, WorkspaceView } from './port';
 
   let { port }: { port?: WorkspacePort } = $props();
@@ -14,6 +15,8 @@
   let disconnected = $state(false);
   let draft = $state('');
   let pending = $state(false);
+  let reasoning = $state.raw<ReasoningView>();
+  let stoppedReasoningTurn: string|undefined;
   let showEnvironment = $state(false);
   let openedEnvironment = $state(false);
   function openEnvironment() {
@@ -30,12 +33,23 @@
     const accept = (next: WorkspaceView) => {
       if (!mounted || disconnected || (view && next.revision <= view.revision)) return;
       if (view?.sessionId !== next.sessionId) draft = '';
+      if(next.run?.id!==view?.run?.id||next.run?.phase!=='running')reasoning=undefined;
       view = next;
     };
     const fail = () => { if (mounted && !disconnected && !view) error = 'Could not open your private workspace.'; };
     let unsubscribe: (() => void) | undefined;
     try {
-      unsubscribe = port.subscribe(accept, () => { disconnected = true; view = undefined; draft = ""; error = ""; });
+      unsubscribe = port.subscribe(accept, () => {
+        disconnected = true; view = undefined; draft = ''; error = ''; reasoning=undefined;
+      }, frame=>{
+        const run=view?.run;
+        if(!mounted||disconnected||run?.phase!=='running'||run.id===stoppedReasoningTurn)return;
+        if(frame===null){
+          if(reasoning)reasoning={turnId:run.id,unavailable:true};
+          return;
+        }
+        reasoning=acceptReasoning(reasoning,run.id,frame);
+      });
       void port.read().then(accept, fail);
     } catch { fail(); }
     return () => { mounted = false; unsubscribe?.(); };
@@ -62,7 +76,11 @@
   }
   function stop() {
     const host = port;
-    if (host && running) void request(() => host.stop(), 'Could not stop the response. Try again.');
+    if (host && running) {
+      stoppedReasoningTurn=view?.run?.id;
+      reasoning=undefined;
+      void request(() => host.stop(), 'Could not stop the response. Try again.');
+    }
   }
 </script>
 
@@ -118,10 +136,13 @@
       {#if view.run}
         <aside class="run vict-ai" aria-label="Current response details">
           <p role="status">{({ running: 'Responding', completed: 'Response complete', cancelled: 'Response stopped', failed: 'Response failed', interrupted: 'Response interrupted' })[view.run.phase]}</p>
-          {#if running && view.run.approvedSummary}
-            {#key view.run.id}
-              <section aria-label="Approved reasoning summary"><Reasoning text={view.run.approvedSummary.text} title="Approved reasoning summary" running={view.run.approvedSummary.running} markdown={false} /></section>
-            {/key}
+          {#if running && reasoning?.turnId === view.run.id}
+            {#if reasoning.unavailable}<p role="status">Earlier reasoning isn’t replayed after reconnecting.</p>{/if}
+            {#if reasoning.segment}
+              {#key reasoning.segment.id}
+                <section aria-label={reasoning.segment.title}><Reasoning text={reasoning.segment.text} title={reasoning.segment.title} running={reasoning.segment.running} markdown={false} /></section>
+              {/key}
+            {/if}
           {/if}
           {#if view.run.activity.length}
             <section aria-label="Execution activity"><h2>Execution activity</h2><ul>{#each view.run.activity as item (item.id)}<li>{item.label}</li>{/each}</ul></section>

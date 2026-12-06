@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentTurnStartResult } from '@victframework/control';
 import type { AgentStreamHub, AgentTurnRecord } from '@victframework/runtime';
-import type { WorkspacePort, WorkspaceView } from '../browser/port.ts';
+import type { WorkspaceView } from '../browser/port.ts';
+import type { LocalWorkspacePort } from './local-http.ts';
+import type { AgentReasoningScope } from '@victframework/contracts';
+import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
 
 type Message = WorkspaceView['messages'][number];
 type RunView = NonNullable<WorkspaceView['run']>;
@@ -14,6 +17,8 @@ export interface WorkspaceRuntime {
   history(sessionId:string):Promise<readonly Message[]>;
   start(sessionId:string,text:string):Promise<AgentTurnStartResult>;
   stop(sessionId:string,turnId:string):Promise<unknown>;
+  subscribeReasoning?(turn:AgentTurnRecord,signal:AbortSignal):
+    Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
 }
 
 function phase(status:AgentTurnRecord['status']):RunView['phase'] {
@@ -42,7 +47,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
     for(const notify of listeners){try{notify();}catch{/* Consumer exceptions cannot alter run state. */}}
   }
 
-  return function createPort(_browserSessionId:string):WorkspacePort {
+  return function createPort(_browserSessionId:string):LocalWorkspacePort {
     let selected=runtime.sessions()[0]?.id??null;
     async function read():Promise<WorkspaceView>{
       const rev=revision;
@@ -68,6 +73,19 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
     }
     return {
       read,
+      ...(runtime.subscribeReasoning ? {async openReasoning(turnId:string,signal:AbortSignal){
+        const id=selected;
+        const run=id===null?undefined:runs.get(id);
+        if(!run||run.phase!=='running'||run.turn.turnId!==turnId||signal.aborted)return;
+        const live=await runtime.subscribeReasoning!(run.turn,signal);
+        if(!live)return;
+        if(selected!==id||runs.get(id!)!==run||run.phase!=='running'||signal.aborted||
+           live.scope.turnId!==turnId||live.scope.actorId!==run.turn.actorId||
+           live.scope.threadId!==run.turn.threadId||live.scope.streamId!==run.turn.streamId){
+          live.subscription.close();return;
+        }
+        return live;
+      }}:{}),
       subscribe(onView){
         let active=true, queued=false, publishing=false;
         const publish=()=>{

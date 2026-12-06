@@ -6,9 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startLocalWorkspaceServer } from '../src/host/local-http.ts';
 import { openNativeFixture } from '../src/host/native-fixture.ts';
 import { createWorkspacePorts } from '../src/host/workspace-projection.ts';
+import { withSyntheticBrowserReasoning } from '../src/host/qualification-reasoning-fixture.ts';
 
+const reasoningPreview=process.argv[3]==='--exercise-reasoning';
 const stopPreview=process.argv[3]==='--exercise-stop';
-if (process.argv.length !== (stopPreview?4:3) || process.argv[2] !== '--synthetic-local-preview')
+if (process.argv.length !== (stopPreview||reasoningPreview?4:3) || process.argv[2] !== '--synthetic-local-preview')
   throw new Error('TORI_EXPLICIT_SYNTHETIC_PREVIEW_REQUIRED');
 
 const project=dirname(dirname(fileURLToPath(import.meta.url)));
@@ -19,16 +21,16 @@ const vaultKey=randomBytes(32);
 let runtime:Awaited<ReturnType<typeof openNativeFixture>>;
 try{
   runtime=await openNativeFixture({directory,vaultKey,
-    ...(stopPreview?{beforeStream:async (profileId:string,signal:AbortSignal|undefined)=>{
+    ...(stopPreview||reasoningPreview?{beforeStream:async (profileId:string,signal:AbortSignal|undefined)=>{
       // Keep the first profile in-flight long enough to use the actual browser Stop control.
-      await delay(profileId==='tori'?90_000:15_000,undefined,{signal});
+      await delay(reasoningPreview?5_000:profileId==='tori'?90_000:15_000,undefined,{signal});
     }}:{}),
   });
 }
 finally{vaultKey.fill(0);}
 try{
   const server=await startLocalWorkspaceServer({
-    assetsDir:join(varDir,'browser-build'),instructions:runtime.instructions,createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'synthetic'}),
+    assetsDir:join(varDir,'browser-build'),instructions:runtime.instructions,createWorkspacePort:createWorkspacePorts(reasoningPreview?withSyntheticBrowserReasoning(runtime):runtime,{qualificationMode:'synthetic'}),
   });
   let closing=false;
   async function close(){
