@@ -18,3 +18,9 @@ The installed-profile fixture checks the native Foundry composite and selected r
 ## Qualification still required
 
 Connect the ordinary browser surface to the selected host. Prove persisted history and provider/model switching, two independently scoped overlapping runs, one real tool path and selective Stop, restart, strict reasoning display eligibility and transcript/log/privacy fences, legacy stream compatibility, and independent review on the exact install. Leave pending gates open rather than upgrading fixture tests to live evidence.
+
+## MyTingkap development verification
+
+The exact locked install succeeded on Windows with 419 packages and 255 MiB free afterward. Sixteen app-owned fixture tests passed. The installed VICT Foundry composite built the two declared profiles, published one graph-free release and matched the native App Inspector assembly.
+
+The stock-VICT Svelte production bundle built and a real in-app browser reached the Tori screen. With no host port injected, the screen correctly reports Workspace not connected; no live message, provider summary or Stop was exercised. The programmed model/activation/connection adapter imports from the exact installed Mastra package; actual transport and twice-live-provider proof remain open.

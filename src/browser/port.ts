@@ -1,0 +1,25 @@
+export interface WorkspaceView {
+  revision: number;
+  sessions: readonly { id: string; title: string }[];
+  agents: readonly { id: string; title: string }[];
+  sessionId: string | null;
+  agentId: string | null;
+  messages: readonly { id: string; role: 'user' | 'assistant'; text: string; author?: string }[];
+  run: {
+    id: string;
+    phase: 'running' | 'completed' | 'cancelled' | 'failed' | 'interrupted';
+    activity: readonly { id: string; label: string }[];
+    tools: readonly { id: string; label: string; state: 'pending' | 'running' | 'completed' | 'error' | 'denied' }[];
+    /** Approved provider text, live only. Never persisted in the transcript. */
+    approvedSummary?: { text: string; running: boolean };
+  } | null;
+}
+export interface WorkspacePort {
+  read(): Promise<WorkspaceView>;
+  subscribe(onView: (view: WorkspaceView) => void): () => void;
+  selectSession(id: string): Promise<void>;
+  selectAgent(id: string): Promise<void>;
+  /** Resolves on admission, not after the response. */
+  send(text: string): Promise<void>;
+  stop(): Promise<void>;
+}

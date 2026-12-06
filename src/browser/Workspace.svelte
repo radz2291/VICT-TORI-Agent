@@ -1,0 +1,133 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Conversation } from '@victframework/ui-ai-svelte';
+  import { PromptInput, Reasoning, Tool } from '@victframework/ui-ai-svelte/patterns';
+  import { ControlScope } from '@victframework/ui-svelte';
+  import { Select } from '@victframework/ui-svelte/catalog/select';
+  import type { WorkspacePort, WorkspaceView } from './port';
+
+  let { port }: { port?: WorkspacePort } = $props();
+  let view = $state.raw<WorkspaceView>();
+  let error = $state('');
+  let draft = $state('');
+  let pending = $state(false);
+  let session = $derived(view?.sessions.find(item => item.id === view?.sessionId));
+  let agent = $derived(view?.agents.find(item => item.id === view?.agentId));
+  let running = $derived(view?.run?.phase === 'running');
+
+  onMount(() => {
+    if (!port) return;
+    let mounted = true;
+    const accept = (next: WorkspaceView) => {
+      if (!mounted || (view && next.revision <= view.revision)) return;
+      if (view?.sessionId !== next.sessionId) draft = '';
+      view = next;
+    };
+    const fail = () => { if (mounted && !view) error = 'Could not open your private workspace.'; };
+    let unsubscribe: (() => void) | undefined;
+    try {
+      unsubscribe = port.subscribe(accept);
+      void port.read().then(accept, fail);
+    } catch { fail(); }
+    return () => { mounted = false; unsubscribe?.(); };
+  });
+  async function request(action: () => Promise<void>, failure: string) {
+    if (pending) return;
+    error = '';
+    pending = true;
+    try { await action(); } catch { error = failure; } finally { pending = false; }
+  }
+  function select(kind: 'agent' | 'session', id: string) {
+    const host = port;
+    if (!host || !id || running) return;
+    void request(() => kind === 'agent' ? host.selectAgent(id) : host.selectSession(id), 'Could not change the selection.');
+  }
+  function send(text: string) {
+    const host = port;
+    if (!host || !session || !agent || running) return;
+    const sessionId = session.id;
+    void request(async () => {
+      await host.send(text);
+      if (view?.sessionId === sessionId && draft.trim() === text) draft = '';
+    }, 'Could not send the message. Your draft is still here.');
+  }
+  function stop() {
+    const host = port;
+    if (host && running) void request(() => host.stop(), 'Could not stop the response. Try again.');
+  }
+</script>
+
+<main>
+  <header>
+    <div><small>Private workspace</small><h1>Tori</h1></div>
+    {#if view}
+      <ControlScope>
+        <div class="selectors">
+          <div class="picker"><span id="session-label">Conversation</span>
+            <Select.Root type="single" value={session?.id ?? ''} onValueChange={(id) => select('session', id)} disabled={pending || running || !view.sessions.length}>
+              <Select.Trigger aria-label="Conversation">{session?.title ?? 'Choose a conversation'}</Select.Trigger>
+              <Select.Portal><Select.Content>{#each view.sessions as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
+            </Select.Root>
+          </div>
+          <div class="picker"><span id="agent-label">Agent</span>
+            <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending || running || !view.agents.length}>
+              <Select.Trigger aria-label="Agent">{agent?.title ?? 'Choose an agent'}</Select.Trigger>
+              <Select.Portal><Select.Content>{#each view.agents as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
+            </Select.Root>
+          </div>
+        </div>
+      </ControlScope>
+    {/if}
+  </header>
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if !port}
+    <h2>Workspace not connected</h2><p>Open Tori through its local host to access your private conversations.</p>
+  {:else if view}
+    <div class="desk">
+      <div class="thread">
+        <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'Start with a message.' : 'Choose a conversation to begin.'}>
+          {#snippet composer()}
+            {#if session && agent}
+              <PromptInput bind:value={draft} busy={running || pending} onSend={send} onStop={running && !pending ? stop : undefined} />
+            {:else}
+              <p>Select a conversation and an agent before sending.</p>
+            {/if}
+          {/snippet}
+        </Conversation>
+      </div>
+      {#if view.run}
+        <aside class="run vict-ai" aria-label="Current response details">
+          <p role="status">{({ running: 'Responding', completed: 'Response complete', cancelled: 'Response stopped', failed: 'Response failed', interrupted: 'Response interrupted' })[view.run.phase]}</p>
+          {#if running && view.run.approvedSummary}
+            {#key view.run.id}
+              <section aria-label="Approved reasoning summary"><Reasoning text={view.run.approvedSummary.text} title="Approved reasoning summary" running={view.run.approvedSummary.running} markdown={false} /></section>
+            {/key}
+          {/if}
+          {#if view.run.activity.length}
+            <section aria-label="Execution activity"><h2>Execution activity</h2><ul>{#each view.run.activity as item (item.id)}<li>{item.label}</li>{/each}</ul></section>
+          {/if}
+          {#if view.run.tools.length}
+            <section aria-label="Tool calls"><h2>Tool calls</h2>{#each view.run.tools as item (item.id)}<Tool title={item.label + " · " + item.state} state={item.state} />{/each}</section>
+          {/if}
+        </aside>
+      {/if}
+    </div>
+  {:else if !error}
+    <p role="status">Opening workspace…</p>
+  {/if}
+</main>
+
+<style>
+  :global(body){margin:0;background:#f7f7f4;color:#212526;font-family:system-ui,sans-serif}
+  main{max-width:78rem;margin:auto;padding:clamp(.8rem,3vw,2rem)}
+  header{display:flex;justify-content:space-between;align-items:end;gap:1rem;border-bottom:1px solid #dadbd6;padding-bottom:1rem}
+  h1{margin:.2rem 0 0;letter-spacing:-.04em;font-size:clamp(1.9rem,5vw,3rem)}
+  small{color:#4b5753}
+  .selectors{display:flex;gap:.75rem;flex-wrap:wrap}
+  .picker{display:grid;gap:.25rem;min-width:8rem;font-size:.85rem}
+  .desk{display:flex;gap:1rem;padding-top:1rem}
+  .thread{flex:1;min-width:0;height:max(22rem,calc(100dvh - 10rem))}
+  .run{width:min(16rem,24vw);overflow-wrap:anywhere;border-left:1px solid #dadbd6;padding-left:1rem}
+  .run h2{font-size:.875rem}
+  @media(max-width:690px){header,.desk{flex-direction:column;align-items:stretch}.thread{flex:none}.run{width:auto;border-left:0;border-top:1px solid #dadbd6;padding:.7rem 0 0}}
+</style>
