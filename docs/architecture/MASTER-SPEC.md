@@ -337,8 +337,8 @@ Stage 05 can prove these with five small suites on the exact product build. Use 
 
 **Evidence for each implementation gate** includes exact framework and Tori source revisions, lock or archive digests, the browser trace for the normal entry, sanitized receipt IDs for the observed actions, restarts or failure outcomes where required, and the explicit scope of any substitute. A separate reviewer uses the same exact candidate for the authority and recovery gates. Review stays visible to the owner through the walkthrough, with no need to read implementation code.
 
-### Current implementation handoff
+### First authorized implementation task after review
 
-Start with the [Stage 01 handoff](../stages/01-minimal-core.md) on the exact CF03 baseline in section 2. Build the needed VICT changes in its repository, consume the exact packs in a fresh Tori app and qualify the native package path. Use deterministic fixtures to prove selection, concurrency, the approved reasoning projection and the limits gate before the live walkthroughs. A provider-access hold leaves the deterministic evidence intact and the live gates open.
+Start with the [Stage 01 handoff](../stages/01-minimal-core.md) on the exact CF03 baseline in section 2. Build the needed VICT changes in its repository, consume the exact packs in a fresh Tori app and qualify the native package path. Use deterministic fixtures to prove selection, concurrency and the approved reasoning projection before the live walkthroughs. A provider-access hold leaves the deterministic evidence intact and the live gates open.
 
 **Owner review** covers the private single-owner starting host, the proposed approval and rollback procedure, and whether the first working slice meets the provider-control outcome. The framework, worker and UI contract details above give the builder a concrete path within those choices. Public deployment, any native desktop support claim and irreversible data migration each require their own actual target and acceptance evidence when selected.

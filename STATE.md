@@ -2,7 +2,7 @@
 
 **7 December 2026 (MYT) · Stage 00 accepted · Stage 01 authorized**
 
-The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D10](docs/architecture/DECISIONS.md) record that rule.
+The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
 ## Verified baseline
 

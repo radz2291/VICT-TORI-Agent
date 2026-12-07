@@ -1,6 +1,6 @@
 # Stage 01 baseline limits audit
 
-**7 December 2026 · Owner decision D10 · Framework amendment A10**
+**7 December 2026 · Owner decision D11 · Framework amendment A10**
 
 The accepted Tori baseline `0f28173e343e9305efdf477c85e54bcad55c082b` contains product specifications and verification fixtures. The new app has no installed runtime to measure at this revision. Values in the Stage 00 fixture profiles and provider probes are test inputs. The Tori design review below covers the ordinary agent path and identifies the later extension and artifact checks. Recheck actual application dependencies and deployment choices at each stage. [Accepted Tori source](https://github.com/radz2291/VICT-TORI-Agent/tree/0f28173e343e9305efdf477c85e54bcad55c082b)
 

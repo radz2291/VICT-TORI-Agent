@@ -16,6 +16,8 @@ An owner opens a fresh Tori workspace, adds and controls permitted provider conn
 
 The reference build is Linux x64 with Node 24.22.3 and npm 11.19.1. Select two permitted provider connections with different underlying models before the live checks. Record the route, canonical model identity and the evidence used to establish it. For A9, establish an exact model and endpoint with documented display-approved reasoning or summary deltas and confirm the installed Mastra provider adapter supports that path. This can be one of the two models when it qualifies. Credential values are supplied through owner settings into the server-side secret boundary. Live provider access is required for closure. Deterministic tests can proceed while access is pending. [Provider evidence and limits](../evidence/00/README.md#reasoning-stream-baseline)
 
+For this stage and every later stage, keep a limit inventory for the paths under review. Record the source and justification of each effective limit, the configuration owner and unit, and the result of a boundary and recovery check. Record any discovered VICT/Mastra restriction in this repository and point to the exact upstream change or proven compatible path. Fixture values are evidence inputs. The audit must cover any production default inherited from the same path.
+
 ## Acceptance
 
 | ID | What the reviewer does | Expected result and evidence |
@@ -33,8 +35,6 @@ The reference build is Linux x64 with Node 24.22.3 and npm 11.19.1. Select two p
 | **01.11 · Full output and history** | Stream a long response, then simulate a provider output-length stop and a request needing context management. Populate history past a retrieval window and a UI page, restart, page through the records and recover the streamed answer. | Accepted public text, including the received part of an incomplete answer, is recoverable without silent loss. The user sees the length stop and a safe continuation path. Model context selection and pagination leave the underlying record intact. Reasoning history follows its separately documented transient policy and unavailable data is indicated on reconnect. |
 
 Capture counts, scoped IDs, timestamps and redacted outcome summaries. For reasoning, capture the exact provider, model, endpoint, eligibility source and the order of browser updates without recording private payloads or persisting the reasoning text. Keep real prompts and provider keys outside published evidence. A missing live pair, missing qualifying reasoning route or failed isolation check keeps the affected gate open. A simulated route can establish behavior under the fixture and cannot close a live criterion.
-
-For this stage and every later stage, keep a limit inventory for the paths under review. Record the source and justification of each effective limit, the configuration owner and unit, and the result of a boundary and recovery check. Record any discovered VICT/Mastra restriction in this repository and point to the exact upstream change or proven compatible path. Fixture values are evidence inputs. The audit must cover any production default inherited from the same path.
 
 ## Handoff boundary
 
