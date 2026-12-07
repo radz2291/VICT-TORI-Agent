@@ -30,6 +30,10 @@ The reference build is Linux x64 with Node 24.22.3 and npm 11.19.1. Select two p
 
 Capture counts, scoped IDs, timestamps and redacted outcome summaries. For reasoning, capture the exact provider, model, endpoint, eligibility source and the order of browser updates without recording private payloads or persisting the reasoning text. Keep real prompts and provider keys outside published evidence. A missing live pair, missing qualifying reasoning route or failed isolation check keeps the affected gate open. A simulated route can establish behavior under the fixture and cannot close a live criterion.
 
+## Cross-stage capacity check
+
+Record each relevant Tori, VICT and Mastra bound and classify it under D11. Stage 01 must prove input above the inherited 8,000-character cap when within the applicable safe transport envelope, an explicit error beyond that envelope, the exact streamed and reopened long answer, and the native until-completion-or-cancel path without removing scoped Stop or legacy compatibility. Record provider or infrastructure constraints and owner-selected budgets separately. Fixtures alone are not product acceptance.
+
 ## Handoff boundary
 
 One stage owner carries this slice through candidate, verification and bounded fixes. If the public VICT path needs an amendment, commit it upstream and test the packaged change from Tori. Keep product-specific scope in Tori. Submit the exact revisions and stop at Stage 01 review.

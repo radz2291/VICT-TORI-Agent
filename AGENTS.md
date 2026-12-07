@@ -13,6 +13,8 @@
 - Make necessary framework changes in [VICT](https://github.com/radz2291/vict-02). Record the exact VICT source commit, package names and versions, archive integrity, tool pins and installed Tori proof in stage evidence. Route missing authority or composition behavior through those upstream contracts.
 - Preserve actor and workspace isolation, exact run bindings and owner control. A builder can prepare a candidate. Activation requires the separately authorized VICT decision for the exact release and selection occurrence.
 
+- Audit inherited and new bounds. Do not invent arbitrary caps or silently truncate content. Use VICT until-completion-or-cancel unless the owner chose an operational budget; preserve explicit security and infrastructure protections. See D11.
+
 ## Development and handoff
 
 - Work on scoped branches. Reconcile any concurrent changes at the recorded base. Carry forward previous evidence and disclose a new gap with its practical consequence.

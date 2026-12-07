@@ -15,9 +15,9 @@ The owner accepted the architecture subject to five amendments and added native 
 
 The MyTingkap offline build now compiles a tracked, modular Foundry declaration. An in-app browser Send completed with an explicitly synthetic reply. The authenticated inspection view matched that running release and both declared agent profiles; inspection does not claim authority over the browser wrapper. Native isolation, selective Stop and durable receipts passed offline. The held App Map redesign is unchanged.
 
-The owner-approved ChatGPT plan sign-in now returns successfully to Tori. The live Responses request did not return an accepted stream. No successful live reply, two-model live run, or approved live reasoning proof exists yet. Do not replace this evidence with fixture output or move to Stage 02.
+One real reply completed in the browser on MyTingkap using the owner's ChatGPT plan through VICT Mastra, with the temporary qualification decoder. The replacement using Mastra's installed OpenAI decoder completed an offline Tori turn only. Do not present the earlier live result as qualification of the replacement.
 
-Next Stage 01 work: implement the native immutable owner selection seam and bind the real Environment settings, qualify the stock declared Conversation and tool path, then rerun the exact approved live route with safe diagnostics. See [Stage 01 checkpoint](docs/evidence/01/implementation-checkpoint.md) and [execution-variant implementation note](docs/architecture/STAGE-01-EXECUTION-VARIANTS.md). Nothing here was published or deployed.
+The owner resumed Stage 01 after the evidence audit. Keep the new clean consumer/package, native Conversation and Environment, exact live model switching and overlap, live approved summaries and Stop, privacy and independent review as distinct proofs. Resolve the product limits audit under D11. Use the open UI proposal PR #2 as design input, not a merged or separately approved release. See the [current evidence](docs/evidence/01/implementation-checkpoint.md) and [execution variant note](docs/architecture/STAGE-01-EXECUTION-VARIANTS.md). Do not advance to Stage 02 while these items remain open. Nothing has been pushed or deployed from this working slice.
 
 ## Open work and authority
 

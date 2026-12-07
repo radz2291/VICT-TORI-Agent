@@ -8,6 +8,10 @@ Tori starts as one private workspace where you can talk to an agent and choose w
 
 For review, start with [the first experience](#1-what-using-tori-feels-like), [how Tori changes itself](#7-how-tori-changes-itself) and [the stage gates](#10-development-roadmap-and-stage-gates). The [framework amendments](#8-vict-amendments-and-limits) and [scenario matrix](#9-extensibility-qualification-matrix) give the builder the proof obligations.
 
+## Capacity and execution policy
+
+Tori is an extensible environment. Do not add arbitrary fixed product limits across input, model output, context, memory, duration, retries, concurrency, agents, workflows, extensions or artifacts. Audit both the app and inherited VICT/Mastra contracts. Classify necessary bounds as provider limits, infrastructure limits, security protections, or explicit owner-configured operational limits. Record the owner, rationale, behavior on reaching the boundary and any migration or compatibility decision. Use the native until-completion-or-cancel turn policy where the owner has not chosen a finite budget. Do not silently truncate content or history; preserve content through streaming, pagination, chunking or a suitable managed-context mechanism, or explicitly reject data that cannot safely be admitted. Retain access control, request/body security, cancellation and backward compatibility.
+
 ## 1. What using Tori feels like
 
 You open Tori and see your sessions, the current agent and a composer. The session list folds away. From Environment, open provider settings, add an Ollama Cloud connection using your own credentials, test it and make its model available to the agent. You can add a second permitted provider the same way. In a single session, you ask for a plan with one model and continue with another. When the selected route supplies approved reasoning, its text can appear while the agent runs, in its own disclosure beside activity, tools and the answer. Reopening the session shows the same conversation and which provider, model and mode handled each turn. If a connection goes away, Tori shows the failure and lets you choose how to continue.
