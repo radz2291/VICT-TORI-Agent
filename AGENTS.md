@@ -13,6 +13,9 @@
 - Make necessary framework changes in [VICT](https://github.com/radz2291/vict-02). Record the exact VICT source commit, package names and versions, archive integrity, tool pins and installed Tori proof in stage evidence. Route missing authority or composition behavior through those upstream contracts.
 - Preserve actor and workspace isolation, exact run bindings and owner control. A builder can prepare a candidate. Activation requires the separately authorized VICT decision for the exact release and selection occurrence.
 
+- Follow the [Shell & Interaction Constitution](docs/architecture/UI-SHELL-CONSTITUTION.md), [UI Contribution Contract](docs/architecture/UI-CONTRIBUTION-CONTRACT.md) and [UI Product Experience](docs/architecture/UI-PRODUCT-EXPERIENCE.md). Determine scope and lifetime before placement; use native VICT declarations, bindings and UI catalog first. No automatic navigation promotion for an extension, catch-all menus or placeholder product controls. Record any required reusable VICT amendment and its native proof.
+- Meet the cross-stage UI gates from Stage 01 onward: actual runnable candidate, ordinary browser walkthrough, responsive and accessible states, source-backed action/placement evidence and owner-visible result. Do not equate a passing engineering suite or a mockup with UI acceptance.
+
 ## Development and handoff
 
 - Work on scoped branches. Reconcile any concurrent changes at the recorded base. Carry forward previous evidence and disclose a new gap with its practical consequence.

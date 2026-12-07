@@ -153,6 +153,8 @@ A workspace grant selects an existing contribution for an explicitly authorized 
 
 ## 5. Workspace, interactions and artifacts
 
+The companion [Shell & Interaction Constitution](UI-SHELL-CONSTITUTION.md) governs scope, action placement, navigation, menus and progressive disclosure. The [UI Contribution Contract](UI-CONTRIBUTION-CONTRACT.md) maps those roles to native VICT declarations and extension composition. The [UI Product Experience](UI-PRODUCT-EXPERIENCE.md) specifies the initial reference experience and cumulative UI acceptance gates. These are cross-stage requirements upon approval; they do not add a fixed product feature backlog or change VICT authority.
+
 ### Views and context
 
 Use the VICT declaration to compose the first surface with a collapsible session sidebar, conversation, composer and Environment entry. The current agent stays visible. Environment houses provider and agent settings, extension management when available, and the installed application description. Show cards when a turn calls for one, an activity drawer when there is a run to inspect, and a workspace detail panel when an artifact is open. An installed contribution can add a scoped route or a typed panel through the catalog. The owner can see the status of authorized jobs in other workspaces from activity without adding those jobs to the current agent context. Empty slots take up no space. On narrow screens the workspace and activity panels open as accessible drawers. Provide keyboard navigation and restore focus after sending, answering a question or closing a panel. Reuse VICT theme, layout and interaction components.
@@ -316,6 +318,10 @@ Stage 05 can prove these with five small suites on the exact product build. Use 
 | **06 · Product qualification** | Reproducible private install, owner walkthrough, backup/export/restore, supported-host statement and handoff. | From clean package bytes, an independent reviewer and owner can open Tori, configure supported credentials, switch routes and continue an old session. Reviewer exercises cancel, isolated extension evolution, revocation, re-open and backup restore. Match the installed declaration and actual UI/receipts. Record startup and first streamed reply timings on the target host, with provider latency identified separately. Release approval remains with the owner. |
 
 **Evidence for each implementation gate** includes exact framework and Tori source revisions, lock or archive digests, the browser trace for the normal entry, sanitized receipt IDs for the observed actions, restarts or failure outcomes where required, and the explicit scope of any substitute. A separate reviewer uses the same exact candidate for the authority and recovery gates. Review stays visible to the owner through the walkthrough, with no need to read implementation code.
+
+### Cross-stage UI acceptance
+
+Apply UI01–UI06 in the [UI product experience](UI-PRODUCT-EXPERIENCE.md#4-required-output-and-cross-stage-gates) alongside the engineering acceptance for the corresponding implementation stage. Stage 01 establishes the native shell and scoped controls; Stage 02 proves independent contribution placement and lifecycle; Stage 03 proves the primary surface is replaceable. Stage 04 proves the same rules through Foundry-generated change. Do not ship qualification fixtures as permanent destinations. Each closure records the actual running product, browser/viewport and native placement evidence, and owner review disposition. These gates supplement, never replace, the engineering and authority proofs above.
 
 ### First authorized implementation task after review
 

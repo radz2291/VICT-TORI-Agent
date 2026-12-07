@@ -10,6 +10,7 @@ Mastra executes agents. VICT composes the application and governs admission, per
 | --- | --- |
 | Where the project stands and what work is authorized | [Project state](STATE.md) |
 | How the application should work and grow | [Master specification](docs/architecture/MASTER-SPEC.md) |
+| How the interface is organized and evolves | [Shell & Interaction Constitution](docs/architecture/UI-SHELL-CONSTITUTION.md) · [UI Contribution Contract](docs/architecture/UI-CONTRIBUTION-CONTRACT.md) · [UI Product Experience](docs/architecture/UI-PRODUCT-EXPERIENCE.md) |
 | Why the architecture is shaped this way | [Decisions](docs/architecture/DECISIONS.md) and [Mastra–VICT investigation](docs/architecture/MASTRA-VICT-INVESTIGATION.md) |
 | What is being submitted for review | [Stage 00 closure candidate](docs/stages/00-architecture.md) |
 | What the first working build must prove | [Stage 01 specification](docs/stages/01-minimal-core.md) |

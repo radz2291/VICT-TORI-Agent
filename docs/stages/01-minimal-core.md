@@ -30,6 +30,12 @@ The reference build is Linux x64 with Node 24.22.3 and npm 11.19.1. Select two p
 
 Capture counts, scoped IDs, timestamps and redacted outcome summaries. For reasoning, capture the exact provider, model, endpoint, eligibility source and the order of browser updates without recording private payloads or persisting the reasoning text. Keep real prompts and provider keys outside published evidence. A missing live pair, missing qualifying reasoning route or failed isolation check keeps the affected gate open. A simulated route can establish behavior under the fixture and cannot close a live criterion.
 
+## UI acceptance · UI01
+
+Apply the [Shell & Interaction Constitution](../architecture/UI-SHELL-CONSTITUTION.md), [UI Contribution Contract](../architecture/UI-CONTRIBUTION-CONTRACT.md#5-implementation-and-qualification-sequence) and [Stage 01 product experience](../architecture/UI-PRODUCT-EXPERIENCE.md#2-stage-01-reference-experience). Keep the first working shell complete within its limited scope. Prove native components and typed bindings, navigation/collection roles, provider and agent settings versus session and next-turn choice, contextual versus overflow menus, real streaming and scoped Stop, desktop and narrow layouts, keyboard and recovery states. Provider removal and initial agent instruction editing are required as recorded in STATE. No placeholder future surfaces; static native composition is sufficient before Stage 02. Do not build a parallel UI framework.
+
+Submit the actual owner-accessible running candidate or reproducible private launch procedure and the [UI evidence package](../architecture/UI-PRODUCT-EXPERIENCE.md#5-deliverables-for-each-implementation-stage-0106) alongside the existing 01.1–01.8 evidence. Record owner experience review separately from engineering verification. Preserve A9's live-only reasoning and private payload boundaries in screenshots and recordings.
+
 ## Handoff boundary
 
 One stage owner carries this slice through candidate, verification and bounded fixes. If the public VICT path needs an amendment, commit it upstream and test the packaged change from Tori. Keep product-specific scope in Tori. Submit the exact revisions and stop at Stage 01 review.
