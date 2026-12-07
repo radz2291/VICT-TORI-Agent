@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { defineContract } from '@victframework/contracts';
 import { AgentTurnService } from '@victframework/control';
@@ -16,7 +17,7 @@ import {
 } from '@victframework/runtime';
 import { AGENT_PROFILE_SCHEMA, defineCapability } from '@victframework/sdk';
 
-test('governed native reads leave exact receipts, refuse ungranted reads, and complete 66 calls without a fixed ceiling', async () => {
+test('governed native reads leave exact receipts, refuse ungranted reads, and complete or stop a 66-call sequence', async () => {
   const scratch=join(process.cwd(),'.local-vict');
   mkdirSync(scratch,{recursive:true});
   const directory=mkdtempSync(join(scratch,'tori-stage01-tool-'));
@@ -27,7 +28,7 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
   try {
     const actorId='owner.fixture';
     const stores=createInMemoryAgentControlStores();
-    await stores.actors.upsert({actorId,roles:[],scopes:['agent.turn.start','run.read'],status:'active',createdAt:Date.now()});
+    await stores.actors.upsert({actorId,roles:[],scopes:['agent.turn.start','agent.turn.cancel','run.read'],status:'active',createdAt:Date.now()});
     const actor=authenticatedActorContext(await stores.actors.get(actorId),actorId);
     assert.ok(actor);
     const primary={id:'fixture.read',revision:'1'};
@@ -59,15 +60,28 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
     const allowPrompt='Read the synthetic fixture.';
     const denyPrompt='Ask for the withheld fixture.';
     const longPrompt='Read 66 synthetic records consecutively.';
+    const stopPrompt='Start 66 synthetic reads and wait at the sixth request.';
     const longResult='All 66 governed reads completed.';
     const canary='synthetic-argument-not-for-receipts';
-    const model=createDeterministicOfflineModel({script:{
+    const offline=createDeterministicOfflineModel({script:{
       [allowPrompt]:{kind:'tool-call',toolName:sanitizeCapabilityToolName(primary.id),args:{key:canary},thenText:'Fixture read completed.'},
       [denyPrompt]:{kind:'tool-call',toolName:sanitizeCapabilityToolName(withheld.id),args:{key:canary},thenText:'Fixture rejected.'},
+      [stopPrompt]:{kind:'tool-chain',calls:Array.from({length:66},(_,i)=>({toolName:sanitizeCapabilityToolName(primary.id),args:{key:'stopped-fixture-'+i}})),thenText:'The stopped response must not complete.'},
       [longPrompt]:{kind:'tool-chain',calls:Array.from({length:66},(_,i)=>({
         toolName:sanitizeCapabilityToolName(primary.id), args:{key:'fixture-'+i},
       })),thenText:longResult},
     }});
+    let stopSequence = false;
+    let requestAtStop: AbortSignal | undefined;
+    const model={...offline,async doStream(request:Parameters<typeof offline.doStream>[0]){
+      if(stopSequence && confirmedInvocations===72){
+        requestAtStop=request.abortSignal;
+        if(!requestAtStop)throw new Error('Expected an abort signal on the native provider request.');
+        await delay(5000,undefined,{signal:requestAtStop});
+        throw new Error('Expected the cancellation to abort the delayed model request.');
+      }
+      return offline.doStream(request);
+    }};
     const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:memory.store,actorId});
     const hub=new AgentStreamHub({ledger:stores.streamLedger});
     let service:AgentTurnService;
@@ -150,6 +164,24 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
     assert.equal(chainEvents.filter(event=>event.kind==='tool.completed').length,66);
     assert.equal(chainEvents.filter(event=>event.kind==='tool.failed').length,0);
     assert.ok(chainEvents.some(event=>event.kind==='response.completed'));
+
+    stopSequence=true;
+    const interrupted=await service.startTurn(actor,{threadId:'fixture.stop',input:stopPrompt,idempotencyKey:'fixture-stop'});
+    for(let i=0;i<100&&!requestAtStop;i++)await delay(20);
+    assert.ok(requestAtStop,'the next Mastra request should be held after five real governed calls');
+    assert.equal(confirmedInvocations,72);
+    const cancel=await service.cancelTurn(actor,{turnId:interrupted.turn.turnId});
+    assert.equal(cancel.accepted,true);
+    const stopped=await interrupted.outcomePromise;
+    assert.equal(stopped.status,'cancelled');
+    assert.equal(requestAtStop.aborted,true,'the in-flight Mastra model request was aborted');
+    const partial=await stores.invocations.listInvocationsForTurn(interrupted.turn.turnId);
+    assert.equal(partial.length,5);
+    assert.ok(partial.every(occurrence=>occurrence.status==='completed' && occurrence.capabilityId===primary.id));
+    assert.equal(confirmedInvocations,72,'no remaining reads may occur after Stop');
+    const stopEvents=await stores.streamLedger.listEventsFrom(interrupted.turn.streamId,0);
+    assert.equal(stopEvents.filter(event=>event.kind==='tool.completed').length,5);
+    assert.ok(!stopEvents.some(event=>event.kind==='response.completed'));
   } finally {
     await memory.close();
   }
