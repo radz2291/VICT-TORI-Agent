@@ -177,3 +177,10 @@ Do not initiate another standalone sign-in test. Finish the native view and real
 - [Current evidence checklist](stage01-checklist.md). Stage 01 remains open for live, settings, clean-install, capacity and independent review criteria.
 
 - A separate reviewer repeated seven exact pinned offline tests on MyTingkap. The suite passed and the reviewer found no issue in the browser-session, thread, turn and stream authorization chain, registration race, reconnect/Stop fencing, or history exclusion. A very short summary that ends before a live subscriber attaches is deliberately not replayed. This does not qualify any real provider event.
+
+### 2026-12-07: integrated live qualification on MyTingkap
+
+- One fresh app-specific owner consent returned TORI_PLAN_CONSENT_VERIFIED. The in-app browser used the exact local opt-in native summary build with the previously recorded package hashes; no API-key fallback or former decoder was used.
+- The first live reply and the follow-up completed in the same conversation, with the model chooser switching from gpt-6.2-sol to gpt-6.1-sol. The follow-up referenced the prior answer. A third reply completed after returning to the summary-capable candidate route. Browser reload still showed all three replies. This is one approved provider connection and a browser reload, not a second connection or a live server restart.
+- A separate running turn was stopped through the stock composer; the browser displayed Response stopped and Run cancelled. No provider-summary disclosure was observed during the live checks. This does not establish whether none was emitted or one was missed transiently. The live summary and summary-active Stop checks remain open.
+- In live Environment, the model picker worked; the instructions draft panel showed a load error. Stage 01 remains open. No credentials, short-lived URLs or test contents are retained in this evidence.
