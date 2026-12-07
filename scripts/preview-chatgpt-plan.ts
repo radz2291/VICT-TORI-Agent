@@ -10,8 +10,16 @@ import { startLocalWorkspaceServer } from '../src/host/local-http.ts';
 import { openNativeChatGPTPlanQualification } from '../src/host/native-fixture.ts';
 import { createWorkspacePorts } from '../src/host/workspace-projection.ts';
 
-if (process.argv.length !== 3 || process.argv[2] !== '--local-chatgpt-plan-qualification')
+const mode = process.argv[2];
+const nativeDecoder = mode === '--local-chatgpt-plan-native-qualification';
+if (process.argv.length !== 3 || (!nativeDecoder && mode !== '--local-chatgpt-plan-qualification'))
   throw new Error('TORI_EXPLICIT_PLAN_QUALIFICATION_REQUIRED');
+
+/** Native qualification requires the selected public VICT package. */
+const native = nativeDecoder ? await import('@victframework/mastra') : undefined;
+if (nativeDecoder && typeof native?.createMastraChatGPTPlanTextModel !== 'function')
+  throw new Error('TORI_NATIVE_PLAN_PACKAGE_REQUIRED');
+
 
 const project = dirname(dirname(fileURLToPath(import.meta.url)));
 const runtimeDir = join(project, 'var');
@@ -54,11 +62,19 @@ async function startWorkspace(accessToken: string, expiresAt: number, modelId: s
   let runtime:Awaited<ReturnType<typeof openNativeChatGPTPlanQualification>>;
   try {
     runtime = await openNativeChatGPTPlanQualification({directory,vaultKey,modelId,
-      createModel: () => createChatGPTPlanModel({modelId,onDiagnostic:code=>process.stdout.write(code+String.fromCharCode(10)),getAccessToken:async signal=>{
-        signal?.throwIfAborted();
-        if (Date.now() + 5000 >= expiresAt) throw new Error('TORI_PLAN_CONSENT_EXPIRED');
-        return accessToken;
-      }}),
+      createModel: () => {
+        const resolveAccessToken = async (signal?: AbortSignal) => {
+          signal?.throwIfAborted();
+          if (Date.now() + 5000 >= expiresAt) throw new Error('TORI_PLAN_CONSENT_EXPIRED');
+          return accessToken;
+        };
+        return native
+          ? native.createMastraChatGPTPlanTextModel({ modelId, resolveAccessToken })
+          : createChatGPTPlanModel({
+              modelId, getAccessToken: resolveAccessToken,
+              onDiagnostic: code => process.stdout.write(code + String.fromCharCode(10)),
+            });
+      },
     });
   } finally { vaultKey.fill(0); }
   try {
