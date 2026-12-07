@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { cpSync, lstatSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -21,6 +21,9 @@ import { createToriAdmissionResolver, type ToriAdmissionInputs } from './admissi
 import { prepareExecutionVariant } from './execution-variant.ts';
 import { inspectNativeQualification } from './native-inspection.ts';
 import { openToriProductState } from './product-state.ts';
+import { conversationCompilerCatalog, conversationContracts, prepareInstalledConversation } from './installed-conversation.ts';
+import { parse } from 'yaml';
+import type { UiLocalStateDecl } from '@victframework/ui';
 
 const OFFLINE_AGENTS = Object.freeze([
   Object.freeze({ id:'tori', title:'Tori' }),
@@ -42,8 +45,8 @@ type Route = {
 
 const offlineDeclarationDirectory = fileURLToPath(new URL('../../declaration/', import.meta.url));
 
-function offlineSourceCapture(evidence:ReturnType<typeof checked>['sourceEvidence']){
-  const root=realpathSync(offlineDeclarationDirectory);
+function offlineSourceCapture(evidence:ReturnType<typeof checked>['sourceEvidence'],directory=offlineDeclarationDirectory){
+  const root=realpathSync(directory);
   const permitted=new Set(evidence.files.map(source=>source.file));
   return {
     state:'saved' as const,evidence,
@@ -95,18 +98,38 @@ function createFixtureRegistry(instructions:string){
   return registry;
 }
 
+const candidateAppId='tori.stage01-native-conversation';
+type CompileInput=Parameters<typeof checked>[1];
+
+async function compileNativeConversation(directory:string){
+  const {aiConversationAuthoringDescriptors}=await import('@victframework/ui-ai-svelte/authoring-metadata');
+  const root=mkdtempSync(join(directory,'native-release-'));
+  cpSync(join(offlineDeclarationDirectory,'app.native-candidate.yaml'),join(root,'app.yaml'));
+  cpSync(join(offlineDeclarationDirectory,'declarations'),join(root,'declarations'),{recursive:true});
+  const {documents}=parse(readFileSync(join(root,'declarations','conversation.yaml'),'utf8')) as {
+    documents:readonly {id:string;revision:string;localState:Readonly<Record<string,UiLocalStateDecl>>}[];
+  };
+  const document=documents.find(item=>item.id==='tori.conversation'&&item.revision==='1');
+  if(!document)throw new Error('TORI_NATIVE_DOCUMENT_UNAVAILABLE');
+  const catalog:CompileInput={...conversationCompilerCatalog,
+    uiExtensions:aiConversationAuthoringDescriptors};
+  const build=checked(root,catalog);
+  return {root,build,localState:document.localState};
+}
+
 async function prepareMount(context:{
   appId:string; alias:string; agents:readonly {id:string; title:string}[];
   route:Route; instructions:string; build:ReturnType<typeof checked>;
+  installed?:ReturnType<typeof prepareInstalledConversation>;
 }) {
-  const {appId,alias,agents,build,instructions,route}=context;
+  const {appId,alias,agents,build,instructions,route,installed}=context;
   const {candidate,plan}=build;
   if(candidate.declaration.id!==appId || candidate.assembly.agents.length!==agents.length ||
     candidate.assembly.agents.some((profile,index)=>profile.id!==agents[index]?.id ||
       profile.modelProfile.provider!==route.provider || profile.modelProfile.routerModel!==route.provider+'/'+route.modelId ||
       profile.modelProfile.providerCredentialVar!==undefined) ||
     candidate.assembly.workflows.length || candidate.assembly.triggers.length ||
-    candidate.assembly.contractRefs.length || candidate.assembly.capabilityRefs.length) {
+    (!installed&&(candidate.assembly.contractRefs.length || candidate.assembly.capabilityRefs.length))) {
     throw new Error('TORI_FIXTURE_DECLARATION_MISMATCH');
   }
   const refs=candidate.assembly.agents.map(({id,revision})=>({id,revision}));
@@ -120,18 +143,20 @@ async function prepareMount(context:{
   const dataAdapter=createInMemoryApplicationData([]);
   const noWorkflow=async()=>{throw new Error('TORI_FIXTURE_WORKFLOW_DENIED');};
   const mount:NativeApplicationMount={
-    deploymentRef:alias,plan,renderer,dataAdapter,contracts:[],workflows:[],
+    deploymentRef:alias,plan,renderer,dataAdapter,contracts:installed?conversationContracts:[],workflows:[],
+    ...(installed?{agentActions:installed.registrations}:{}),
     releaseManifest:{schema:APPLICATION_RELEASE_SCHEMA,applicationId:appId,applicationRevision:candidate.declaration.revision,
       applicationVersion:plan.applicationVersion,renderer:{id:renderer.id,revision:renderer.revision},
       dataAdapter:{id:dataAdapter.id,revision:dataAdapter.revision},victCompatibility:'^0.1.0',
       activation:{kind:'policy',selection:'latest'}},
     runtime:{readSelection:noWorkflow,readActivationIdentity:noWorkflow},
   };
-  const host=createNativeApplicationHost({appId,alias,graphIds:[],authorize:()=>undefined});
+  const host=createNativeApplicationHost({appId,alias,graphIds:[],authorize:installed?.authorize??(()=>undefined)});
   const selection=await host.publish(prepareNativeAgentApplicationAssembly({
-    mount,declaredAgentProfiles:refs,agentActivations:activations,contractRefs:[],capabilityRefs:[],
+    mount,declaredAgentProfiles:refs,agentActivations:activations,
+    contractRefs:candidate.assembly.contractRefs,capabilityRefs:candidate.assembly.capabilityRefs,
   }),null);
-  return {host,selection,activations};
+  return {host,selection,activations,installedConversation:installed?.bind(host)};
 }
 
 export interface FixtureMessage {
@@ -182,14 +207,21 @@ export async function openNativeModelSwitchQualification(options:RuntimeOptions 
   return {...runtime, modelSwitch:runtime.modelSwitch};
 }
 
+/** Product-shape local qualification through the declared Conversation, without live credentials. */
+export function openNativeConversationQualification(options:RuntimeOptions){
+  return openQualificationRuntime(options,{
+    provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
+  },undefined,true);
+}
+
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
   readonly observeDispatch?: (modelId:string)=>void;
-}){
+},nativeConversation=false){
   const plan=route.createModel!==undefined;
   if(plan && switchProof) throw new Error('TORI_SWITCH_QUALIFICATION_DENIED');
   const agents=plan?OFFLINE_AGENTS.slice(0,1):OFFLINE_AGENTS;
-  const appId=plan?'tori.stage01-plan-qualification':'tori.stage01-fixture';
-  const ownerId=plan?'tori.qualification.owner':'tori.fixture.owner';
+  const appId=plan?'tori.stage01-plan-qualification':nativeConversation?candidateAppId:'tori.stage01-fixture';
+  const ownerId=plan?'tori.qualification.owner':nativeConversation?'tori.native.owner':'tori.fixture.owner';
   const database=plan?'plan-control.sqlite':switchProof?'switch-control.sqlite':'fixture-control.sqlite';
   const product=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
     ownerActorId:ownerId,catalog:switchProof?{
@@ -199,13 +231,19 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   let control:ReturnType<typeof createSqliteAgentControlStores>|undefined;
   let memory:Awaited<ReturnType<typeof createDedicatedMastraStore>>|undefined;
   try {
+    const generated=nativeConversation?await compileNativeConversation(options.directory):undefined;
     const build=plan
       ?compilePlanQualification(mkdtempSync(join(options.directory,'native-release-')),{appId,route})
-      :checked(offlineDeclarationDirectory,{});
-    const source=plan?undefined:offlineSourceCapture(build.sourceEvidence);
+      :generated?.build??checked(offlineDeclarationDirectory,{});
+    const source=plan?undefined:offlineSourceCapture(build.sourceEvidence,generated?.root);
+    const installed=generated?prepareInstalledConversation({localState:generated.localState,async readActor(){
+      const record=await control?.actors.get(ownerId);
+      const actor=authenticatedActorContext(record,ownerId);
+      return {actor:actor.actorId,permissions:actor.scopes};
+    }}):undefined;
     const native=await prepareMount({
       appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
-      agents,route,build,instructions:plan?'You are Tori. Respond concisely to the owner. No external tools are enabled.':
+      agents,route,build,installed,instructions:plan?'You are Tori. Respond concisely to the owner. No external tools are enabled.':
         offlineInstructions,
     });
     const controlPath=join(options.directory,database);
@@ -219,7 +257,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:dedicated.store,actorId:ownerId});
     const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:ownerId,threadCoordinator});
     const actorRecord={actorId:ownerId,status:'active' as const,roles:[],createdAt:Date.now(),
-      scopes:['agent.turn.start','run.read']};
+      scopes:nativeConversation?['agent.turn.start','agent.turn.cancel','run.read']:['agent.turn.start','run.read']};
     const existingActor=await stores.actors.get(ownerId);
     if(!existingActor) await stores.actors.upsert(actorRecord);
     const actor=authenticatedActorContext(await stores.actors.get(ownerId),ownerId);
@@ -385,7 +423,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       return operation;
     }
     return Object.freeze({
-      agents, hub,
+      agents, hub,installedConversation:native.installedConversation,
       // Offline proof only: the temporary live qualification has its own generated release.
       inspectNative:source===undefined?undefined:()=>inspectNativeQualification({
         host:native.host,
@@ -428,7 +466,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         return track((async()=>{
           const turn=await service.getTurn(actor,turnId);
           if(turn.threadId!==session.threadId) throw new Error('TORI_FIXTURE_SCOPE_DENIED');
-          return service.cancelTurn(actor,{turnId});
+          const result=await service.cancelTurn(actor,{turnId});
+          if(nativeConversation&&(!result.turn||result.turn.turnId!==turnId||(!result.accepted&&!result.duplicate)))
+            throw new Error('TORI_NATIVE_STOP_DENIED');
+          return result;
         })());
       },
       async history(sessionId:string):Promise<FixtureMessage[]> {

@@ -29,6 +29,7 @@ export async function verifyConversationDeclaration(metadataFile: string) {
       contracts: [
         { id: 'tori.conversation.send-input', revision: '1', presentationFields: { text: 'string' } },
         { id: 'tori.conversation.stop-input', revision: '1', presentationFields: {} },
+        { id: 'tori.conversation.action-receipt', revision: '1', presentationFields: { accepted: 'boolean' } },
       ],
       capabilities: [
         { id: 'tori.conversation.send-turn', revision: '1' },
