@@ -16,15 +16,18 @@ type Connection = Readonly<{
   id: string; revision: number; label: string; routeId: string;
   enabled: boolean; modelIds: readonly string[]; credentialRef: string;
 }>;
+export type AppliedInstructions = Readonly<{ revision: number; text: string }>;
 export type SettingsRecord = Readonly<{
   revision: number; instructions: string; connections: readonly Connection[];
   defaultSelection?: Selection;
+  appliedInstructionsRevision?: number;
 }>;
 
 /** The host scopes this port to the owner/workspace and performs an atomic compare-and-set. */
 export interface SettingsRepository {
   load(): Promise<SettingsRecord | undefined>;
-  compareAndSet(revision: number, next: SettingsRecord): Promise<boolean>;
+  compareAndSet(revision: number, next: SettingsRecord, apply?: AppliedInstructions): Promise<boolean>;
+  loadAppliedInstructions?(revision: number): Promise<AppliedInstructions | undefined>;
 }
 export interface ProtectedCredentials {
   put(ref: string, value: string): Promise<void>;
@@ -76,6 +79,7 @@ function publicSettings(record: SettingsRecord) {
   return {
     revision: record.revision,
     instructions: record.instructions,
+    ...(record.appliedInstructionsRevision === undefined ? {} : { appliedInstructionsRevision: record.appliedInstructionsRevision }),
     connections: record.connections.map(publicConnection),
     ...(record.defaultSelection === undefined ? {} : { defaultSelection: selectionInput(record.defaultSelection) }),
   };
@@ -119,12 +123,12 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, o
     }
     return { choice, chosen };
   }
-  async function save(state: SettingsRecord, next: Omit<SettingsRecord, 'revision'>) {
+  async function save(state: SettingsRecord, next: Omit<SettingsRecord, 'revision'>, apply?: AppliedInstructions) {
     const revision = state.revision + 1;
     if (!Number.isSafeInteger(revision)) fail('TORI_SETTINGS_STORE_UNAVAILABLE');
     const candidate = { ...next, revision };
     let ok: boolean;
-    try { ok = await repository.compareAndSet(state.revision, candidate); }
+    try { ok = await repository.compareAndSet(state.revision, candidate, apply); }
     catch { return fail('TORI_SETTINGS_STORE_UNAVAILABLE'); }
     if (!ok) fail('TORI_SETTINGS_STALE');
     return publicSettings(candidate);
@@ -238,10 +242,51 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, o
       assertRevision(expected, state);
       return save(state, { ...state, instructions });
     },
+    /** Explicit owner action. A saved draft never changes an execution binding. */
+    async applyInstructions(expected: number) {
+      const state = await read();
+      assertRevision(expected, state);
+      if (!repository.loadAppliedInstructions) fail('TORI_SETTINGS_STORE_UNAVAILABLE');
+      const revision = state.revision + 1;
+      return save(state, { ...state, appliedInstructionsRevision: revision }, { revision, text: state.instructions });
+    },
+    /** Protected host lookup. Historical text never belongs in a public projection. */
+    async readAppliedInstructions(revision: number) {
+      if (!Number.isSafeInteger(revision) || revision <= 0 || !repository.loadAppliedInstructions) {
+        fail('TORI_SETTINGS_STORE_UNAVAILABLE');
+      }
+      let snapshot: AppliedInstructions | undefined;
+      try { snapshot = await repository.loadAppliedInstructions(revision); }
+      catch { return fail('TORI_SETTINGS_STORE_UNAVAILABLE'); }
+      if (!snapshot || snapshot.revision !== revision) fail('TORI_SELECTION_UNAVAILABLE');
+      return Object.freeze({ ...snapshot });
+    },
     async setDefault(expected: number, selection: unknown) {
       const state = await read();
       assertRevision(expected, state);
       return save(state, { ...state, defaultSelection: checked(state, selection).choice });
+    },
+    /** Next-turn binding: resolve only the immutable applied snapshot, never the draft. */
+    async resolveAppliedSelection(expected: number, requested?: unknown, sessionDefault?: unknown) {
+      const state = await read();
+      assertRevision(expected, state);
+      const value = requested ?? sessionDefault ?? state.defaultSelection;
+      if (value === undefined) fail('TORI_SELECTION_UNAVAILABLE');
+      const { choice, chosen } = checked(state, value);
+      const revision = state.appliedInstructionsRevision;
+      let applied: AppliedInstructions | undefined;
+      if (revision !== undefined) {
+        if (!repository.loadAppliedInstructions) fail('TORI_SETTINGS_STORE_UNAVAILABLE');
+        try { applied = await repository.loadAppliedInstructions(revision); }
+        catch { return fail('TORI_SETTINGS_STORE_UNAVAILABLE'); }
+        if (!applied || applied.revision !== revision) fail('TORI_SETTINGS_STORE_UNAVAILABLE');
+        assertRevision(expected, await read());
+      }
+      // Undefined means retain the mounted declaration's instruction artifact.
+      return Object.freeze({ settingsRevision: state.revision, connectionRevision: chosen.revision,
+        routeId: chosen.routeId, credentialRef: chosen.credentialRef, selection: choice,
+        appliedInstructions: applied === undefined ? undefined : Object.freeze({ ...applied }),
+      });
     },
     /** Trusted host only. Never serialize to a view, stream, receipt or log. */
     async resolveSelection(expected: number, requested?: unknown, sessionDefault?: unknown) {

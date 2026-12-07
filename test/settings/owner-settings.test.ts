@@ -159,3 +159,48 @@ test('model eligibility edits affect only future admissions and clear a default 
   assert.equal(before.selection.modelId, 'model-a');
   assert.equal((await service.resolveSelection(4, { ...choice(id), modelId: 'model-other' })).selection.modelId, 'model-other');
 });
+
+
+test('only explicit Apply makes a draft available to the next turn; exact private revisions survive reopen', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tori-applied-instructions-'));
+  const path = join(dir, 'fixture.sqlite');
+  let db = new DatabaseSync(path);
+  try {
+    const dep = fixture(createSqliteSettingsRepository(db, 'workspace-fixture'));
+    let owner = createOwnerSettings(dep);
+    const id = (await owner.add(0, a, privateText)).connections[0]!.id;
+    await owner.setEnabled(1, id, true);
+    await owner.setDefault(2, choice(id));
+    await owner.setInstructions(3, 'Private revision A.');
+    assert.equal((await owner.resolveAppliedSelection(4)).appliedInstructions, undefined);
+    const race = await Promise.allSettled([owner.applyInstructions(4), owner.applyInstructions(4)]);
+    assert.equal(race.filter(r => r.status === 'fulfilled').length, 1);
+    assert.equal(race.filter(r => r.status === 'rejected' && r.reason.code === 'TORI_SETTINGS_STALE').length, 1);
+    const running = await owner.resolveAppliedSelection(5);
+    assert.deepEqual(running.appliedInstructions, { revision: 5, text: 'Private revision A.' });
+    await owner.setInstructions(5, 'Private revision B.');
+    assert.deepEqual((await owner.resolveAppliedSelection(6)).appliedInstructions, running.appliedInstructions);
+    assert.ok(!JSON.stringify(await owner.view()).includes('Private revision A.'));
+    await owner.applyInstructions(6);
+    const next = await owner.resolveAppliedSelection(7);
+    assert.deepEqual(next.appliedInstructions, { revision: 7, text: 'Private revision B.' });
+    assert.equal(running.appliedInstructions?.text, 'Private revision A.');
+    await assert.rejects(owner.resolveAppliedSelection(6), { code: 'TORI_SETTINGS_STALE' });
+
+    db.close();
+    db = new DatabaseSync(path);
+    owner = createOwnerSettings({ ...dep, repository: createSqliteSettingsRepository(db, 'workspace-fixture') });
+    const foreign = createOwnerSettings({ ...dep, repository: createSqliteSettingsRepository(db, 'second-workspace') });
+    assert.deepEqual((await owner.resolveAppliedSelection(7)).appliedInstructions, next.appliedInstructions);
+    assert.deepEqual(await owner.readAppliedInstructions(5), running.appliedInstructions);
+    await assert.rejects(foreign.readAppliedInstructions(5), { code: 'TORI_SELECTION_UNAVAILABLE' });
+    db.prepare('UPDATE tori_applied_agent_instructions SET instructions = ? WHERE workspace_id = ? AND revision = ?')
+      .run('Tampered material.', 'workspace-fixture', 5);
+    await assert.rejects(owner.readAppliedInstructions(5), { code: 'TORI_SETTINGS_STORE_UNAVAILABLE' });
+    assert.equal((await owner.resolveAppliedSelection(7)).appliedInstructions?.text,'Private revision B.');
+  } finally {
+    db.close();
+    await rm(path, { force: true });
+    await rmdir(dir);
+  }
+});
