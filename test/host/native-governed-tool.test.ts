@@ -191,7 +191,7 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
     assert.equal(stopEvents.filter(event=>event.kind==='tool.completed').length,5);
     assert.ok(!stopEvents.some(event=>event.kind==='response.completed'));
 
-    await t.test('finite tool budget prevents further effects and fails closed', {todo:'Foundation prepared executor does not wire the capability budget gate'}, async ()=> {
+    await t.test('finite tool budget prevents further effects and fails closed', async ()=> {
       stopSequence=false;
       for (const suffix of ['one','two']) {
         const limited=await service.startTurn(actor,{threadId:'fixture.bounded.'+suffix,input:longPrompt,idempotencyKey:'fixture-bounded-'+suffix});

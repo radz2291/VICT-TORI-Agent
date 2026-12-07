@@ -237,3 +237,9 @@ The exact installed VICT/Mastra package overlay on MyTingkap completed all 66 sc
 ### 2026-12-07: finite tool budget is not enforced by the prepared executor
 
 On the same pinned MyTingkap overlay, a synthetic native governed turn installed the legacy bounded policy with two tool calls and eight model steps. The model requested additional reads. Eight protected effects ran and the turn reported completion instead of a tool-budget failure. The check is retained as an expected-failing regression alongside the passing default and Stop checks. The Foundation prepared executor builds governed tools without connecting the adapter capability budget gate; the bounded stop classification also needs a distinct check. The ordinary until-completion-or-cancel policy is unchanged. No live providers or user data were used.
+
+### 2026-12-07: native tool-budget repair verified
+
+Foundation 29a96c6 connects governed capabilities and helper tools to the same existing turn-local adapter budget. No new product cap or UI control was added. The optional two-call bounds were exercised on two distinct turns: exactly two effects per turn, stable tool-budget failure, and no completed response event. The default 66-call execution, targeted Stop, overlapping runs, model switch after restart, duplicate Send and installed Conversation checks passed against the new offline candidate. Generation and standalone model-step exhaustion are still distinct checks. No live provider or user data were used.
+
+The type-checked local archive is .local-vict/stage01-mastra-budget/victframework-mastra-0.4.0-rc.1.tgz. The SHA-512 is in candidate-packs.json. The exact MyTingkap package overlay is selected with .local-vict/integrated-42dbaa01c4aa4a0bada2e2e9a7fb5468/pin-budget.mjs. No clean install of this updated package has been performed.
