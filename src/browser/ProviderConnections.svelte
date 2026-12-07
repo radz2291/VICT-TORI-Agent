@@ -1,4 +1,11 @@
 <script lang="ts">
+  import { Dialog } from '@victframework/ui-svelte/catalog/dialog';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import KeyRound from '@lucide/svelte/icons/key-round';
+  import Plug from '@lucide/svelte/icons/plug';
+  import Plus from '@lucide/svelte/icons/plus';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import X from '@lucide/svelte/icons/x';
   import { untrack } from 'svelte';
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import { Select } from '@victframework/ui-svelte/catalog/select';
@@ -11,6 +18,8 @@
   let busy = $state(false);
   let notice = $state('');
   let error = $state('');
+  let addOpen = $state(false);
+  let addDialogPortals: HTMLDivElement | undefined = $state();
   let addRouteId = $state('');
   let addLabel = $state('');
   let addModels = $state<string[]>([]);
@@ -38,10 +47,10 @@
     if (replacementSecret) replacementSecret.value = '';
     selectedId = selected?.id ?? '';
     editModels = [...(selected?.modelIds ?? [])];
-    testModel = '';
+    testModel = selected?.modelIds.length === 1 ? selected.modelIds[0]! : '';
     const chosen = from?.defaultSelection?.connectionId === id ? from?.defaultSelection : undefined;
-    defaultModel = chosen?.modelId ?? '';
-    modeId = chosen?.modeId ?? '';
+    defaultModel = chosen?.modelId ?? (selected?.modelIds.length === 1 ? selected.modelIds[0]! : '');
+    modeId = chosen?.modeId ?? (from?.modes.length === 1 ? from.modes[0]!.id : '');
     thinking = chosen?.thinking ?? '';
     tools = [...(chosen?.tools ?? [])];
     confirmRemove = '';
@@ -79,7 +88,7 @@
       view = result.view;
       const added = action.action==='add' ? result.view.connections.find(item=>!viewBefore.has(item.id)) : undefined;
       selectConnection(added?.id ?? selectedId, result.view);
-      if (action.action === 'add') { addLabel = ''; addRouteId = ''; addModels = []; }
+      if (action.action === 'add') { addOpen = false; addLabel = ''; addRouteId = ''; addModels = []; }
       notice = result.check ? ({
         passed: 'Connection test passed.',
         'invalid-credential': 'The provider did not accept this credential.',
@@ -126,25 +135,27 @@
 </script>
 
 {#if active && view}
-  <section aria-labelledby="provider-connections-title">
-    <h2 id="provider-connections-title">Provider connections</h2>
-    <p>Connect a model for your next message. A response already running keeps its settings.</p>
-    {#if notice}<p role="status">{notice}</p>{/if}
-    {#if error}<p role="alert">{error}</p>{/if}
-    <div><Button.Root type="button" onclick={load} disabled={busy}>Reload connections</Button.Root></div>
-    {#if view.canSignIn && port.beginSignIn}
-      <div><Button.Root type="button" onclick={signIn} disabled={busy}>Connect ChatGPT plan</Button.Root></div>
-    {/if}
-    {#if manualRoutes.length}
-      <details>
-        <summary>Add a provider connection</summary>
+  <section class="providers" aria-labelledby="provider-connections-title">
+    <div class="provider-header">
+      <div><h2 id="provider-connections-title">Provider connections</h2><p>Connect a provider and choose a model for new messages.</p></div>
+      <div class="header-actions">
+        <Button.Root type="button" class="provider-icon" aria-label="Refresh provider connections" title="Refresh connections" onclick={load} disabled={busy}><RefreshCw size={16} aria-hidden="true" /></Button.Root>
+        {#if manualRoutes.length}
+          <Dialog.Root bind:open={addOpen}>
+            <Dialog.Trigger class="provider-primary" disabled={busy}><Plus size={16} aria-hidden="true" /> Add connection</Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Overlay />
+              <Dialog.Content class="provider-dialog">
+                <div class="dialog-head"><Dialog.Title>Add a provider connection</Dialog.Title><Dialog.Close class="provider-icon" aria-label="Close add connection" title="Close"><X size={16} aria-hidden="true" /></Dialog.Close></div>
+                <Dialog.Description>Choose a provider and the models Tori can use.</Dialog.Description>
+                {#if error}<p role="alert">{error}</p>{/if}
         <form onsubmit={add}>
           <label for="provider-label">Connection name</label>
           <input id="provider-label" bind:value={addLabel} required />
           <label for="provider-route">Provider route</label>
           <Select.Root type="single" value={addRouteId} onValueChange={(id) => { addRouteId=id; addModels=[]; }} disabled={busy}>
             <Select.Trigger id="provider-route">{addRoute ? providerLabel(addRoute.id) : 'Choose a provider route'}</Select.Trigger>
-            <Select.Portal><Select.Content>{#each manualRoutes as route (route.id)}
+            <Select.Portal to={addDialogPortals}><Select.Content>{#each manualRoutes as route (route.id)}
               <Select.Item value={route.id} label={providerLabel(route.id)}>{providerLabel(route.id)}</Select.Item>
             {/each}</Select.Content></Select.Portal>
           </Select.Root>
@@ -152,26 +163,46 @@
             <label for="provider-add-models">Allowed models</label>
             <Select.Root type="multiple" bind:value={addModels} disabled={busy}>
               <Select.Trigger id="provider-add-models">{addModels.join(', ') || 'Choose models'}</Select.Trigger>
-              <Select.Portal><Select.Content>{#each addRoute.models as model (model.id)}
+              <Select.Portal to={addDialogPortals}><Select.Content>{#each addRoute.models as model (model.id)}
                 <Select.Item value={model.id} label={model.id}>{model.id}</Select.Item>
               {/each}</Select.Content></Select.Portal>
             </Select.Root>
           {/if}
           <label for="provider-secret">{addRoute?.id==='openai-api'?'API key':'Provider credential'}</label>
           <input id="provider-secret" bind:this={addSecret} type="password" autocomplete="new-password" spellcheck="false" required />
-          <Button.Root type="submit" disabled={busy || !addRoute || !addModels.length}>Add connection</Button.Root>
+          <Button.Root type="submit" class="provider-primary" disabled={busy || !addRoute || !addModels.length}>Save connection</Button.Root>
         </form>
-      </details>
+                <div bind:this={addDialogPortals}></div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+        {/if}
+      </div>
+    </div>
+    {#if notice}<p class="provider-feedback" role="status">{notice}</p>{/if}
+    {#if error && !addOpen}<p class="provider-feedback" role="alert">{error}</p>{/if}
+    {#if view.canSignIn && port.beginSignIn}
+      <div class="provider-method">
+        <div class="method-title"><KeyRound size={17} aria-hidden="true" /><div><strong>ChatGPT plan</strong><p>Sign in with your ChatGPT account instead of entering an API key.</p></div></div>
+        <Button.Root type="button" onclick={signIn} disabled={busy}>Connect ChatGPT plan</Button.Root>
+      </div>
     {/if}
-    {#if view.connections.length}
-      <label for="provider-connection">Manage connection</label>
-      <Select.Root type="single" value={selectedId} onValueChange={id => selectConnection(id)} disabled={busy}>
-        <Select.Trigger id="provider-connection">{connection?.label ?? 'Choose a connection'}</Select.Trigger>
-        <Select.Portal><Select.Content>{#each view.connections as item (item.id)}
-          <Select.Item value={item.id} label={item.label}>{item.label}{item.enabled ? '' : ' (disabled)'}</Select.Item>
-        {/each}</Select.Content></Select.Portal>
-      </Select.Root>
+    {#if !view.connections.length}
+      <div class="provider-empty"><Plug size={22} aria-hidden="true" /><div><strong>No connections yet</strong><p>Add a connection to start chatting.</p></div></div>
+    {:else}
+      <ul class="provider-list" aria-label="Saved connections">
+        {#each view.connections as item (item.id)}
+          <li>
+            <Button.Root type="button" class="provider-row" aria-pressed={item.id===selectedId} onclick={() => selectConnection(item.id)} disabled={busy}>
+              <span class="method-title"><Plug size={16} aria-hidden="true" /><span><strong>{item.label}</strong><small>{providerLabel(item.routeId)}</small></span></span>
+              <span class="row-trailing"><span class="provider-badge" class:enabled={item.enabled}>{view.defaultSelection?.connectionId===item.id ? 'Default' : item.enabled ? 'Enabled' : 'Disabled'}</span><ChevronRight size={16} aria-hidden="true" /></span>
+            </Button.Root>
+          </li>
+        {/each}
+      </ul>
       {#if connection}
+        <div class="connection-panel">
+          <div class="connection-heading"><h3>{connection.label}</h3>{#if view.defaultSelection?.connectionId===connection.id}<p>Default model: <strong>{view.defaultSelection.modelId}</strong></p>{/if}</div>
         <div class="row">
           <Button.Root type="button" disabled={busy} onclick={() => connection && mutate({action:'set-enabled',connectionId:connection.id,enabled:!connection.enabled})}>
             {connection.enabled ? 'Disable connection' : 'Enable connection'}
@@ -256,6 +287,7 @@
             <Button.Root type="button" disabled={busy || !mode || !defaultModelSpec} onclick={setDefault} aria-label="Use as default">Use as default</Button.Root>
           </details>
         {/if}
+        </div>
       {/if}
     {/if}
   </section>
@@ -265,13 +297,39 @@
 {/if}
 
 <style>
-  section,details,form,fieldset{display:grid;gap:.65rem}
-  section{min-width:0;border:1px solid #e4e5df;border-radius:.85rem;background:#fff;padding:1rem 1.15rem}
-  h2{font-size:1rem;letter-spacing:-.015em}section>p:not([role]){font-size:.88rem;color:#666962}summary{cursor:pointer;width:fit-content;font-weight:600;padding-block:.35rem}
-  details[open] > summary{margin-block-end:.65rem}
-  details > :global(:not(summary)){margin-block-end:.35rem}
-  h2,p{margin:0}
-  .row{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
-  input{box-sizing:border-box;width:100%;padding:.55rem;border:1px solid #727973;border-radius:.35rem;font:inherit}
+  section.providers{display:grid;gap:.9rem;min-width:0;border:1px solid #e3e6de;border-radius:.9rem;background:#fff;padding:clamp(.85rem,3vw,1.25rem)}
+  h2,h3,p{margin:0}
+  h2{font-size:1.05rem;letter-spacing:-.02em}h3{font-size:.95rem}
+  .provider-header,.provider-method,.method-title,.row-trailing,.row,.header-actions{display:flex;align-items:center;gap:.65rem}
+  .provider-header,.provider-method{justify-content:space-between;flex-wrap:wrap}
+  .provider-header p,.provider-method p,.provider-empty p,.connection-heading p{font-size:.83rem;color:#646a61;margin-top:.2rem;line-height:1.45}
+  .provider-method{border:1px solid #e4e8e0;border-radius:.7rem;padding:.8rem}
+  .provider-empty{display:flex;align-items:center;justify-content:center;gap:.8rem;color:#4b5b50;background:#f8f9f6;border:1px dashed #dde3d9;border-radius:.7rem;padding:1.15rem}
+  .provider-list{list-style:none;padding:0;margin:0;display:grid;border:1px solid #e4e8e0;border-radius:.7rem;overflow:hidden}
+  .provider-list li+li{border-top:1px solid #e4e8e0}
+  .providers :global(.provider-row){display:flex;justify-content:space-between;gap:.6rem;min-height:3.5rem;width:100%;padding:.6rem .75rem;box-shadow:none;border:0;border-radius:0;background:#fff;color:#252b25;text-align:left}
+  .providers :global(.provider-row[aria-pressed=true]){background:#f2f6ef}
+  .providers :global(.provider-row:focus-visible){outline-offset:-3px}
+  .method-title{min-width:0}.method-title small{display:block;font-size:.73rem;color:#646a61}
+  .method-title strong,.connection-heading h3{overflow-wrap:anywhere}
+  .row-trailing{flex:none}
+  .provider-badge{display:inline-flex;font-weight:600;font-size:.68rem;padding:.15rem .45rem;border-radius:1rem;background:#eff0ec;color:#535a51}
+  .provider-badge.enabled{background:#e6efe4;color:#2d593a}
+  .connection-panel{display:grid;gap:.6rem;padding:.85rem;border:1px solid #e4e8e0;border-radius:.7rem;min-width:0}
+  .connection-heading{padding-bottom:.25rem}
+  .provider-feedback{border-radius:.55rem;background:#f1f5ef;padding:.55rem .65rem;font-size:.85rem}
+  .row{flex-wrap:wrap}
+  details,form,fieldset{display:grid;gap:.6rem;min-width:0}
+  details{border-top:1px solid #edf0ea;padding-top:.25rem}
+  summary{cursor:pointer;width:fit-content;font-weight:610;font-size:.87rem;padding-block:.45rem}
+  details[open] > summary{margin-block-end:.4rem}
+  details > :global(:not(summary)){margin-block-end:.3rem}
+  label{font-size:.83rem;font-weight:580}
+  input{box-sizing:border-box;width:100%;padding:.55rem .65rem;border:1px solid #c3cac0;border-radius:.5rem;font:inherit}
   [role="alert"]{color:#8a250c}
+  :global(.provider-icon),:global(.provider-primary){display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:2.35rem;font-size:.83rem;cursor:pointer}
+  :global(.provider-icon){width:2.35rem;padding:0;border:1px solid #e3e6de;border-radius:.55rem;background:#fff;color:#354035;box-shadow:none}
+  :global(.provider-primary){color:#fff;background:#26362b;border:1px solid #26362b;border-radius:.55rem;padding:0 .7rem;font-weight:610}
+  :global(.provider-dialog){max-width:min(29rem,calc(100vw - 1.5rem));max-height:calc(100dvh - 2rem);overflow:auto}
+  .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
 </style>

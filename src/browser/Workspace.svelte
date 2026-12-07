@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import SettingsIcon from '@lucide/svelte/icons/settings';
   import { onMount } from 'svelte';
   import { Conversation } from '@victframework/ui-ai-svelte';
   import { PromptInput, Reasoning, Tool } from '@victframework/ui-ai-svelte/patterns';
@@ -109,7 +111,7 @@
         </nav>
       {/if}
       <div class="sidebar-bottom">
-        {#if hasSettings}<Button.Root type="button" class="settings-link" aria-pressed={showEnvironment} onclick={openEnvironment}>Settings</Button.Root>{/if}
+        {#if hasSettings}<Button.Root type="button" class="settings-link" aria-pressed={showEnvironment} onclick={openEnvironment}><SettingsIcon size={16} aria-hidden="true" /> Settings</Button.Root>{/if}
         {#if view?.qualificationMode}<small>Local preview</small>{/if}
       </div>
     </aside>
@@ -131,8 +133,8 @@
               </div>
             {/if}
             {#if hasSettings}
-              <Button.Root type="button" class={showEnvironment ? "top-settings" : "top-settings only-mobile"} onclick={() => showEnvironment ? showEnvironment = false : openEnvironment()}>
-                {showEnvironment ? 'Back to chat' : 'Settings'}
+              <Button.Root type="button" class={showEnvironment ? "top-settings" : "top-settings only-mobile"} aria-label={showEnvironment ? undefined : "Open settings"} title={showEnvironment ? undefined : "Settings"} onclick={() => showEnvironment ? showEnvironment = false : openEnvironment()}>
+                {#if showEnvironment}<ArrowLeft size={16} aria-hidden="true" /> Back to chat{:else}<SettingsIcon size={17} aria-hidden="true" />{/if}
               </Button.Root>
             {/if}
           </div>
@@ -240,7 +242,7 @@
   h1{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1rem;font-weight:630;letter-spacing:-.014em}
   .quick-controls,.chat-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
   .topbar :global(.top-settings),.chat-controls :global(.model-link){background:transparent;color:var(--ink);border:1px solid var(--rule);box-shadow:none;border-radius:.6rem;min-height:2.35rem;font-size:.8rem;padding-inline:.7rem}
-  .topbar :global(.only-mobile){display:none}
+  .topbar :global(.top-settings),.sidebar :global(.settings-link){gap:.45rem;align-items:center}.topbar :global(.only-mobile){display:none;min-width:2.4rem;padding:0;justify-content:center}
   .chat-page{display:flex;flex-direction:column;box-sizing:border-box;gap:.6rem;width:min(100%,52rem);height:calc(100dvh - 3.85rem);min-height:25rem;margin-inline:auto;padding:.85rem clamp(.75rem,3vw,1.5rem) 1rem}
   .chat-controls{flex:none;min-width:0}.chat-controls :global(button[aria-label="Agent"]){width:auto;max-width:100%;min-height:2.35rem;padding-inline:.75rem;font-size:.8rem}
   .thread{flex:1;min-height:0;min-width:0}

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { Tabs } from '@victframework/ui-svelte/catalog/tabs';
+  import Bot from '@lucide/svelte/icons/bot';
+  import Plug from '@lucide/svelte/icons/plug';
   import ProviderConnections from './ProviderConnections.svelte';
   import type { ProviderConnectionsPort } from './provider-connections-port';
   import { onMount } from 'svelte';
@@ -16,6 +19,8 @@
     readonly selectModel?: (id: string, revision: number) => Promise<void>;
   }
   let { port, modelSelection, selectModel, providerConnections, active }: Props = $props();
+  let section = $state('models');
+  $effect(() => { if(!providerConnections && !modelSelection && port) section='instructions'; });
   let savingModel = $state(false);
   let modelError = $state('');
   let currentModel = $derived(modelSelection?.models.find(model => model.id === modelSelection.selectedModelId));
@@ -121,8 +126,22 @@
 
 <ControlScope>
   <section class="settings" aria-label="Workspace settings">
-
-    {#if providerConnections}<ProviderConnections port={providerConnections} {active} />{/if}
+    <div class="settings-intro">
+      <h2>Workspace settings</h2>
+      <p>Choose the models Tori can use and how it should work with you.</p>
+    </div>
+    <Tabs.Root bind:value={section}>
+      <Tabs.List aria-label="Settings sections" class="settings-tabs">
+        {#if providerConnections || modelSelection}
+          <Tabs.Trigger value="models"><Plug size={16} aria-hidden="true" /> Models &amp; providers</Tabs.Trigger>
+        {/if}
+        {#if port}
+          <Tabs.Trigger value="instructions"><Bot size={16} aria-hidden="true" /> Agent instructions</Tabs.Trigger>
+        {/if}
+      </Tabs.List>
+      {#if providerConnections || modelSelection}
+        <Tabs.Content value="models" forceMount hidden={section !== 'models'} class="settings-panel">
+          {#if providerConnections}<ProviderConnections port={providerConnections} active={!!active && section==='models'} />{/if}
     {#if modelSelection}
       <div class="model-setting">
         <label for="environment-model">Model</label>
@@ -144,7 +163,10 @@
         {#if modelError}<p role="alert">{modelError}</p>{/if}
       </div>
     {/if}
-    {#if port}
+        </Tabs.Content>
+      {/if}
+      {#if port}
+        <Tabs.Content value="instructions" forceMount hidden={section !== 'instructions'} class="settings-panel">
     <section class="instructions-card" aria-labelledby="instructions-title"><h2 id="instructions-title">Agent instructions</h2>
     <p id="draft-scope">
       {saved?.canApply ? 'Save edits as a draft. Apply the saved draft to use it on the next turn.' :
@@ -174,12 +196,22 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if notice}<p role="status">{notice}</p>{/if}
     </section>
-    {/if}
+        </Tabs.Content>
+      {/if}
+    </Tabs.Root>
   </section>
 </ControlScope>
 
 <style>
-  .settings{display:grid;gap:1rem}.instructions-card,.model-setting{box-sizing:border-box;border:1px solid #e4e5df;border-radius:.85rem;background:#fff;padding:1rem 1.15rem;min-width:0}
+    .settings{display:grid;gap:1.15rem}
+  .settings-intro h2{font-size:clamp(1.55rem,4vw,2rem);letter-spacing:-.05em;font-weight:650}
+  .settings-intro p{margin:.35rem 0 0;color:#62675f;font-size:.9rem;line-height:1.45}
+  .settings :global(.settings-tabs){display:flex;gap:.35rem;border-bottom:1px solid #e2e5dd;margin-bottom:1rem;overflow-x:auto;background:transparent;padding:0}
+  .settings :global(.settings-tabs [data-tabs-trigger]){display:inline-flex;gap:.45rem;align-items:center;justify-content:center;min-height:2.6rem;width:auto;flex:none;padding:.55rem .75rem;border:0;border-radius:.45rem .45rem 0 0;background:transparent;box-shadow:none;color:#646961;font-size:.84rem;white-space:nowrap}
+  .settings :global(.settings-tabs [data-state="active"]){box-shadow:inset 0 -2px #34483a;color:#243127;font-weight:650}
+  .settings :global(.settings-panel:not([hidden])){display:grid;gap:.8rem;min-width:0}
+  @media(max-width:420px){.settings-intro p{max-width:34ch}.settings :global(.settings-tabs [data-tabs-trigger]){font-size:.8rem;padding-inline:.55rem}}
+  .instructions-card,.model-setting{box-sizing:border-box;border:1px solid #e4e5df;border-radius:.85rem;background:#fff;padding:1rem 1.15rem;min-width:0}
   h2{margin:0;font-size:1rem;letter-spacing:-.015em}
   #draft-scope{color:#4b5753;margin:.45rem 0 1.3rem}
   .model-setting{display:grid;justify-items:start;gap:.5rem;padding-block:.85rem}

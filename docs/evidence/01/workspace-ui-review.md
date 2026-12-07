@@ -15,3 +15,9 @@
 - Build checked with the installed packages. Use the usual pinned runtime and `vite build --outDir var/browser-product-review`. Launch `scripts/preview-stage01.ts --synthetic-local-product-review` for synthetic UI review or `scripts/launch-stage01-environment-plan.ts --local-owner-consent-qualification` for a fresh owner-controlled test. This is not a live provider test or Stage 01 closure.
 
 Final revision: the preview reload retained the chat and showed the compact agent picker and legible details. The 390px viewport showed the composer without horizontal document overflow. The rebuilt package passed all seven targeted Conversation, Stop, sign-in and API-key tests.
+
+## Settings refinement
+
+Split Settings into Models & providers and Agent instructions using the installed VICT Tabs. Use the installed VICT Dialog and Select for adding a provider, and labeled icon buttons for refresh, close, and mobile Settings. Keep status separate from actions. [Vercel Geist Tabs](https://vercel.com/geist/tabs) and [Geist Button](https://vercel.com/geist/button) informed this presentation; no Geist or external component dependency was added. Settings continue to use Tori's existing authenticated provider and instructions ports.
+
+Verified pointer selection of provider and model within the dialog, saving, automatic focus return, the new row's Disabled then Enabled state, keyboard tab navigation, and preservation of an unsaved instructions draft between tabs in the isolated MyTingkap preview. At 390px the document had no horizontal overflow. Five provider/instructions regressions and the browser build passed. No live provider, account or test data was changed.
