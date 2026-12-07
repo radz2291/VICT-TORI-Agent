@@ -28,7 +28,7 @@ test('app-owned sessions, settings and encrypted credentials reopen together',as
     assert.equal(reopened.workspace.id,owner.workspace.id);
     assert.equal(reopened.resolveThread(session.threadId).id,session.id);
     assert.equal((await reopened.settings.view()).defaultSelection?.modelId,'model-a');
-    const selection=await reopened.settings.resolveSelection(3);
+    const selection=await reopened.settings.resolveAppliedSelection(3);
     assert.equal(await state.credentials.get(selection.credentialRef),'synthetic-key-only');
   }finally{
     state?.close();

@@ -109,3 +109,7 @@ Two pinned package checks identified the next upstream work. For native UI, the 
 For reasoning, the pinned VICT package contains an internal projector but no producer is wired from the native executor. Generic Mastra reasoning can be assembled into message parts, so filtering only VICT-ledger events is insufficient. Qualify a trusted exact provider/model/endpoint binding that transmits only display-approved transient data before generic message assembly, checks Stop and existing authorization, and proves no retention in the actual stores and trace. No public producer or eligible live stream is proven yet.
 
 The opt-in Mastra shutdown probe repeatedly showed that public productAgent.flush can return with workflow cleanup still pending. Do not treat it as a storage-drain barrier. Require a supported completion boundary and a positive shutdown test before resolving the race.
+
+## Single execution settings path
+
+Removed the unused settings resolver that could hand a saved draft to an eventual execution caller. The one remaining resolver returns the explicitly applied private instruction snapshot, or preserves the mounted instructions when no snapshot has been applied. It freezes the exact model choice and its tool subset. Seven focused owner settings and product-state tests passed, and all 53 offline tests passed on Node 24.22.3 against the existing installed VICT candidate on MyTingkap. The native activation seam and owner-visible Apply remain unproven. No live request or stage closure was added.

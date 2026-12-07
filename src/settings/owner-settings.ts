@@ -266,7 +266,7 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, o
       assertRevision(expected, state);
       return save(state, { ...state, defaultSelection: checked(state, selection).choice });
     },
-    /** Next-turn binding: resolve only the immutable applied snapshot, never the draft. */
+    /** Trusted host only. An execution choice carries the applied snapshot, never the draft. */
     async resolveAppliedSelection(expected: number, requested?: unknown, sessionDefault?: unknown) {
       const state = await read();
       assertRevision(expected, state);
@@ -284,22 +284,10 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, o
       }
       // Undefined means retain the mounted declaration's instruction artifact.
       return Object.freeze({ settingsRevision: state.revision, connectionRevision: chosen.revision,
-        routeId: chosen.routeId, credentialRef: chosen.credentialRef, selection: choice,
+        routeId: chosen.routeId, credentialRef: chosen.credentialRef,
+        selection: Object.freeze({ ...choice, tools: Object.freeze(choice.tools.map(tool => Object.freeze(tool))) }),
         appliedInstructions: applied === undefined ? undefined : Object.freeze({ ...applied }),
       });
-    },
-    /** Trusted host only. Never serialize to a view, stream, receipt or log. */
-    async resolveSelection(expected: number, requested?: unknown, sessionDefault?: unknown) {
-      const state = await read();
-      assertRevision(expected, state);
-      const value = requested ?? sessionDefault ?? state.defaultSelection;
-      if (value === undefined) fail('TORI_SELECTION_UNAVAILABLE');
-      const { choice, chosen } = checked(state, value);
-      return {
-        settingsRevision: state.revision, connectionRevision: chosen.revision,
-        routeId: chosen.routeId, credentialRef: chosen.credentialRef,
-        instructions: state.instructions, selection: choice,
-      };
     },
   };
 }

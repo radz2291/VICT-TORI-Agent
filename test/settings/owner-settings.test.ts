@@ -57,11 +57,11 @@ test('add, test, enable, select, rotate, disable and remove; view hides secret a
   await assert.rejects(service.setDefault(1, choice(id)), { code: 'TORI_SELECTION_UNAVAILABLE' });
   await service.setEnabled(1, id, true);
   await service.setDefault(2, choice(id));
-  const pinned = await service.resolveSelection(3);
+  const pinned = await service.resolveAppliedSelection(3);
   assert.equal(f.secrets.get(pinned.credentialRef), privateText);
   await service.rotate(3, id, 'fixture-replacement');
-  await assert.rejects(service.resolveSelection(3), { code: 'TORI_SETTINGS_STALE' });
-  const next = await service.resolveSelection(4);
+  await assert.rejects(service.resolveAppliedSelection(3), { code: 'TORI_SETTINGS_STALE' });
+  const next = await service.resolveAppliedSelection(4);
   assert.notEqual(next.credentialRef, pinned.credentialRef);
   assert.equal(f.secrets.get(next.credentialRef), 'fixture-replacement');
   assert.equal(f.secrets.get(pinned.credentialRef), privateText);
@@ -71,7 +71,7 @@ test('add, test, enable, select, rotate, disable and remove; view hides secret a
     assert.ok(!serialized.includes(forbidden));
   }
   await service.setEnabled(4, id, false);
-  await assert.rejects(service.resolveSelection(5, choice(id)), { code: 'TORI_SELECTION_UNAVAILABLE' });
+  await assert.rejects(service.resolveAppliedSelection(5, choice(id)), { code: 'TORI_SELECTION_UNAVAILABLE' });
   const removed = await service.remove(5, id);
   assert.equal(removed.cleanup, 'completed');
   assert.deepEqual(removed.settings.connections, []);
@@ -91,7 +91,7 @@ test('rejects unknown destinations, stale writes, unsanctioned mode/tool/thinkin
     { ...choice(id), thinking: 'off' }, { ...choice(id), modelId: 'unknown' },
     { ...choice(id), modeId: 'unknown' },
     { ...choice(id), tools: [{ capabilityId: 'write', capabilityRevision: '2' }] },
-  ]) await assert.rejects(service.resolveSelection(2, bad), { code: 'TORI_SELECTION_UNAVAILABLE' });
+  ]) await assert.rejects(service.resolveAppliedSelection(2, bad), { code: 'TORI_SELECTION_UNAVAILABLE' });
   assert.equal(await service.test(2, id, 'model-a'), 'unavailable');
   assert.equal(await service.test(2, id, 'model-b'), 'unsupported');
   assert.equal(f.secrets.size, 1);
@@ -115,11 +115,14 @@ test('preserves explicit settings across a real repository reopen and chooses re
     const untouched = createOwnerSettings({ ...dep, repository: createSqliteSettingsRepository(db, 'other-fixture') });
     assert.equal((await untouched.view()).revision, 0);
     assert.ok(!JSON.stringify(db.prepare('SELECT settings_json FROM tori_owner_settings').all()).includes(privateText));
-    const start = await reopened.resolveSelection(4);
-    assert.equal(start.instructions, 'First-agent guidance.');
+    const start = await reopened.resolveAppliedSelection(4);
+    assert.equal(start.appliedInstructions, undefined);
     assert.equal(start.selection.thinking, 'high');
-    assert.deepEqual((await reopened.resolveSelection(4, undefined, { ...choice(id), tools: [] })).selection.tools, []);
-    assert.deepEqual((await reopened.resolveSelection(4, choice(id), { ...choice(id), tools: [] })).selection.tools, [read]);
+    assert.ok(Object.isFrozen(start.selection));
+    assert.ok(Object.isFrozen(start.selection.tools));
+    assert.ok(Object.isFrozen(start.selection.tools[0]));
+    assert.deepEqual((await reopened.resolveAppliedSelection(4, undefined, { ...choice(id), tools: [] })).selection.tools, []);
+    assert.deepEqual((await reopened.resolveAppliedSelection(4, choice(id), { ...choice(id), tools: [] })).selection.tools, [read]);
   } finally {
     db.close();
     await rm(path, { force: true });
@@ -151,13 +154,13 @@ test('model eligibility edits affect only future admissions and clear a default 
   const id = created.connections[0]!.id;
   await service.setEnabled(1, id, true);
   await service.setDefault(2, choice(id));
-  const before = await service.resolveSelection(3);
+  const before = await service.resolveAppliedSelection(3);
   await assert.rejects(service.setModels(3, id, ['model-b']), { code: 'TORI_SETTINGS_INVALID' });
   const changed = await service.setModels(3, id, ['model-other']);
   assert.equal(changed.defaultSelection, undefined);
-  await assert.rejects(service.resolveSelection(4, choice(id)), { code: 'TORI_SELECTION_UNAVAILABLE' });
+  await assert.rejects(service.resolveAppliedSelection(4, choice(id)), { code: 'TORI_SELECTION_UNAVAILABLE' });
   assert.equal(before.selection.modelId, 'model-a');
-  assert.equal((await service.resolveSelection(4, { ...choice(id), modelId: 'model-other' })).selection.modelId, 'model-other');
+  assert.equal((await service.resolveAppliedSelection(4, { ...choice(id), modelId: 'model-other' })).selection.modelId, 'model-other');
 });
 
 
@@ -172,7 +175,9 @@ test('only explicit Apply makes a draft available to the next turn; exact privat
     await owner.setEnabled(1, id, true);
     await owner.setDefault(2, choice(id));
     await owner.setInstructions(3, 'Private revision A.');
-    assert.equal((await owner.resolveAppliedSelection(4)).appliedInstructions, undefined);
+    const beforeApply = await owner.resolveAppliedSelection(4);
+    assert.equal(beforeApply.appliedInstructions, undefined);
+    assert.doesNotMatch(JSON.stringify(beforeApply), /Private revision A/);
     const race = await Promise.allSettled([owner.applyInstructions(4), owner.applyInstructions(4)]);
     assert.equal(race.filter(r => r.status === 'fulfilled').length, 1);
     assert.equal(race.filter(r => r.status === 'rejected' && r.reason.code === 'TORI_SETTINGS_STALE').length, 1);
