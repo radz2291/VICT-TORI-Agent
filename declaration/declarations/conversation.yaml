@@ -45,6 +45,13 @@ documents:
         kind: component
         definitionId: vict.ai.transcript
         revision: "1"
+        props:
+          data:
+            type: ref
+            path: state.transcriptData
+          busy:
+            type: ref
+            path: state.running
         slots:
           composer:
             name: composer
@@ -58,6 +65,15 @@ documents:
           value:
             type: ref
             path: state.message
+          busy:
+            type: ref
+            path: state.running
+          sendEnabled:
+            type: ref
+            path: state.sendEnabled
+          stopEnabled:
+            type: ref
+            path: state.stopEnabled
         outputs:
           valueChange:
             setState:
@@ -77,6 +93,22 @@ documents:
         key: message
         type: string
         initial: ""
+      transcriptData:
+        key: transcriptData
+        type: string
+        initial: '{"version":1,"messages":[]}'
+      running:
+        key: running
+        type: boolean
+        initial: false
+      sendEnabled:
+        key: sendEnabled
+        type: boolean
+        initial: false
+      stopEnabled:
+        key: stopEnabled
+        type: boolean
+        initial: false
     componentDefinitions: {}
     styleSources: {}
     tokens: {}

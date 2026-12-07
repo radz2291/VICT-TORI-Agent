@@ -38,7 +38,16 @@ export async function verifyConversationDeclaration(metadataFile: string) {
     const authored = addModule(scratch, { file: modulePath, fragment }, native);
     assert.equal(authored.created, modulePath);
     const build = checked(scratch, native);
-    assert.ok(build.plan.documentPlans?.['tori.conversation@1']);
+    const plan = build.plan.documentPlans?.['tori.conversation@1'];
+    assert.ok(plan);
+    assert.equal(plan.documentId, 'tori.conversation');
+    assert.equal(plan.revision, '1');
+    assert.ok(plan.sourceDigest);
+    assert.deepEqual(plan.extensions.map(({ extensionId, revision }) => extensionId + '@' + revision).sort(),
+      ['vict.ai.prompt-input@3', 'vict.ai.transcript@1']);
+    assert.deepEqual(Object.keys(fragment.documents[0].localState).sort(),
+      ['message', 'running', 'sendEnabled', 'stopEnabled', 'transcriptData']);
+
     assert.equal(build.candidate.assembly.agents.length, 2);
     assert.ok(build.sourceEvidence.entries.some(({ key, span }) => key === 'document:tori.conversation@1' && span.file === modulePath));
     const generated = readFileSync(join(scratch, modulePath), 'utf8');
