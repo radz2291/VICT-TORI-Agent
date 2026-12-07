@@ -11,8 +11,9 @@ import { createDeterministicOfflineModel } from '@victframework/mastra';
 import { PLAN_MODEL_PREFERENCE, PLAN_PROVIDER_ID } from '../src/host/plan-model-selection.ts';
 
 const modelPreview=process.argv[2]==='--synthetic-local-native-models';
-const providerConfig=process.argv[2]==='--synthetic-local-provider-config';
-const nativeConversation=providerConfig||modelPreview||process.argv[2]==='--synthetic-local-native-conversation';
+const productReview=process.argv[2]==='--synthetic-local-product-review';
+const providerConfig=productReview||process.argv[2]==='--synthetic-local-provider-config';
+const nativeConversation=productReview||providerConfig||modelPreview||process.argv[2]==='--synthetic-local-native-conversation';
 const reasoningPreview=process.argv[3]==='--exercise-reasoning';
 const stopPreview=process.argv[3]==='--exercise-stop';
 if (((modelPreview||providerConfig)&&(stopPreview||reasoningPreview)) || process.argv.length !== (stopPreview||reasoningPreview?4:3) || (!nativeConversation && process.argv[2] !== '--synthetic-local-preview'))
@@ -46,7 +47,7 @@ finally{vaultKey.fill(0);}
 try{
   if(nativeConversation&&!runtime.installedConversation)throw new Error('TORI_NATIVE_CONVERSATION_REQUIRED');
   const server=await startLocalWorkspaceServer({
-    assetsDir:join(varDir,nativeConversation?'browser-native-candidate':'browser-build'),instructions:runtime.instructions,
+    assetsDir:join(varDir,productReview?'browser-product-review':nativeConversation?'browser-native-candidate':'browser-build'),instructions:runtime.instructions,
     ...(runtime.inspectNative ? { inspectNative: runtime.inspectNative } : {}),
     ...(providerConfig&&runtime.providerConnections?{providerConnections:runtime.providerConnections}:{}),
     createWorkspacePort:createWorkspacePorts(reasoningPreview?withSyntheticBrowserReasoning(runtime):runtime,{qualificationMode:'synthetic',

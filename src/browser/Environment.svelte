@@ -120,8 +120,8 @@
 </script>
 
 <ControlScope>
-  <section class="settings" aria-labelledby="environment-title">
-    <h2 id="environment-title">Environment</h2>
+  <section class="settings" aria-label="Workspace settings">
+
     {#if providerConnections}<ProviderConnections port={providerConnections} {active} />{/if}
     {#if modelSelection}
       <div class="model-setting">
@@ -145,6 +145,7 @@
       </div>
     {/if}
     {#if port}
+    <section class="instructions-card" aria-labelledby="instructions-title"><h2 id="instructions-title">Agent instructions</h2>
     <p id="draft-scope">
       {saved?.canApply ? 'Save edits as a draft. Apply the saved draft to use it on the next turn.' :
         "Instructions are saved locally as a draft. They aren't applied to a live model yet."}
@@ -172,13 +173,14 @@
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if notice}<p role="status">{notice}</p>{/if}
+    </section>
     {/if}
   </section>
 </ControlScope>
 
 <style>
-  .settings{max-width:42rem;padding-block:1.25rem}
-  h2{margin:0;font-size:1.35rem}
+  .settings{display:grid;gap:1rem}.instructions-card,.model-setting{box-sizing:border-box;border:1px solid #e4e5df;border-radius:.85rem;background:#fff;padding:1rem 1.15rem;min-width:0}
+  h2{margin:0;font-size:1rem;letter-spacing:-.015em}
   #draft-scope{color:#4b5753;margin:.45rem 0 1.3rem}
   .model-setting{display:grid;justify-items:start;gap:.5rem;padding-block:.85rem}
   .model-setting p{margin:0;color:#4b5753}

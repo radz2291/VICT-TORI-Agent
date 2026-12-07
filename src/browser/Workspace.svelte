@@ -21,7 +21,7 @@
   let stoppedReasoningTurn: string|undefined;
   let pendingSend: {sessionId:string;requestId:string;text:string}|undefined;
   let showEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
-  let openedEnvironment = $state(false);
+  let openedEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
   function openEnvironment() {
     openedEnvironment = true;
     showEnvironment = true;
@@ -90,113 +90,181 @@
       void request(() => host.stop(), 'Could not stop the response. Try again.');
     }
   }
+  let hasSettings = $derived(!!(port?.instructions || port?.providerConnections || view?.modelSelection));
 </script>
 
-<main>
-  <header>
-    <div><small>Private workspace</small><h1>Tori</h1>{#if view?.qualificationMode}<small class="qualification">{view.qualificationMode === 'synthetic' ? 'Synthetic qualification' : 'ChatGPT plan qualification'}</small>{/if}</div>
-    {#if view}
-      <ControlScope>
-        <div class="selectors">
-          <div class="picker"><span id="session-label">Conversation</span>
-            <Select.Root type="single" value={session?.id ?? ''} onValueChange={(id) => select('session', id)} disabled={pending || !view.sessions.length}>
-              <Select.Trigger aria-label="Conversation">{session?.title ?? 'Choose a conversation'}</Select.Trigger>
-              <Select.Portal><Select.Content>{#each view.sessions as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
-            </Select.Root>
-          </div>
-          <div class="picker"><span id="agent-label">Agent</span>
-            <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending || !view.agents.length}>
-              <Select.Trigger aria-label="Agent">{agent?.title ?? 'Choose an agent'}</Select.Trigger>
-              <Select.Portal><Select.Content>{#each view.agents as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
-            </Select.Root>
-          </div>
-        </div>
-      </ControlScope>
-    {/if}
-  </header>
-  {#if error}<p role="alert">{error}</p>{/if}
-  {#if !port || disconnected}
-    <h2>Workspace not connected</h2><p>Open Tori through its local host to access your private conversations.</p>
-  {:else if view}
-    {#if port.instructions || port.providerConnections || view.modelSelection}
-      <ControlScope>
-        <nav class="surfaces" aria-label="Workspace">
-          <Button.Root type="button" aria-pressed={!showEnvironment} onclick={() => showEnvironment = false}>Conversations</Button.Root>
-          <Button.Root type="button" aria-pressed={showEnvironment} onclick={openEnvironment}>Environment</Button.Root>
+<ControlScope>
+  <div class="tori-shell">
+    <aside class="sidebar" aria-label="Tori workspace">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">T</span><span>Tori</span></div>
+      {#if view}
+        <nav class="conversation-nav" aria-label="Conversations">
+          <p class="eyebrow">Conversations</p>
+          {#each view.sessions as item (item.id)}
+            <Button.Root type="button" class="conversation-link" aria-current={!showEnvironment && item.id === session?.id ? 'page' : undefined}
+              disabled={pending} onclick={() => {showEnvironment = false; if(item.id !== session?.id) select('session',item.id);}}>
+              <span>{item.title}</span>
+            </Button.Root>
+          {/each}
         </nav>
-      </ControlScope>
-      {#if openedEnvironment}
-        <div hidden={!showEnvironment}><Environment active={showEnvironment} providerConnections={port.providerConnections} port={port.instructions} modelSelection={view.modelSelection} selectModel={port.selectModel} /></div>
       {/if}
-    {/if}
-    <div class="desk" class:surfaceHidden={showEnvironment}>
-      <div class="thread">
-        {#if nativeConversationRequired}
-          {@const native = view.nativeConversation}
-          {@const projection = native?.mode === 'required' &&
-            native.projection?.revision === view.revision &&
-            native.projection.sessionId === view.sessionId &&
-            native.projection.activeRunId === (running ? view.run?.id : null)
-            ? native.projection : undefined}
-          <NativeConversation
-            release={native?.release}
-            document={native?.document}
-            {projection}
-            agentId={view.agentId}
-            hostDispatch={port.dispatchNativeConversation}
-          />
-        {:else}
-        <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'Start with a message.' : 'Choose a conversation to begin.'}>
-          {#snippet composer()}
-            {#if session && agent}
-              <PromptInput bind:value={draft} busy={running || pending} onSend={send} onStop={running && !pending ? stop : undefined} />
-            {:else}
-              <p>Select a conversation and an agent before sending.</p>
-            {/if}
-          {/snippet}
-        </Conversation>
-        {/if}
+      <div class="sidebar-bottom">
+        {#if hasSettings}<Button.Root type="button" class="settings-link" aria-pressed={showEnvironment} onclick={openEnvironment}>Settings</Button.Root>{/if}
+        {#if view?.qualificationMode}<small>Local preview</small>{/if}
       </div>
-      {#if view.run}
-        <aside class="run vict-ai" aria-label="Current response details">
-          <p role="status">{({ running: 'Responding', completed: 'Response complete', cancelled: 'Response stopped', failed: 'Response failed', interrupted: 'Response interrupted' })[view.run.phase]}</p>
-          {#if running && reasoning?.turnId === view.run.id}
-            {#if reasoning.unavailable}<p role="status">Earlier reasoning isn’t replayed after reconnecting.</p>{/if}
-            {#if reasoning.segment}
-              {#key reasoning.segment.id}
-                <section aria-label={reasoning.segment.title}><Reasoning text={reasoning.segment.text} title={reasoning.segment.title} running={reasoning.segment.running} markdown={false} /></section>
-              {/key}
-              {#if reasoning.segment.interrupted}<p role="status">This reasoning was interrupted and is incomplete.</p>{/if}
+    </aside>
+
+    <main class="surface">
+      <header class="topbar">
+        <div class="heading">
+          <span class="mobile-brand" aria-hidden="true">T</span>
+          <h1>{showEnvironment && view ? 'Settings' : session?.title ?? 'Tori'}</h1>
+        </div>
+        {#if view}
+          <div class="quick-controls">
+            {#if view.sessions.length > 1 && !showEnvironment}
+              <div class="mobile-switcher">
+                <Select.Root type="single" value={session?.id ?? ''} onValueChange={(id) => select('session',id)} disabled={pending}>
+                  <Select.Trigger aria-label="Switch conversation">Chats</Select.Trigger>
+                  <Select.Portal><Select.Content>{#each view.sessions as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
+                </Select.Root>
+              </div>
             {/if}
+            {#if hasSettings}
+              <Button.Root type="button" class={showEnvironment ? "top-settings" : "top-settings only-mobile"} onclick={() => showEnvironment ? showEnvironment = false : openEnvironment()}>
+                {showEnvironment ? 'Back to chat' : 'Settings'}
+              </Button.Root>
+            {/if}
+          </div>
+        {/if}
+      </header>
+
+      {#if error}<p class="workspace-error" role="alert">{error}</p>{/if}
+      {#if !port || disconnected}
+        <div class="workspace-message"><h2>Workspace not connected</h2><p>Open Tori from its local host to return to your conversations.</p></div>
+      {:else if view}
+        {#if hasSettings && openedEnvironment}
+          <div class="settings-page" hidden={!showEnvironment}>
+            <Environment active={showEnvironment} providerConnections={port.providerConnections} port={port.instructions}
+              modelSelection={view.modelSelection} selectModel={port.selectModel} />
+            {#if view.qualificationMode}<p class="preview-note">{view.qualificationMode === 'synthetic' ? 'Local test workspace. Replies use a simulated provider.' : 'Local test workspace. Connections and chats belong to this preview.'}</p>{/if}
+          </div>
+        {/if}
+        <div class="chat-page" hidden={showEnvironment}>
+          {#if view.agents.length > 1 || view.modelSelection}
+            <div class="chat-controls">
+              {#if view.agents.length > 1}
+                <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending}>
+                  <Select.Trigger aria-label="Agent">{agent?.title ?? 'Choose agent'}</Select.Trigger>
+                  <Select.Portal><Select.Content>{#each view.agents as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
+                </Select.Root>
+              {/if}
+              {#if view.modelSelection}<Button.Root type="button" class="model-link" onclick={openEnvironment}>{view.modelSelection.models.find(item=>item.id===view?.modelSelection?.selectedModelId)?.title ?? 'Choose model'}</Button.Root>{/if}
+            </div>
           {/if}
-          {#if view.run.activity.length}
-            <section aria-label="Execution activity"><h2>Execution activity</h2><ul>{#each view.run.activity as item (item.id)}<li>{item.label}</li>{/each}</ul></section>
+          {#if nativeConversationRequired && hasSettings && !running && !view.run && !view.messages.length && view.nativeConversation?.projection && !view.nativeConversation.projection.canSend}
+            <div class="first-use">
+              <p>Set up a model to send your first message.</p>
+              <Button.Root type="button" onclick={openEnvironment}>Set up a model</Button.Root>
+            </div>
           {/if}
-          {#if view.run.tools.length}
-            <section aria-label="Tool calls"><h2>Tool calls</h2>{#each view.run.tools as item (item.id)}<Tool title={item.label + " · " + item.state} state={item.state} />{/each}</section>
+          <div class="thread">
+            {#if nativeConversationRequired}
+              {@const native = view.nativeConversation}
+              {@const projection = native?.mode === 'required' &&
+                native.projection?.revision === view.revision &&
+                native.projection.sessionId === view.sessionId &&
+                native.projection.activeRunId === (running ? view.run?.id : null)
+                ? native.projection : undefined}
+              <NativeConversation release={native?.release} document={native?.document} {projection}
+                agentId={view.agentId} hostDispatch={port.dispatchNativeConversation} />
+            {:else}
+              <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'How can I help?' : 'Choose a conversation to begin.'}>
+                {#snippet composer()}
+                  {#if session && agent}
+                    <PromptInput bind:value={draft} busy={running || pending} onSend={send} onStop={running && !pending ? stop : undefined} />
+                  {/if}
+                {/snippet}
+              </Conversation>
+            {/if}
+          </div>
+          {#if view.run}
+            {@const phase = view.run.phase}
+            <div class="response-status" aria-label="Current response">
+              <p class:quiet-complete={phase==='completed'} role="status">{({running:'Responding',completed:'Response complete',cancelled:'Response stopped',failed:'Response failed',interrupted:'Response interrupted'})[phase]}</p>
+              {#if running && reasoning?.turnId === view.run.id}
+                {#if reasoning.unavailable}<p role="status">Earlier reasoning isn't replayed after reconnecting.</p>{/if}
+                {#if reasoning.segment}
+                  {#key reasoning.segment.id}
+                    <section class="vict-ai" aria-label={reasoning.segment.title}><Reasoning text={reasoning.segment.text} title={reasoning.segment.title} running={reasoning.segment.running} markdown={false} /></section>
+                  {/key}
+                  {#if reasoning.segment.interrupted}<p role="status">This reasoning was interrupted and is incomplete.</p>{/if}
+                {/if}
+              {/if}
+              {#if view.run.activity.length || view.run.tools.length}
+                <details class="response-details">
+                  <summary>Response details</summary>
+                  {#if view.run.activity.length}<ul>{#each view.run.activity as item (item.id)}<li>{item.label}</li>{/each}</ul>{/if}
+                  {#each view.run.tools as item (item.id)}<div class="vict-ai"><Tool title={item.label + ' · ' + item.state} state={item.state} /></div>{/each}
+                </details>
+              {/if}
+            </div>
           {/if}
-        </aside>
+        </div>
+      {:else if !error}
+        <p class="workspace-message" role="status">Opening Tori…</p>
       {/if}
-    </div>
-  {:else if !error}
-    <p role="status">Opening workspace…</p>
-  {/if}
-</main>
+    </main>
+  </div>
+</ControlScope>
 
 <style>
-  :global(body){margin:0;background:#f7f7f4;color:#212526;font-family:system-ui,sans-serif}
-  main{max-width:78rem;margin:auto;padding:clamp(.8rem,3vw,2rem)}
-  header{display:flex;justify-content:space-between;align-items:end;gap:1rem;border-bottom:1px solid #dadbd6;padding-bottom:1rem}
-  h1{margin:.2rem 0 0;letter-spacing:-.04em;font-size:clamp(1.9rem,5vw,3rem)}
-  small{color:#4b5753}.qualification{display:inline-block;padding:.25rem .5rem;background:#e7e8e1;border-radius:.3rem}
-  .selectors{display:flex;gap:.75rem;flex-wrap:wrap}
-  .picker{display:grid;gap:.25rem;min-width:8rem;font-size:.85rem}
-  .desk{display:flex;gap:1rem;padding-top:1rem}
-  .surfaceHidden{display:none}
-  .surfaces{display:flex;flex-wrap:wrap;gap:.5rem;padding-top:.85rem}
-  .surfaces :global([aria-pressed="true"]){outline:1px solid #52635a;outline-offset:-1px}
-  .thread{flex:1;min-width:0;height:max(22rem,calc(100dvh - 10rem))}
-  .run{width:min(16rem,24vw);overflow-wrap:anywhere;border-left:1px solid #dadbd6;padding-left:1rem}
-  .run h2{font-size:.875rem}
-  @media(max-width:690px){header,.desk{flex-direction:column;align-items:stretch}.thread{flex:none}.run{width:auto;border-left:0;border-top:1px solid #dadbd6;padding:.7rem 0 0}}
+  :global(body){margin:0;background:#fafaf8;color:#252722;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  :global([hidden]){display:none!important}
+  .tori-shell{--rule:#e4e5df;--ink:#252722;--muted:#666962;--paper:#fff;display:grid;grid-template-columns:minmax(12rem,16rem) minmax(0,1fr);min-height:100dvh}
+  .sidebar{box-sizing:border-box;display:flex;flex-direction:column;gap:2.2rem;background:#f3f4ef;border-right:1px solid var(--rule);padding:1.25rem 1rem;position:sticky;top:0;height:100dvh;overflow:auto}
+  .brand,.heading{display:flex;align-items:center;gap:.65rem;min-width:0}
+  .brand{font-size:1.22rem;font-weight:690;letter-spacing:-.035em;padding:.125rem .4rem}
+  .brand-mark,.mobile-brand{display:grid;place-items:center;width:2rem;height:2rem;border-radius:.65rem;background:#34423a;color:#fff;font:600 1rem Georgia,serif}
+  .mobile-brand,.mobile-switcher{display:none}
+  .eyebrow{margin:0 .55rem .55rem;color:var(--muted);font-size:.72rem;font-weight:640;letter-spacing:.07em;text-transform:uppercase}
+  .conversation-nav{display:grid;gap:.25rem}
+  .sidebar :global(.conversation-link),.sidebar :global(.settings-link){display:flex;justify-content:flex-start;min-width:0;width:100%;min-height:2.55rem;padding:.45rem .55rem;background:transparent;border:1px solid transparent;border-radius:.6rem;color:var(--ink);font-size:.875rem;box-shadow:none;text-align:left}
+  .sidebar :global(.conversation-link span){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sidebar :global(.conversation-link:hover),.sidebar :global(.settings-link:hover){background:#e8ebe3}
+  .sidebar :global([aria-current="page"]),.sidebar :global([aria-pressed="true"]){background:#e4e9df;border-color:#dce3d7;font-weight:620}
+  .sidebar-bottom{margin-top:auto;display:grid;gap:.55rem}
+  .sidebar-bottom small{padding-inline:.55rem;color:var(--muted);font-size:.75rem}
+  .surface{box-sizing:border-box;display:flex;flex-direction:column;min-width:0;min-height:100dvh}
+  .topbar{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:.7rem;min-height:3.85rem;padding:.65rem clamp(.85rem,3vw,2rem);border-bottom:1px solid var(--rule);background:#fafaf8}
+  h1{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1rem;font-weight:630;letter-spacing:-.014em}
+  .quick-controls,.chat-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+  .topbar :global(.top-settings),.chat-controls :global(.model-link){background:transparent;color:var(--ink);border:1px solid var(--rule);box-shadow:none;border-radius:.6rem;min-height:2.35rem;font-size:.8rem;padding-inline:.7rem}
+  .topbar :global(.only-mobile){display:none}
+  .chat-page{display:flex;flex-direction:column;box-sizing:border-box;gap:.6rem;width:min(100%,52rem);height:calc(100dvh - 3.85rem);min-height:25rem;margin-inline:auto;padding:.85rem clamp(.75rem,3vw,1.5rem) 1rem}
+  .chat-controls{flex:none;min-width:0}.chat-controls :global(button[aria-label="Agent"]){width:auto;max-width:100%;min-height:2.35rem;padding-inline:.75rem;font-size:.8rem}
+  .thread{flex:1;min-height:0;min-width:0}
+  .thread > :global(section),.thread :global(.vict-ai:has(>.vict-ai-conversation)){height:100%;min-height:0}
+  .thread :global(.vict-ai-conversation){color:var(--ink);font-size:.94rem}
+  .thread :global(.vict-ai-empty){margin:clamp(1rem,14vh,8rem) auto 0;padding:.75rem;color:var(--ink);font-weight:650;font-size:clamp(1.6rem,5vw,2.35rem);letter-spacing:-.05em}
+  .thread :global(.vict-ai-composer){border-color:#d9ddd4;border-radius:1rem;background:var(--paper);box-shadow:0 4px 18px #2527220b}
+  .first-use{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45rem .9rem;padding:.65rem .8rem;border:1px solid #dce3d7;border-radius:.75rem;background:#eef1eb;font-size:.87rem}
+  .first-use p,.response-status p{margin:0}
+  .response-status{flex:none;color:var(--muted);font-size:.8rem;max-height:30dvh;overflow:auto}
+  .response-details summary{color:#50564e;cursor:pointer;padding:.25rem 0;font-size:.8rem}
+  .quiet-complete{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .settings-page{box-sizing:border-box;width:min(100%,52rem);margin-inline:auto;padding:clamp(.8rem,3vw,1.75rem)}
+  .preview-note,.workspace-message,.workspace-error{color:var(--muted);font-size:.88rem}
+  .workspace-message,.workspace-error{margin:1rem 1.5rem}
+  .tori-shell :global(:focus-visible){outline:2px solid #3d654c;outline-offset:2px}
+  @media(max-width:700px){
+    .tori-shell{grid-template-columns:minmax(0,1fr)}
+    .sidebar{display:none}
+    .topbar :global(.only-mobile){display:inline-flex}
+    .mobile-brand,.mobile-switcher{display:grid}
+    .topbar{min-height:3.85rem}
+    .mobile-brand{flex:none}
+    .heading{flex:1}
+    .quick-controls{flex:none}
+  }
 </style>

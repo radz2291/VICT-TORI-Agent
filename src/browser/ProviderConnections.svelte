@@ -127,8 +127,8 @@
 
 {#if active && view}
   <section aria-labelledby="provider-connections-title">
-    <h3 id="provider-connections-title">Provider connections</h3>
-    <p>Configure credentials and models for this workspace. Existing responses keep their settings.</p>
+    <h2 id="provider-connections-title">Provider connections</h2>
+    <p>Connect a model for your next message. A response already running keeps its settings.</p>
     {#if notice}<p role="status">{notice}</p>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     <div><Button.Root type="button" onclick={load} disabled={busy}>Reload connections</Button.Root></div>
@@ -218,14 +218,14 @@
             <summary>Default for new turns</summary>
             <label for="provider-default-model">Model</label>
             <Select.Root type="single" value={defaultModel} onValueChange={(id) => { defaultModel=id; thinking=''; }} disabled={busy}>
-              <Select.Trigger id="provider-default-model">{defaultModel || 'Choose a model'}</Select.Trigger>
+              <Select.Trigger id="provider-default-model" aria-label="Default model">{defaultModel || 'Choose a model'}</Select.Trigger>
               <Select.Portal><Select.Content>{#each connection.modelIds as id (id)}
                 <Select.Item value={id} label={id}>{id}</Select.Item>
               {/each}</Select.Content></Select.Portal>
             </Select.Root>
             <label for="provider-mode">Mode</label>
             <Select.Root type="single" value={modeId} onValueChange={(id) => { modeId=id; tools=[]; }} disabled={busy}>
-              <Select.Trigger id="provider-mode">{mode?.id ?? 'Choose a mode'}</Select.Trigger>
+              <Select.Trigger id="provider-mode" aria-label="Mode for new conversations">{mode?.id ?? 'Choose a mode'}</Select.Trigger>
               <Select.Portal><Select.Content>{#each view.modes as allowed (allowed.id)}
                 <Select.Item value={allowed.id} label={allowed.id}>{allowed.id}</Select.Item>
               {/each}</Select.Content></Select.Portal>
@@ -235,7 +235,7 @@
               <Select.Root type="single" value={thinking || 'provider-default'} onValueChange={(value) => {
                 thinking=defaultModelSpec?.thinking?.find(item => item === value) ?? '';
               }} disabled={busy}>
-                <Select.Trigger id="provider-thinking">{thinking || 'Provider default'}</Select.Trigger>
+                <Select.Trigger id="provider-thinking" aria-label="Thinking level">{thinking || 'Provider default'}</Select.Trigger>
                 <Select.Portal><Select.Content>
                   <Select.Item value="provider-default" label="Provider default">Provider default</Select.Item>
                   {#each defaultModelSpec.thinking as effort (effort)}<Select.Item value={effort} label={effort}>{effort}</Select.Item>{/each}
@@ -253,7 +253,7 @@
                 {/each}
               </fieldset>
             {/if}
-            <Button.Root type="button" disabled={busy || !mode || !defaultModelSpec} onclick={setDefault}>Use as default</Button.Root>
+            <Button.Root type="button" disabled={busy || !mode || !defaultModelSpec} onclick={setDefault} aria-label="Use as default">Use as default</Button.Root>
           </details>
         {/if}
       {/if}
@@ -266,10 +266,11 @@
 
 <style>
   section,details,form,fieldset{display:grid;gap:.65rem}
-  section{border-block-end:1px solid #dadbd6;padding-block:.9rem;margin-block-end:1rem}
+  section{min-width:0;border:1px solid #e4e5df;border-radius:.85rem;background:#fff;padding:1rem 1.15rem}
+  h2{font-size:1rem;letter-spacing:-.015em}section>p:not([role]){font-size:.88rem;color:#666962}summary{cursor:pointer;width:fit-content;font-weight:600;padding-block:.35rem}
   details[open] > summary{margin-block-end:.65rem}
   details > :global(:not(summary)){margin-block-end:.35rem}
-  h3,p{margin:0}
+  h2,p{margin:0}
   .row{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
   input{box-sizing:border-box;width:100%;padding:.55rem;border:1px solid #727973;border-radius:.35rem;font:inherit}
   [role="alert"]{color:#8a250c}

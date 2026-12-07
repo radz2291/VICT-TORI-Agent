@@ -15,6 +15,11 @@
 
 - Audit inherited and new bounds. Do not invent arbitrary caps or silently truncate content. Use VICT until-completion-or-cancel unless the owner chose an operational budget; preserve explicit security and infrastructure protections. See D11.
 
+## Product experience
+
+- Tori opens into the conversation, not the provider or runtime console. Keep conversation navigation quiet, preserve the draft when visiting Settings, and keep provider connections and persistent agent instructions in Settings. Put only useful public run state in the conversation; keep detailed activity available on demand. Do not advertise actions that the installed release cannot perform.
+- Use VICT App Development UI discovery and test the rendered empty, blocked, running and populated journeys before declaring product quality. See the [Stage 01 workspace review](docs/evidence/01/workspace-ui-review.md).
+
 ## Development and handoff
 
 - Work on scoped branches. Reconcile any concurrent changes at the recorded base. Carry forward previous evidence and disclose a new gap with its practical consequence.

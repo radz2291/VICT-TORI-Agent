@@ -28,7 +28,7 @@ try{
     hostId:'urn:uuid:'+randomUUID(),connections:runtime.providerConnections,begin:provider.start,
   });
   const server=await startLocalWorkspaceServer({
-    assetsDir:join(varDir,'browser-native-candidate'),instructions:runtime.instructions,
+    assetsDir:join(varDir,'browser-product-review'),instructions:runtime.instructions,
     providerConnections:runtime.providerConnections,providerSignIn:signIn,inspectNative:runtime.inspectNative,
     createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'chatgpt-plan',
       installedConversation:runtime.installedConversation}),
