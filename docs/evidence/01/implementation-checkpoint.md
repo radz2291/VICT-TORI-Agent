@@ -70,3 +70,7 @@ Verified on MyTingkap: 41 Node tests passed, including the real installed VICT n
 ## Offline Send retry verification
 
 The conversation sends a stable request ID with its selected session. On an unconfirmed reply, retrying retains the same ID; the local server refuses a mismatched selected session and VICT handles the durable identity. The authenticated browser endpoint test discarded the first acknowledgement, retried, and still read one message and one reply. The native turn test re-used the request during execution and after reopening SQLite: one turn, one model dispatch, and conflicts for a changed payload or another thread. Eight focused regressions and the Vite build passed on MyTingkap. This is offline evidence for part of 01.5, not live provider or complete Stage 01 approval.
+
+## Offline tool authority verification
+
+The installed VICT Mastra adapter and AgentTurnService executed one harmless synthetic read with a narrow effective grant. The controller's in-memory receipt was already claimed when the read began, then completed once with the exact actor, turn, capability and revision; the argument was absent from that receipt. The native stream recorded one tool completion. A second declared but ungranted read was not exposed in the executor and produced no invocation or receipt. Focused fixture verified on MyTingkap; this is not a production capability, live browser tool call, or proof of durable storage for that specific in-memory tool receipt.

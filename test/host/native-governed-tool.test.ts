@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { defineContract } from '@victframework/contracts';
+import { AgentTurnService } from '@victframework/control';
+import {
+  createDedicatedMastraStore, createDeterministicOfflineModel, createGovernedMemoryDeletionPort,
+  MASTRA_ADAPTER_COMPATIBILITY, OFFLINE_MODEL_ID, OFFLINE_MODEL_PROVIDER,
+  prepareMastraTurnExecutor, sanitizeCapabilityToolName, type CapabilityBridgeDeps,
+} from '@victframework/mastra';
+import {
+  AgentProfileRegistry, AgentStreamHub, authenticatedActorContext, createInMemoryAgentControlStores,
+  type AgentTurnAdmissionBinding,
+} from '@victframework/runtime';
+import { AGENT_PROFILE_SCHEMA, defineCapability } from '@victframework/sdk';
+
+test('a governed native read leaves one attributed receipt; an ungranted read cannot run', async () => {
+  const scratch=join(process.cwd(),'.local-vict');
+  mkdirSync(scratch,{recursive:true});
+  const directory=mkdtempSync(join(scratch,'tori-stage01-tool-'));
+  const week=7*24*60*60*1000;
+  const memory=await createDedicatedMastraStore({
+    dataDir:directory,retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
+  });
+  try {
+    const actorId='owner.fixture';
+    const stores=createInMemoryAgentControlStores();
+    await stores.actors.upsert({actorId,roles:[],scopes:['agent.turn.start','run.read'],status:'active',createdAt:Date.now()});
+    const actor=authenticatedActorContext(await stores.actors.get(actorId),actorId);
+    assert.ok(actor);
+    const primary={id:'fixture.read',revision:'1'};
+    const withheld={id:'fixture.withheld',revision:'1'};
+    const input=defineContract<unknown>({id:'fixture.lookup.input',revision:'1',
+      descriptiveJsonSchema:{type:'object',properties:{key:{type:'string'}},required:['key'],additionalProperties:false},
+      parse: value=>typeof value==='object'&&value!==null&&Object.keys(value).length===1&&
+        'key' in value&&typeof value.key==='string'?{ok:true,value}:
+        {ok:false,issues:[{code:'invalid_type',path:'key',message:'Expected a fixture key.'}]},
+    });
+    let confirmedInvocations=0;
+    let withheldInvocations=0;
+    const read=defineCapability({ ...primary, effect:'read', input, invoke(){confirmedInvocations++;return {found:true};} });
+    const forbidden=defineCapability({ ...withheld, effect:'read', input, invoke(){withheldInvocations++;return {found:true};} });
+    const definitions=new Map([[read.id,read],[forbidden.id,forbidden]]);
+    const registry=new AgentProfileRegistry({resolveCapabilityRevision:(id,revision)=>definitions.get(id)?.revision===revision});
+    const instructions={id:'fixture.read.instructions',revision:'1'};
+    const memoryPolicy={id:'fixture.read.memory',revision:'1'};
+    registry.installArtifacts([
+      {kind:'instructions',...instructions,text:'Read the synthetic fixture only.'},
+      {kind:'memory-policy',...memoryPolicy,config:{lastMessages:4,workingMemory:{enabled:false},semanticRecall:false}},
+    ]);
+    registry.registerProfile({schema:AGENT_PROFILE_SCHEMA,id:'tori.tool-fixture',revision:'1',instructions,memoryPolicy,
+      modelProfile:{id:'fixture-model',revision:'1',provider:OFFLINE_MODEL_PROVIDER,routerModel:OFFLINE_MODEL_PROVIDER+'/'+OFFLINE_MODEL_ID},
+      generation:{},turnPolicy:{maxSteps:3,maxToolCalls:2,onLimit:'fail-closed'},
+      adapter:MASTRA_ADAPTER_COMPATIBILITY,capabilities:[primary,withheld]});
+    const activation=registry.activateAgentProfile({id:'tori.tool-fixture',revision:'1'});
+    const grant=[{capabilityId:primary.id,capabilityRevision:primary.revision}];
+    const allowPrompt='Read the synthetic fixture.';
+    const denyPrompt='Ask for the withheld fixture.';
+    const canary='synthetic-argument-not-for-receipts';
+    const model=createDeterministicOfflineModel({script:{
+      [allowPrompt]:{kind:'tool-call',toolName:sanitizeCapabilityToolName(primary.id),args:{key:canary},thenText:'Fixture read completed.'},
+      [denyPrompt]:{kind:'tool-call',toolName:sanitizeCapabilityToolName(withheld.id),args:{key:canary},thenText:'Fixture rejected.'},
+    }});
+    const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:memory.store,actorId});
+    const hub=new AgentStreamHub({ledger:stores.streamLedger});
+    let service:AgentTurnService;
+    const invocationAttempts:string[]=[];
+    const bridge:CapabilityBridgeDeps={
+      resolveCapability:(id,revision)=>{
+        const cap=definitions.get(id);
+        return cap?.revision===revision?cap:undefined;
+      },
+      async invoke(cap,arg,ctx){
+        invocationAttempts.push(cap.id);
+        const records=await stores.invocations.listInvocationsForTurn(allowTurnId!);
+        assert.equal(records.length,1,'claim exists before real tool invocation');
+        assert.equal(records[0]?.status,'running');
+        return cap.invoke(arg,ctx as Parameters<typeof cap.invoke>[1]);
+      },
+      recordInvocationIntent:args=>service.recordToolInvocationIntent(args),
+      claimInvocationRun:args=>stores.invocations.claimInvocationRun(args),
+      settleInvocationRun:args=>stores.invocations.settleInvocationRun(args),
+      settleInvocationPending:args=>stores.invocations.settleInvocationPending(args),
+      reconcileAbandonedRun:args=>stores.invocations.reconcileAbandonedRun(args),
+      requestApproval:args=>service.requestApproval(args),
+      consumeApproval:args=>service.consumeApproval(args),
+      updateInvocationStatus:args=>stores.invocations.updateInvocationStatus(args),
+    };
+    let allowTurnId:string|undefined;
+    const {executor,capabilityTools}=prepareMastraTurnExecutor({stores,hub,activation,allowedTools:grant,
+      agentConfig:{store:memory.store,threadCoordinator,modelFactory:()=>model,tracing:{sampling:{type:'never'}}},
+      capabilityBridge:{
+        ...bridge,
+        recordInvocationIntent: args=>{
+          if(args.capabilityId===read.id)allowTurnId=args.turnId;
+          return bridge.recordInvocationIntent(args);
+        },
+      },
+    });
+    assert.deepEqual(Object.keys(capabilityTools),[sanitizeCapabilityToolName(primary.id)]);
+    const binding:AgentTurnAdmissionBinding={
+      schema:'vict.agent-turn-admission@1',applicationId:'tori.tool-fixture',applicationReleaseVersion:'fixture-release',
+      releaseSelectionRevision:1,selectionId:'fixture-selection',settingsRevision:'1',policyRevision:'1',
+      agentProfileVersion:activation.agentProfileVersion,activationVersion:activation.activationVersion,
+      providerConnectionId:'offline.fixture',providerId:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,
+      behaviorMode:'normal',allowedTools:grant,
+    };
+    service=new AgentTurnService({stores,resolveAdmission:request=>
+      request.actor.actorId===actorId?{binding,executor}:undefined,
+      ids:{turnId:randomUUID,streamId:randomUUID,invocationId:randomUUID,approvalId:randomUUID,idempotencyKey:randomUUID,cancelId:randomUUID},
+    });
+    const allowed=await service.startTurn(actor,{threadId:'fixture.allowed',input:allowPrompt,idempotencyKey:'fixture-allowed'});
+    assert.equal((await allowed.outcomePromise).status,'completed');
+    const receipts=await stores.invocations.listInvocationsForTurn(allowed.turn.turnId);
+    assert.equal(receipts.length,1);
+    assert.equal(confirmedInvocations,1);
+    const receipt=receipts[0]!;
+    assert.equal(receipt.turnId,allowed.turn.turnId);
+    assert.equal(receipt.actorId,actorId);
+    assert.equal(receipt.capabilityId,primary.id);
+    assert.equal(receipt.capabilityRevision,primary.revision);
+    assert.equal(receipt.effect,'read');
+    assert.equal(receipt.approvalRequired,false);
+    assert.equal(receipt.status,'completed');
+    assert.doesNotMatch(JSON.stringify(receipt),new RegExp(canary));
+    const durableEvents=await stores.streamLedger.listEventsFrom(allowed.turn.streamId,0);
+    assert.equal(durableEvents.filter(event=>event.kind==='tool.completed').length,1);
+    const denied=await service.startTurn(actor,{threadId:'fixture.denied',input:denyPrompt,idempotencyKey:'fixture-denied'});
+    await denied.outcomePromise;
+    assert.equal(withheldInvocations,0);
+    assert.deepEqual(invocationAttempts,[primary.id]);
+    assert.deepEqual(await stores.invocations.listInvocationsForTurn(denied.turn.turnId),[]);
+  } finally {
+    await memory.close();
+  }
+});
