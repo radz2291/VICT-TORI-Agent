@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import SettingsNotice from './SettingsNotice.svelte';
+  import { AlertDialog } from '@victframework/ui-svelte/catalog/alert-dialog';
   import { Dialog } from '@victframework/ui-svelte/catalog/dialog';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import KeyRound from '@lucide/svelte/icons/key-round';
@@ -37,7 +38,17 @@
   let modeId = $state('');
   let thinking = $state<Thinking | ''>('');
   let tools = $state<Capability[]>([]);
-  let confirmRemove = $state('');
+  let replaceOpen = $state(false);
+  let removeOpen = $state(false);
+  let listHeading: HTMLHeadingElement|undefined = $state();
+  type Check = NonNullable<Awaited<ReturnType<ProviderConnectionsPort['mutate']>>['check']>;
+  let checked = $state<{id:string;revision:number;model:string;kind:Check}>();
+  const checkText:Record<Check,string> = {
+    passed:'Model access verified.',
+    'invalid-credential':'The provider rejected this credential.',
+    unsupported:'This model could not be verified.',
+    unavailable:'The provider could not be reached. Try again.',
+  };
   const manualRoutes=$derived(view?.routes.filter(route=>route.authorization!=='sign-in')??[]);
   const addRoute = $derived(manualRoutes.find(route => route.id === addRouteId));
   const connection = $derived(view?.connections.find(item => item.id === selectedId));
@@ -46,6 +57,14 @@
   const defaultModelSpec = $derived(connectionRoute?.models.find(model => model.id === defaultModel));
   const providerLabel = (routeId: string) => routeId==='openai-api'?'OpenAI API key':routeId;
   const key = (tool: Capability) => JSON.stringify([tool.capabilityId,tool.capabilityRevision]);
+
+  const currentCheck=$derived(checked && checked.id===connection?.id && checked.revision===connection?.revision &&
+    checked.model===testModel ? checked : undefined);
+  const modelsChanged=$derived(!!connection && JSON.stringify([...editModels].sort())!==JSON.stringify([...connection.modelIds].sort()));
+  const defaultUnchanged=$derived(view?.defaultSelection?.connectionId===connection?.id &&
+    view?.defaultSelection?.modelId===defaultModel && view?.defaultSelection?.modeId===modeId &&
+    (view?.defaultSelection?.thinking??'')===thinking &&
+    JSON.stringify(view?.defaultSelection?.tools.map(key).sort()??[])===JSON.stringify(tools.map(key).sort()));
 
   function selectConnection(id: string, from = view) {
     const selected = from?.connections.find(item => item.id === id);
@@ -58,7 +77,6 @@
     modeId = chosen?.modeId ?? (from?.modes.length === 1 ? from.modes[0]!.id : '');
     thinking = chosen?.thinking ?? '';
     tools = [...(chosen?.tools ?? [])];
-    confirmRemove = '';
   }
 
   async function openConnection(id:string) {
@@ -100,6 +118,7 @@
   async function mutate(action: ProviderConnectionAction) {
     if (!view || busy) return;
     const revision = view.revision;
+    const testedRevision = connection?.revision;
 
     busy = true;
     notice = '';
@@ -109,7 +128,15 @@
       const result = await port.mutate(revision, action);
       view = result.view;
 
+      if (action.action==='test') {
+        if (result.check && testedRevision!==undefined)
+          checked = {id:action.connectionId,revision:testedRevision,model:action.modelId,kind:result.check};
+        return;
+      }
+      if (action.action==='rotate') replaceOpen = false;
+      if (action.action==='remove') removeOpen = false;
       selectConnection(selectedId, result.view);
+      if (action.action==='remove') { await tick(); listHeading?.focus(); }
       if (action.action === 'add') { addOpen = false; addLabel = ''; addRouteId = ''; addModels = []; }
       if (result.check && result.check !== 'passed') {
         noticeKind = 'warning';
@@ -172,7 +199,7 @@
     <SettingsNotice message={notice} kind={noticeKind} dismiss={() => notice = ''} />
     {#if !connection}
     <div class="provider-header">
-      <div><h2 id="provider-connections-title">Provider connections</h2></div>
+      <div><h2 id="provider-connections-title" tabindex="-1" bind:this={listHeading}>Provider connections</h2></div>
       <div class="header-actions">
         <Button.Root type="button" class="provider-icon" aria-label="Refresh provider connections" title="Refresh connections" onclick={() => load(true)} disabled={busy}><RefreshCw size={16} aria-hidden="true" /></Button.Root>
         {#if manualRoutes.length}
@@ -238,53 +265,74 @@
     {/if}
     {:else}
         <Button.Root type="button" class="provider-back" onclick={backToConnections} disabled={busy}><ArrowLeft size={15} aria-hidden="true" /> All connections</Button.Root>
-        {#if error}<p class="provider-feedback" role="alert">{error}</p>{/if}
+        {#if error && !removeOpen && !replaceOpen}<p class="provider-feedback" role="alert">{error}</p>{/if}
         <div class="connection-panel">
-          <div class="connection-heading"><h2 tabindex="-1" bind:this={detailHeading}>{connection.label}</h2>{#if view.defaultSelection?.connectionId===connection.id}<p>Default model: <strong>{view.defaultSelection.modelId}</strong></p>{/if}</div>
-        <div class="row">
-          <Button.Root type="button" disabled={busy} onclick={() => connection && mutate({action:'set-enabled',connectionId:connection.id,enabled:!connection.enabled})}>
-            {connection.enabled ? 'Disable connection' : 'Enable connection'}
-          </Button.Root>
-          {#if confirmRemove === connection.id}
-            <Button.Root type="button" disabled={busy} onclick={() => connection && mutate({action:'remove',connectionId:connection.id})}>Confirm removal</Button.Root>
-            <Button.Root type="button" disabled={busy} onclick={() => confirmRemove=''}>Cancel</Button.Root>
-          {:else}
-            <Button.Root type="button" disabled={busy} onclick={() => confirmRemove=connection?.id ?? ''}>Remove connection</Button.Root>
-          {/if}
-        </div>
-        <section class="connection-section" aria-label="Models and credentials">
-          <h3>Models and credentials</h3>
+          <div class="connection-heading">
+            <div><h2 tabindex="-1" bind:this={detailHeading}>{connection.label}</h2><p>{providerLabel(connection.routeId)}</p></div>
+            <div class="row">
+              <span class="provider-badge" class:enabled={connection.enabled}>{view.defaultSelection?.connectionId===connection.id ? 'Default' : connection.enabled ? 'Enabled' : 'Disabled'}</span>
+              <Button.Root type="button" disabled={busy} onclick={() => connection && mutate({action:'set-enabled',connectionId:connection.id,enabled:!connection.enabled})}>{connection.enabled ? 'Disable connection' : 'Enable connection'}</Button.Root>
+            </div>
+          </div>
+
+          <section class="setting-row" aria-labelledby="connection-test-title">
+            <div><h3 id="connection-test-title">Connection check</h3><p>Checks access to the selected model without sending a chat message.</p></div>
+            <div class="setting-input">
+              <label class="visually-hidden" for="provider-test-model">Model to test</label>
+              {#if connection.modelIds.length > 1}
+                <Select.Root type="single" bind:value={testModel} disabled={busy}>
+                  <Select.Trigger id="provider-test-model" aria-label="Model to test">{testModel || 'Choose a model'}</Select.Trigger>
+                  <Select.Portal><Select.Content>{#each connection.modelIds as id (id)}
+                    <Select.Item value={id} label={id}>{id}</Select.Item>
+                  {/each}</Select.Content></Select.Portal>
+                </Select.Root>
+              {:else}<span class="field-value" id="provider-test-model">{testModel}</span>{/if}
+              <Button.Root type="button" disabled={busy || !connection.modelIds.includes(testModel)} onclick={() => connection && connection.modelIds.includes(testModel) &&
+                mutate({action:'test',connectionId:connection.id,modelId:testModel})}>Test connection</Button.Root>
+              {#if currentCheck}<p class="check-result" class:check-good={currentCheck.kind==='passed'} role="status">{checkText[currentCheck.kind]}</p>{/if}
+            </div>
+          </section>
+
           {#if connectionRoute && connectionRoute.authorization !== 'sign-in'}
-            <label for="provider-edit-models">Allowed models</label>
-            <Select.Root type="multiple" bind:value={editModels} disabled={busy}>
-              <Select.Trigger id="provider-edit-models">{editModels.join(', ') || 'Choose models'}</Select.Trigger>
-              <Select.Portal><Select.Content>{#each connectionRoute.models as model (model.id)}
-                <Select.Item value={model.id} label={model.id}>{model.id}</Select.Item>
-              {/each}</Select.Content></Select.Portal>
-            </Select.Root>
-            <Button.Root type="button" disabled={busy || !editModels.length} onclick={() => connection && connectionRoute && editModels.every(id => connectionRoute.models.some(model => model.id === id)) &&
-              mutate({action:'set-models',connectionId:connection.id,modelIds:editModels})}>Save allowed models</Button.Root>
+            <section class="setting-row" aria-labelledby="allowed-models-title">
+              <div><h3 id="allowed-models-title">Allowed models</h3><p>Only these models can be selected for this connection.</p></div>
+              <div class="setting-input">
+                <Select.Root type="multiple" bind:value={editModels} disabled={busy}>
+                  <Select.Trigger id="provider-edit-models" aria-label="Allowed models">{editModels.join(', ') || 'Choose models'}</Select.Trigger>
+                  <Select.Portal><Select.Content>{#each connectionRoute.models as model (model.id)}
+                    <Select.Item value={model.id} label={model.id}>{model.id}</Select.Item>
+                  {/each}</Select.Content></Select.Portal>
+                </Select.Root>
+                <Button.Root type="button" disabled={busy || !editModels.length || !modelsChanged} onclick={() => connection && connectionRoute && editModels.every(id => connectionRoute.models.some(model => model.id === id)) &&
+                  mutate({action:'set-models',connectionId:connection.id,modelIds:editModels})}>Save models</Button.Root>
+              </div>
+            </section>
+            <section class="setting-row" aria-labelledby="credential-title">
+              <div><h3 id="credential-title">Credential</h3><p>The saved credential is never shown here.</p></div>
+              <div class="setting-input">
+                <Dialog.Root bind:open={replaceOpen}>
+                  <Dialog.Trigger disabled={busy}>Replace credential</Dialog.Trigger>
+                  <Dialog.Portal>
+                    <Dialog.Overlay />
+                    <Dialog.Content class="provider-dialog">
+                      <Dialog.Title>Replace credential</Dialog.Title>
+                      <Dialog.Description>New messages will use the replacement credential.</Dialog.Description>
+                      {#if error}<p role="alert">{error}</p>{/if}
+                      <form onsubmit={rotate}>
+                        <label for="provider-replacement-secret">New credential</label>
+                        <input id="provider-replacement-secret" bind:this={replacementSecret} type="password" autocomplete="new-password" spellcheck="false" required />
+                        <div class="row"><Dialog.Close disabled={busy}>Cancel</Dialog.Close><Button.Root type="submit" class="provider-primary" disabled={busy}>Save credential</Button.Root></div>
+                      </form>
+                    </Dialog.Content>
+                  </Dialog.Portal>
+                </Dialog.Root>
+              </div>
+            </section>
           {/if}
-          {#if connectionRoute?.authorization !== 'sign-in'}
-          <form onsubmit={rotate}>
-            <label for="provider-replacement-secret">Replace credential</label>
-            <input id="provider-replacement-secret" bind:this={replacementSecret} type="password" autocomplete="new-password" spellcheck="false" required />
-            <Button.Root type="submit" disabled={busy}>Replace credential</Button.Root>
-          </form>
-          {/if}
-          <label for="provider-test-model">Test model</label>
-          <Select.Root type="single" bind:value={testModel} disabled={busy || !connection.enabled}>
-            <Select.Trigger id="provider-test-model">{testModel || 'Choose a model to test'}</Select.Trigger>
-            <Select.Portal><Select.Content>{#each connection.modelIds as id (id)}
-              <Select.Item value={id} label={id}>{id}</Select.Item>
-            {/each}</Select.Content></Select.Portal>
-          </Select.Root>
-          <Button.Root type="button" disabled={busy || !connection.enabled || !connection.modelIds.includes(testModel)} onclick={() => connection?.enabled && connection.modelIds.includes(testModel) &&
-            mutate({action:'test',connectionId:connection.id,modelId:testModel})}>Test connection</Button.Root>
-        </section>
         {#if connection.enabled && view.modes.length}
-          <section class="connection-section" aria-label="Default for new messages">
-            <h3>Default for new messages</h3>
+          <section class="setting-row" aria-labelledby="connection-default-title">
+            <div><h3 id="connection-default-title">Default for new messages</h3><p>{view.defaultSelection?.connectionId===connection.id ? 'Current default: '+view.defaultSelection.modelId : 'Choose the model Tori should use.'}</p></div>
+            <div class="setting-input">
             <label for="provider-default-model">Model</label>
             <Select.Root type="single" value={defaultModel} onValueChange={(id) => { defaultModel=id; thinking=''; }} disabled={busy}>
               <Select.Trigger id="provider-default-model" aria-label="Default model">{defaultModel || 'Choose a model'}</Select.Trigger>
@@ -322,9 +370,30 @@
                 {/each}
               </fieldset>
             {/if}
-            <Button.Root type="button" disabled={busy || !mode || !defaultModelSpec} onclick={setDefault} aria-label="Use as default">Use as default</Button.Root>
+            <Button.Root type="button" disabled={busy || !mode || !defaultModelSpec || defaultUnchanged} onclick={setDefault} aria-label="Use as default">Use as default</Button.Root>
+            </div>
           </section>
         {/if}
+          <section class="setting-row danger-row" aria-labelledby="connection-remove-title">
+            <div><h3 id="connection-remove-title">Remove connection</h3><p>Tori will no longer use this connection for new messages.</p></div>
+            <div class="setting-input">
+              <AlertDialog.Root bind:open={removeOpen}>
+                <AlertDialog.Trigger class="provider-danger" disabled={busy}>Remove connection</AlertDialog.Trigger>
+                <AlertDialog.Portal>
+                  <AlertDialog.Overlay />
+                  <AlertDialog.Content class="provider-dialog">
+                    <AlertDialog.Title>Remove {connection.label}?</AlertDialog.Title>
+                    <AlertDialog.Description>This removes the saved credential from Tori. If it's your default, choose another connection before sending again.</AlertDialog.Description>
+                    {#if error}<p role="alert">{error}</p>{/if}
+                    <div class="row">
+                      <AlertDialog.Cancel disabled={busy}>Cancel</AlertDialog.Cancel>
+                      <Button.Root type="button" class="provider-danger" disabled={busy} onclick={() => connection && mutate({action:'remove',connectionId:connection.id})}>Remove connection</Button.Root>
+                    </div>
+                  </AlertDialog.Content>
+                </AlertDialog.Portal>
+              </AlertDialog.Root>
+            </div>
+          </section>
         </div>
     {/if}
   </section>
@@ -351,8 +420,17 @@
   .row-trailing{flex:none}
   .provider-badge{display:inline-flex;font-weight:600;font-size:.68rem;padding:.15rem .45rem;border-radius:1rem;background:#eff0ec;color:#535a51}
   .provider-badge.enabled{background:#e6efe4;color:#2d593a}
-  .connection-panel{display:grid;gap:.85rem;min-width:0}.connection-section{display:grid;gap:.5rem;border-top:1px solid #e8ebe5;padding-top:.85rem}.providers :global(.provider-back){width:fit-content;display:inline-flex;gap:.4rem;align-items:center;background:transparent;color:#425044;border:0;box-shadow:none;padding:0 .25rem}
-  .connection-heading{padding-bottom:.25rem}
+  .connection-panel{display:grid;gap:.85rem;min-width:0}.providers :global(.provider-back){width:fit-content;display:inline-flex;gap:.4rem;align-items:center;background:transparent;color:#425044;border:0;box-shadow:none;padding:0 .25rem}
+  .connection-heading{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap;padding-block:.3rem}
+  .setting-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr);align-items:start;gap:1rem;border-top:1px solid #e8ebe5;padding-top:.9rem}
+  .setting-row p{color:#646a61;font-size:.82rem;line-height:1.45;margin-top:.25rem}
+  .setting-input{display:grid;gap:.45rem;min-width:0}
+  .setting-input :global(button:not([data-select-trigger])){justify-self:start;width:fit-content;max-width:100%}
+  .field-value{font-size:.85rem;overflow-wrap:anywhere}
+  .setting-row .check-good{color:#2d593a}
+  .danger-row :global(.provider-danger),:global(.provider-dialog .provider-danger){color:#8a250c;border:1px solid #e7d4cd;background:#fff5f1}
+  .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  @media(max-width:620px){.setting-row{grid-template-columns:minmax(0,1fr);gap:.6rem}}
   .provider-feedback{border-radius:.55rem;background:#f1f5ef;padding:.55rem .65rem;font-size:.85rem}
   .row{flex-wrap:wrap}
   form,fieldset{display:grid;gap:.6rem;min-width:0}
