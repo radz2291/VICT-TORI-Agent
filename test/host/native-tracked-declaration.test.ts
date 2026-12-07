@@ -49,9 +49,12 @@ test('the offline native host executes both tracked Foundry profiles without gen
         assert.ok(session);
         const definition = registry.registerProfile(profile);
         const activation = registry.activateAgentProfile({ id: profile.id, revision: profile.revision });
-        const started = await runtime.start(session.id, 'Verify the offline profile.');
+        const prompt = 'Verify the offline profile. ' + 'A'.repeat(8_100);
+        assert.deepEqual(profile.turnPolicy, { schema: 'vict.agent-turn-policy@2', mode: 'until-completion-or-cancel' });
+        const started = await runtime.start(session.id, prompt);
         const settled = await started.outcomePromise;
         assert.equal(settled.status, 'completed');
+        assert.equal((await runtime.history(session.id)).find(row => row.role === 'user')?.text, prompt);
         const binding = settled.admission;
         assert.ok(binding);
         assert.equal(binding.applicationId, candidate.declaration.id);

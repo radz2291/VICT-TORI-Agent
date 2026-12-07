@@ -16,9 +16,8 @@ agents:
       routerModel: offline-fixture/deterministic-1
     generation: {}
     turnPolicy:
-      maxSteps: 1
-      maxToolCalls: 0
-      onLimit: fail-closed
+      schema: vict.agent-turn-policy@2
+      mode: until-completion-or-cancel
     adapter:
       id: "@victframework/mastra"
       revision: "6"
