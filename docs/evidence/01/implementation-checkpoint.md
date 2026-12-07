@@ -233,3 +233,7 @@ Do not initiate another standalone sign-in test. Finish the native view and real
 ### 2026-12-07: scoped Stop during sustained governed calls
 
 The exact installed VICT/Mastra package overlay on MyTingkap completed all 66 scheduled governed synthetic reads in a control run. A separate turn was stopped with five completed reads and its sixth model request held pending. The control service accepted cancellation, the model request received abort, five completed read receipts remained, no later reads or final completion event were emitted, and the turn settled as cancelled. Offline fixture proof only; finite owner-budget exhaustion and the real provider checks remain open.
+
+### 2026-12-07: finite tool budget is not enforced by the prepared executor
+
+On the same pinned MyTingkap overlay, a synthetic native governed turn installed the legacy bounded policy with two tool calls and eight model steps. The model requested additional reads. Eight protected effects ran and the turn reported completion instead of a tool-budget failure. The check is retained as an expected-failing regression alongside the passing default and Stop checks. The Foundation prepared executor builds governed tools without connecting the adapter capability budget gate; the bounded stop classification also needs a distinct check. The ordinary until-completion-or-cancel policy is unchanged. No live providers or user data were used.

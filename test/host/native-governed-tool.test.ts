@@ -17,7 +17,7 @@ import {
 } from '@victframework/runtime';
 import { AGENT_PROFILE_SCHEMA, defineCapability } from '@victframework/sdk';
 
-test('governed native reads leave exact receipts, refuse ungranted reads, and complete or stop a 66-call sequence', async () => {
+test('governed native reads leave exact receipts, refuse ungranted reads, and complete, stop or exhaust a bounded policy', async (t) => {
   const scratch=join(process.cwd(),'.local-vict');
   mkdirSync(scratch,{recursive:true});
   const directory=mkdtempSync(join(scratch,'tori-stage01-tool-'));
@@ -51,10 +51,12 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
       {kind:'instructions',...instructions,text:'Read the synthetic fixture only.'},
       {kind:'memory-policy',...memoryPolicy,config:{lastMessages:4,workingMemory:{enabled:false},semanticRecall:false}},
     ]);
-    registry.registerProfile({schema:AGENT_PROFILE_SCHEMA,id:'tori.tool-fixture',revision:'1',instructions,memoryPolicy,
+    const profile={schema:AGENT_PROFILE_SCHEMA,id:'tori.tool-fixture',revision:'1',instructions,memoryPolicy,
       modelProfile:{id:'fixture-model',revision:'1',provider:OFFLINE_MODEL_PROVIDER,routerModel:OFFLINE_MODEL_PROVIDER+'/'+OFFLINE_MODEL_ID},
-      generation:{},turnPolicy:{schema:'vict.agent-turn-policy@2',mode:'until-completion-or-cancel'},
-      adapter:MASTRA_ADAPTER_COMPATIBILITY,capabilities:[primary,withheld]});
+      generation:{},
+      adapter:MASTRA_ADAPTER_COMPATIBILITY,capabilities:[primary,withheld]} as const;
+    registry.registerProfile({...profile,turnPolicy:{schema:'vict.agent-turn-policy@2',mode:'until-completion-or-cancel'}});
+    registry.registerProfile({...profile,revision:'bounded',turnPolicy:{maxSteps:8,maxToolCalls:2,onLimit:'fail-closed'}});
     const activation=registry.activateAgentProfile({id:'tori.tool-fixture',revision:'1'});
     const grant=[{capabilityId:primary.id,capabilityRevision:primary.revision}];
     const allowPrompt='Read the synthetic fixture.';
@@ -108,7 +110,7 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
       updateInvocationStatus:args=>stores.invocations.updateInvocationStatus(args),
     };
     let allowTurnId:string|undefined;
-    const {executor,capabilityTools}=prepareMastraTurnExecutor({stores,hub,activation,allowedTools:grant,
+    const prepare=(selected:typeof activation)=>prepareMastraTurnExecutor({stores,hub,activation:selected,allowedTools:grant,
       agentConfig:{store:memory.store,threadCoordinator,modelFactory:()=>model,tracing:{sampling:{type:'never'}}},
       capabilityBridge:{
         ...bridge,
@@ -118,6 +120,9 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
         },
       },
     });
+    const {executor,capabilityTools}=prepare(activation);
+    const boundedActivation=registry.activateAgentProfile({id:profile.id,revision:'bounded'});
+    const boundedExecutor=prepare(boundedActivation).executor;
     assert.deepEqual(Object.keys(capabilityTools),[sanitizeCapabilityToolName(primary.id)]);
     const binding:AgentTurnAdmissionBinding={
       schema:'vict.agent-turn-admission@1',applicationId:'tori.tool-fixture',applicationReleaseVersion:'fixture-release',
@@ -127,7 +132,10 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
       behaviorMode:'normal',allowedTools:grant,
     };
     service=new AgentTurnService({stores,resolveAdmission:request=>
-      request.actor.actorId===actorId?{binding,executor}:undefined,
+      request.actor.actorId!==actorId?undefined:request.threadId.startsWith('fixture.bounded')?
+        {binding:{...binding,agentProfileVersion:boundedActivation.agentProfileVersion,
+          activationVersion:boundedActivation.activationVersion},executor:boundedExecutor}:
+        {binding,executor},
       ids:{turnId:randomUUID,streamId:randomUUID,invocationId:randomUUID,approvalId:randomUUID,idempotencyKey:randomUUID,cancelId:randomUUID},
     });
     const allowed=await service.startTurn(actor,{threadId:'fixture.allowed',input:allowPrompt,idempotencyKey:'fixture-allowed'});
@@ -182,6 +190,21 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
     const stopEvents=await stores.streamLedger.listEventsFrom(interrupted.turn.streamId,0);
     assert.equal(stopEvents.filter(event=>event.kind==='tool.completed').length,5);
     assert.ok(!stopEvents.some(event=>event.kind==='response.completed'));
+
+    await t.test('finite tool budget prevents further effects and fails closed', {todo:'Foundation prepared executor does not wire the capability budget gate'}, async ()=> {
+      stopSequence=false;
+      for (const suffix of ['one','two']) {
+        const limited=await service.startTurn(actor,{threadId:'fixture.bounded.'+suffix,input:longPrompt,idempotencyKey:'fixture-bounded-'+suffix});
+        const outcome=await limited.outcomePromise;
+        assert.equal(outcome.status,'failed', 'Observed completed effects: '+(confirmedInvocations-72));
+        const events=await stores.streamLedger.listEventsFrom(limited.turn.streamId,0);
+        assert.match(JSON.stringify(events),/VICT_AGENT_TOOL_LIMIT_EXCEEDED/);
+        assert.ok(!events.some(event=>event.kind==='response.completed'));
+        const limitedReceipts=await stores.invocations.listInvocationsForTurn(limited.turn.turnId);
+        assert.equal(limitedReceipts.filter(entry=>entry.status==='completed').length,2);
+      }
+      assert.equal(confirmedInvocations,76,'each bounded turn allows two protected effects, no more');
+    });
   } finally {
     await memory.close();
   }
