@@ -11,7 +11,8 @@ import { AGENT_REASONING_SCHEMA } from '@victframework/contracts';
 import type { NativeConversationRequest, WorkspaceView } from '../../src/browser/port.ts';
 
 async function setup(t: TestContext, inspectNative?: Parameters<typeof startLocalWorkspaceServer>[0]["inspectNative"],
-  dispatchInstalledConversation?: (request: NativeConversationRequest) => Promise<boolean>) {
+  dispatchInstalledConversation?: (request: NativeConversationRequest) => Promise<boolean>,
+  selectModel?: (id:string,revision:number)=>Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), 'tori-local-http-test-'));
   mkdirSync(join(root, 'assets'));
   writeFileSync(join(root, 'index.html'), '<title>Synthetic Tori test</title>');
@@ -29,6 +30,7 @@ async function setup(t: TestContext, inspectNative?: Parameters<typeof startLoca
     };
     return {
       ...(dispatchInstalledConversation ? { dispatchInstalledConversation } : {}),
+      ...(selectModel ? { selectModel } : {}),
       read: async () => view,
       subscribe: (receive) => { listeners.add(receive); return () => { listeners.delete(receive); unsubscribeCount++; }; },
       selectSession: async (id) => publish({sessionId: id}),
@@ -340,4 +342,25 @@ test('native required transport refuses legacy shortcuts and accepts only the ex
   assert.equal(await status(send),200);
   assert.equal(await status(stop),200);
   assert.deepEqual(accepted.map(({actionId})=>actionId),[send.actionId,stop.actionId]);
+});
+
+test('model selection requires authenticated same-origin writes and exact revision', async (t) => {
+  let revision=1;
+  const selections:string[]=[];
+  const {host,authorize,post}=await setup(t,undefined,undefined,async (id,expected)=>{
+    if(expected!==revision||id!=='eligible-model')throw Error('PRIVATE_PROVIDER_DETAILS');
+    revision++;
+    selections.push(id);
+  });
+  const request={action:'select-model',modelId:'eligible-model',settingsRevision:1};
+  assert.equal((await post(undefined,request,host.origin)).status,401);
+  const cookie=await authorize(host.bootstrapUrl);
+  assert.equal((await post(cookie,request,'http://unrelated.invalid')).status,403);
+  assert.equal((await post(cookie,{...request,authority:'forged'},host.origin)).status,400);
+  assert.equal((await post(cookie,{...request,settingsRevision:1.1},host.origin)).status,400);
+  assert.equal((await post(cookie,request,host.origin)).status,200);
+  const stale=await post(cookie,request,host.origin);
+  assert.equal(stale.status,409);
+  assert.deepEqual(await stale.json(),{error:'MODEL_SELECTION_REJECTED'});
+  assert.deepEqual(selections,['eligible-model']);
 });

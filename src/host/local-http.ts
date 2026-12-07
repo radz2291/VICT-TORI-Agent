@@ -22,12 +22,17 @@ const nonce = () => randomBytes(32).toString('base64url');
 
 type Action = { action: 'select-session' | 'select-agent'; id: string }
   | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' }
-  | { action: 'native-conversation'; request: NativeConversationRequest };
+  | { action: 'native-conversation'; request: NativeConversationRequest }
+  | { action: 'select-model'; modelId:string;settingsRevision:number };
 
 function actionFrom(input: unknown): Action | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const obj = input as Record<string, unknown>;
   const keys = Object.keys(obj);
+  if (obj.action==='select-model' && keys.length===3 && localId(obj.modelId) &&
+      typeof obj.settingsRevision==='number' && Number.isSafeInteger(obj.settingsRevision) && obj.settingsRevision>=0) {
+    return {action:'select-model',modelId:obj.modelId,settingsRevision:obj.settingsRevision};
+  }
   if (obj.action === 'native-conversation') {
     const request = nativeConversationAction(obj);
     return request ? { action: 'native-conversation', request } : undefined;
@@ -241,6 +246,11 @@ export async function startLocalWorkspaceServer(options: {
         switch (action.action) {
           case 'select-session': await port.selectSession(action.id); break;
           case 'select-agent': await port.selectAgent(action.id); break;
+          case 'select-model':
+            if (!port.selectModel) {respond(res,409,{error:'MODEL_SELECTION_UNAVAILABLE'});return;}
+            try { await port.selectModel(action.modelId,action.settingsRevision); }
+            catch {respond(res,409,{error:'MODEL_SELECTION_REJECTED'});return;}
+            break;
           case 'send':
           case 'stop':
             if (port.dispatchInstalledConversation) {

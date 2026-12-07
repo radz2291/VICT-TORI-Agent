@@ -15,7 +15,7 @@ export interface WorkspaceRuntime {
   readonly agents:readonly {id:string;title:string}[];
   readonly hub:AgentStreamHub;
   history(sessionId:string):Promise<readonly Message[]>;
-  start(sessionId:string,text:string,request?:{idempotencyKey:string}):Promise<AgentTurnStartResult>;
+  start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string}):Promise<AgentTurnStartResult>;
   stop(sessionId:string,turnId:string):Promise<unknown>;
   subscribeReasoning?(turn:AgentTurnRecord,signal:AbortSignal):
     Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
@@ -47,8 +47,14 @@ function sameRelease(left:NativeConversationRelease,right:NativeConversationRele
     left.conversationSourceDigest===right.conversationSourceDigest;
 }
 
+/** A trusted server-owned route selection, with public catalog metadata only. */
+export interface WorkspaceModelSelection {
+  view(): NonNullable<WorkspaceView['modelSelection']>;
+  select(id:string,expectedRevision:number):void|Promise<void>;
+}
+
 /** Bounded app projection over authoritative VICT run and conversation ports. */
-export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:WorkspaceView['qualificationMode'];installedConversation?:InstalledConversationBinding}={}){
+export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:WorkspaceView['qualificationMode'];installedConversation?:InstalledConversationBinding;modelSelection?:WorkspaceModelSelection}={}){
   const runs=new Map<string,Run>();
   const starting=new Set<string>();
   const listeners=new Set<()=>void>();
@@ -62,6 +68,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
     let selected=runtime.sessions()[0]?.id??null;
     async function read():Promise<WorkspaceView>{
       const rev=revision;
+      const modelSelection=opts.modelSelection?.view();
       const sessions=runtime.sessions();
       const session=sessions.find(s=>s.id===selected);
       // Capture selection and active run before awaiting durable history.
@@ -74,12 +81,13 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const document=opts.installedConversation?.current();
       return {
         revision:rev,
+        ...(modelSelection?{modelSelection}:{}),
         ...(opts.installedConversation?{nativeConversation:{
           mode:'required' as const,
           ...(document&&id!==null?{release:document.release,document,projection:{
             release:document.release,sessionId:id,revision:rev,activeRunId:running?run.turn.turnId:null,
             transcriptData:JSON.stringify({version:1,messages}),
-            canSend:!running&&!starting.has(id),canStop:running,
+            canSend:!running&&!starting.has(id)&&(!modelSelection||modelSelection.selectedModelId!==null),canStop:running,
           }}:{}),
         }}:{}),
         ...(opts.qualificationMode===undefined?{}:{qualificationMode:opts.qualificationMode}),
@@ -104,8 +112,13 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         if(previous?.phase==='running')throw new Error('TORI_TURN_UNAVAILABLE');
         starting.add(id);
         try{
+          // The next turn is admitted against the settings that existed at Send,
+          // not a later selection racing the durable history read.
+          const settingsRevision=opts.modelSelection?.view().revision;
           const baseline=await runtime.history(id);
-          const {turn,outcomePromise}=await runtime.start(id,text,request?{idempotencyKey:request.requestId}:undefined);
+          const {turn,outcomePromise}=await runtime.start(id,text,request?{idempotencyKey:request.requestId,
+            ...(settingsRevision===undefined?{}:{expectedSettingsRevision:String(settingsRevision)}),
+          }:undefined);
           if(turn.status==='completed'||turn.status==='failed'||turn.status==='cancelled'||turn.status==='blocked'){
             // The durable retry was already settled. Do not replace a newer visible run.
             changed();
@@ -153,6 +166,10 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       }
     return {
       read,
+      ...(opts.modelSelection?{async selectModel(id:string,expectedRevision:number){
+        await opts.modelSelection!.select(id,expectedRevision);
+        changed();
+      }}:{}),
       ...(opts.installedConversation?{async dispatchInstalledConversation(request:NativeConversationRequest){
         const binding=opts.installedConversation!;
         const document=binding.current();

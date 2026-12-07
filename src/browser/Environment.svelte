@@ -2,9 +2,35 @@
   import { onMount } from 'svelte';
   import { ControlScope } from '@victframework/ui-svelte';
   import { Button } from '@victframework/ui-svelte/catalog/button';
+  import { Select } from '@victframework/ui-svelte/catalog/select';
+  import type { ModelSelectionView } from './port';
   import type { InstructionsDraft, InstructionsPort } from './instructions-port';
 
-  let { port }: { port: InstructionsPort } = $props();
+  interface Props {
+    readonly port?: InstructionsPort;
+    readonly modelSelection?: ModelSelectionView;
+    readonly selectModel?: (id: string, revision: number) => Promise<void>;
+  }
+  let { port, modelSelection, selectModel }: Props = $props();
+  let savingModel = $state(false);
+  let modelError = $state('');
+  let currentModel = $derived(modelSelection?.models.find(model => model.id === modelSelection.selectedModelId));
+
+  async function chooseModel(id: string) {
+    const selection = modelSelection;
+    const choose = selectModel;
+    if (!selection || !choose || savingModel || !id || id === selection.selectedModelId ||
+      !selection.models.some(model => model.id === id)) return;
+    savingModel = true;
+    modelError = '';
+    try {
+      await choose(id, selection.revision);
+    } catch {
+      if (mounted) modelError = 'Could not change the model. Check the current selection and try again.';
+    } finally {
+      if (mounted) savingModel = false;
+    }
+  }
   let saved = $state.raw<InstructionsDraft>();
   let draft = $state('');
   let busy = $state(false);
@@ -16,12 +42,12 @@
 
   onMount(() => {
     mounted = true;
-    void reload();
+    if (port) void reload();
     return () => { mounted = false; };
   });
 
   async function reload() {
-    if (busy) return;
+    if (!port || busy) return;
     busy = true;
     notice = '';
     error = '';
@@ -40,7 +66,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (!saved || busy || conflict || !dirty) return;
+    if (!port || !saved || busy || conflict || !dirty) return;
     busy = true;
     notice = '';
     error = '';
@@ -66,6 +92,28 @@
 <ControlScope>
   <section class="settings" aria-labelledby="environment-title">
     <h2 id="environment-title">Environment</h2>
+    {#if modelSelection}
+      <div class="model-setting">
+        <label for="environment-model">Model</label>
+        <Select.Root type="single" value={currentModel?.id ?? ''} onValueChange={chooseModel}
+          disabled={savingModel || !selectModel || !modelSelection.models.length}>
+          <Select.Trigger id="environment-model" aria-describedby="environment-model-help">
+            {currentModel?.title ?? 'Choose a model'}
+          </Select.Trigger>
+          <Select.Portal>
+            <Select.Content>
+              {#each modelSelection.models as model (model.id)}
+                <Select.Item value={model.id} label={model.title}>{model.title}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Portal>
+        </Select.Root>
+        <p id="environment-model-help">Applies to the next message. A response already running keeps its model.</p>
+        {#if savingModel}<p role="status">Changing model.</p>{/if}
+        {#if modelError}<p role="alert">{modelError}</p>{/if}
+      </div>
+    {/if}
+    {#if port}
     <p id="draft-scope">Instructions are saved locally as a draft. They aren’t applied to a live model yet.</p>
     {#if saved}
       <form onsubmit={save}>
@@ -85,6 +133,7 @@
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if notice}<p role="status">{notice}</p>{/if}
+    {/if}
   </section>
 </ControlScope>
 
@@ -92,6 +141,8 @@
   .settings{max-width:42rem;padding-block:1.25rem}
   h2{margin:0;font-size:1.35rem}
   #draft-scope{color:#4b5753;margin:.45rem 0 1.3rem}
+  .model-setting{display:grid;justify-items:start;gap:.5rem;padding-block:.85rem}
+  .model-setting p{margin:0;color:#4b5753}
   form{display:grid;gap:.65rem}
   label{font-weight:600}
   textarea{box-sizing:border-box;width:100%;min-height:9rem;resize:vertical;padding:.8rem;border:1px solid #727973;border-radius:.45rem;background:#fff;color:#212526;font:inherit}

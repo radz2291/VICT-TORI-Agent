@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { cpSync, lstatSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { cpSync, lstatSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -11,7 +11,7 @@ import {
   conversationIdForThreadId, createDedicatedMastraStore, createDeterministicOfflineModel,
   createGovernedMemoryDeletionPort, MastraConversationExportPort, MASTRA_ADAPTER_COMPATIBILITY,
   OFFLINE_MODEL_ID, OFFLINE_MODEL_PROVIDER, prepareMastraTurnExecutor,
-  type MastraProductAgentConfig, type MastraTurnExecutorDeps,
+  type MastraProductAgentConfig, type MastraTurnExecutorDeps, type PreparedMastraTurnExecutor,
 } from '@victframework/mastra';
 import { AgentProfileRegistry, AgentStreamHub, authenticatedActorContext } from '@victframework/runtime';
 import { checked, scaffold } from '@victframework/scaffolder/composite';
@@ -22,7 +22,9 @@ import { prepareExecutionVariant } from './execution-variant.ts';
 import { inspectNativeQualification } from './native-inspection.ts';
 import { openToriProductState } from './product-state.ts';
 import { conversationCompilerCatalog, conversationContracts, prepareInstalledConversation } from './installed-conversation.ts';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
+import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-selection.ts';
+import type { WorkspaceModelSelection } from './workspace-projection.ts';
 import type { UiLocalStateDecl } from '@victframework/ui';
 
 const OFFLINE_AGENTS = Object.freeze([
@@ -99,13 +101,35 @@ function createFixtureRegistry(instructions:string){
 }
 
 const candidateAppId='tori.stage01-native-conversation';
+const planCandidateAppId='tori.stage01-native-plan';
+const planInstructions='You are Tori. Respond concisely to the owner. No external tools are enabled.';
+const planScope:PlanSelectionScope=Object.freeze({ownerActorId:'tori.qualification.owner',profileId:'tori',behaviorMode:'qualification-no-tools'});
+type PlanSelection=ReturnType<typeof createPlanModelSelection>;
 type CompileInput=Parameters<typeof checked>[1];
 
-async function compileNativeConversation(directory:string){
+async function compileNativeConversation(directory:string,authorizedPlan?:Route){
   const {aiConversationAuthoringDescriptors}=await import('@victframework/ui-ai-svelte/authoring-metadata');
   const root=mkdtempSync(join(directory,'native-release-'));
   cpSync(join(offlineDeclarationDirectory,'app.native-candidate.yaml'),join(root,'app.yaml'));
   cpSync(join(offlineDeclarationDirectory,'declarations'),join(root,'declarations'),{recursive:true});
+  if(authorizedPlan){
+    // Only the selected, consented model is baked into this local parent release.
+    // The installed stock Conversation module is byte-identical to the tracked file.
+    const appFile=join(root,'app.yaml');
+    const manifest=parse(readFileSync(appFile,'utf8'));
+    manifest.app.id=planCandidateAppId;
+    manifest.app.name='Tori Native ChatGPT plan qualification';
+    manifest.modules=manifest.modules.filter((file:string)=>file!=='declarations/reviewer.yaml');
+    writeFileSync(appFile,stringify(manifest),'utf8');
+    const profileFile=join(root,'declarations','tori.yaml');
+    const profileModule=parse(readFileSync(profileFile,'utf8'));
+    const profile=profileModule.agents.find(({id}:{id:string})=>id===planScope.profileId);
+    if(!profile)throw new Error('TORI_PLAN_DECLARATION_UNAVAILABLE');
+    profile.modelProfile.provider=authorizedPlan.provider;
+    profile.modelProfile.routerModel=authorizedPlan.provider+'/'+authorizedPlan.modelId;
+    profileModule.purposes['agent:tori@1']='Render and run the primary Tori conversation through the authorized Mastra route.';
+    writeFileSync(profileFile,stringify(profileModule),'utf8');
+  }
   const {documents}=parse(readFileSync(join(root,'declarations','conversation.yaml'),'utf8')) as {
     documents:readonly {id:string;revision:string;localState:Readonly<Record<string,UiLocalStateDecl>>}[];
   };
@@ -214,13 +238,29 @@ export function openNativeConversationQualification(options:RuntimeOptions){
   },undefined,true);
 }
 
+/** The caller owns app-specific consent; only a sanitized catalog and bound factory enter here. */
+export function openNativePlanConversationQualification(options:RuntimeOptions & {
+  readonly planSelection:PlanSelection;
+}){
+  const selection=options.planSelection;
+  const active=selection.parent(planScope);
+  return openQualificationRuntime(options,{
+    provider:active.route.providerId,modelId:active.route.modelId,connectionId:active.route.providerConnectionId,
+    createModel:pin=>selection.prepareModel(active,pin),
+  },undefined,true,selection);
+}
+
+export function makeToriPlanSelection(options:Omit<Parameters<typeof createPlanModelSelection>[0],'scope'>){
+  return createPlanModelSelection({...options,scope:planScope});
+}
+
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
   readonly observeDispatch?: (modelId:string)=>void;
-},nativeConversation=false){
+},nativeConversation=false,liveSelection?:PlanSelection){
   const plan=route.createModel!==undefined;
   if(plan && switchProof) throw new Error('TORI_SWITCH_QUALIFICATION_DENIED');
   const agents=plan?OFFLINE_AGENTS.slice(0,1):OFFLINE_AGENTS;
-  const appId=plan?'tori.stage01-plan-qualification':nativeConversation?candidateAppId:'tori.stage01-fixture';
+  const appId=liveSelection?planCandidateAppId:plan?'tori.stage01-plan-qualification':nativeConversation?candidateAppId:'tori.stage01-fixture';
   const ownerId=plan?'tori.qualification.owner':nativeConversation?'tori.native.owner':'tori.fixture.owner';
   const database=plan?'plan-control.sqlite':switchProof?'switch-control.sqlite':'fixture-control.sqlite';
   const product=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
@@ -231,11 +271,11 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   let control:ReturnType<typeof createSqliteAgentControlStores>|undefined;
   let memory:Awaited<ReturnType<typeof createDedicatedMastraStore>>|undefined;
   try {
-    const generated=nativeConversation?await compileNativeConversation(options.directory):undefined;
-    const build=plan
+    const generated=nativeConversation?await compileNativeConversation(options.directory,liveSelection?route:undefined):undefined;
+    const build=generated?.build??(plan
       ?compilePlanQualification(mkdtempSync(join(options.directory,'native-release-')),{appId,route})
-      :generated?.build??checked(offlineDeclarationDirectory,{});
-    const source=plan?undefined:offlineSourceCapture(build.sourceEvidence,generated?.root);
+      :checked(offlineDeclarationDirectory,{}));
+    const source=plan&&!generated?undefined:offlineSourceCapture(build.sourceEvidence,generated?.root);
     const installed=generated?prepareInstalledConversation({localState:generated.localState,async readActor(){
       const record=await control?.actors.get(ownerId);
       const actor=authenticatedActorContext(record,ownerId);
@@ -243,7 +283,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     }}):undefined;
     const native=await prepareMount({
       appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
-      agents,route,build,installed,instructions:plan?'You are Tori. Respond concisely to the owner. No external tools are enabled.':
+      agents,route,build,installed,instructions:plan?planInstructions:
         offlineInstructions,
     });
     const controlPath=join(options.directory,database);
@@ -290,7 +330,15 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       reconcileAbandonedRun:denyTool,requestApproval:denyTool,consumeApproval:denyTool,updateInvocationStatus:denyTool,
     };
     const hub=new AgentStreamHub({ledger:stores.streamLedger});
-    const executors=native.activations.map(activation=>{
+    function observeExecution(prepared:PreparedMastraTurnExecutor,temporary=false){
+      const executor=prepared.executor;
+      return {...executor,executeTurn(...args:Parameters<typeof executor.executeTurn>){
+        const operation=track(executor.executeTurn(...args));
+        if(temporary)track(operation.finally(()=>prepared.productAgent.flush()));
+        return operation;
+      }};
+    }
+    const preparedAgents=(liveSelection?[]:native.activations).map(activation=>{
       const agent=agents.find(a=>a.id===activation.profile.profile.id)!;
       const response=Object.freeze({kind:'text' as const,
         text:agent.title+' received your message. This reply was generated by the offline qualification fixture.'});
@@ -317,8 +365,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       };
       return prepareMastraTurnExecutor({stores,activation,hub,capabilityBridge,allowedTools:[],
         agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:"never"}},modelFactory},
-      }).executor;
+      });
     });
+    const executors=preparedAgents.map(item=>observeExecution(item));
     function readMount(){
       const current=native.host.current();
       const assembly=current?.assembly;
@@ -331,7 +380,22 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       try { return await owner.settings.resolveAppliedSelection(revision); }
       catch { return undefined; }
     }
+    function readPlanChoice(revision:number){
+      try{return liveSelection?.resolve(planScope,revision);}
+      catch{return undefined;}
+    }
     async function derive(input:Parameters<NonNullable<ToriAdmissionInputs['resolveVariant']>>[0]){
+      if(liveSelection){
+        const choice=readPlanChoice(Number(input.choice.settingsRevision));
+        const parent=native.activations.find(entry=>entry.activationVersion===input.parent.activationVersion&&
+          entry.agentProfileVersion===input.parent.profileVersion);
+        if(!choice||!parent)return;
+        return prepareExecutionVariant({...input,parent,route:choice.route,
+          policy:{revision:choice.policyRevision,settingsRevision:String(choice.settingsRevision),activeRoute:choice.route,
+            behaviorModes:[choice.behaviorMode],permittedTools:[]},
+          createRegistry:()=>createFixtureRegistry(planInstructions),
+        })?.activation;
+      }
       const effective=await resolveOfflineSettings(Number(input.choice.settingsRevision));
       if(!effective || effective.routeId!==switchRouteId) return;
       const activation=native.activations.find(entry=>
@@ -355,6 +419,17 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       if(requester.actorId!==actor.actorId) return;
       const activation=readMount()?.agentActivations.find(a=>a.id===session.profileId);
       if(!activation) return;
+      if(liveSelection){
+        let r:number;
+        try{r=liveSelection.view(planScope).settingsRevision;}catch{return;}
+        const choice=readPlanChoice(r);
+        if(!choice||choice.profileId!==session.profileId)return;
+        return {selectionId:choice.selectionId,settingsRevision:String(choice.settingsRevision),
+          policyRevision:choice.policyRevision,profileId:session.profileId,targetActivationVersion:activation.activationVersion,
+          executionVariant:true as const,providerConnectionId:choice.route.providerConnectionId,
+          providerId:choice.route.providerId,modelId:choice.route.modelId,behaviorMode:choice.behaviorMode,
+          requestedTools:[],permittedTools:[]};
+      }
       if(switchProof){
         const effective=await resolveOfflineSettings((await owner.settings.view()).revision);
         if(!effective || effective.routeId!==switchRouteId) return;
@@ -378,8 +453,24 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         } catch { return; }
       },
       readSelection,
-      resolveVariant:switchProof?derive:undefined,
+      resolveVariant:switchProof||liveSelection?derive:undefined,
       async prepareExecutor(binding,session){
+        if(liveSelection){
+          const mount=readMount();
+          const choice=await readSelection(actor,session);
+          const parent=mount?.agentActivations.find(entry=>entry.id===session.profileId);
+          const snapshot=readPlanChoice(Number(binding.settingsRevision));
+          if(!mount||!choice||!parent||!snapshot||choice.settingsRevision!==binding.settingsRevision||
+            snapshot.route.providerConnectionId!==binding.providerConnectionId||
+            snapshot.route.providerId!==binding.providerId||snapshot.route.modelId!==binding.modelId||binding.allowedTools.length)return;
+          const activation=await derive({session,mount,parent,choice});
+          if(!activation||activation.activationVersion!==binding.activationVersion||
+            activation.agentProfileVersion!==binding.agentProfileVersion)return;
+          return observeExecution(prepareMastraTurnExecutor({stores,activation,hub,capabilityBridge,allowedTools:[],
+            agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
+              modelFactory:pin=>liveSelection.prepareModel(snapshot,pin)},
+          }),true);
+        }
         if(switchProof){
           const mount=readMount();
           const choice=await readSelection(actor,session);
@@ -390,7 +481,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             derived.agentProfileVersion!==binding.agentProfileVersion || !switchModels.some(id=>id===binding.modelId)) return;
           const response={kind:'text' as const,text:'Synthetic reply from '+binding.modelId};
           const offline=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>response})});
-          return prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:[],
+          return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:[],
             agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
               modelFactory(pin){
                 if(pin.provider!==OFFLINE_MODEL_PROVIDER || pin.routerModel!==OFFLINE_MODEL_PROVIDER+'/'+binding.modelId ||
@@ -400,7 +491,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
                   return offline.doStream(request);
                 }};
               }},
-          }).executor;
+          }),true);
         }
         if(binding.providerId!==route.provider || binding.modelId!==route.modelId ||
            binding.providerConnectionId!==route.connectionId || binding.allowedTools.length) return;
@@ -422,8 +513,17 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       void operation.then(()=>inFlight.delete(operation),()=>inFlight.delete(operation));
       return operation;
     }
+    const modelSelection:WorkspaceModelSelection|undefined=liveSelection?{
+      view(){
+        try{
+          const {settingsRevision,modelId,eligibleModelIds}=liveSelection.view(planScope);
+          return {revision:settingsRevision,models:eligibleModelIds.map(id=>({id,title:id})),selectedModelId:modelId};
+        }catch{return {revision:0,models:[],selectedModelId:null};}
+      },
+      select(modelId,expectedRevision){liveSelection.select(planScope,{modelId,expectedRevision});},
+    }:undefined;
     return Object.freeze({
-      agents, hub,installedConversation:native.installedConversation,
+      agents, hub,installedConversation:native.installedConversation,modelSelection,
       // Offline proof only: the temporary live qualification has its own generated release.
       inspectNative:source===undefined?undefined:()=>inspectNativeQualification({
         host:native.host,
@@ -455,7 +555,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const session=requireSession(sessionId);
         if(typeof text!=='string'||!text.trim()) throw new Error('TORI_FIXTURE_INPUT_INVALID');
         return track(service.startTurn(actor,{threadId:session.threadId,input:text,idempotencyKey:request?.idempotencyKey??randomUUID(),
-          ...(switchProof && request?.expectedSettingsRevision!==undefined?
+          ...((switchProof||liveSelection) && request?.expectedSettingsRevision!==undefined?
             {expectedSettingsRevision:request.expectedSettingsRevision}:{})}).then(result=>{
           track(result.outcomePromise);
           return result;
@@ -489,7 +589,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         closed=true;
         closing=(async()=>{
           while(inFlight.size) await Promise.allSettled([...inFlight]);
-          try {await dedicated.close();} finally {try{stores.close();}finally{product.close();}}
+          try {
+            await Promise.allSettled(preparedAgents.map(item=>item.productAgent.flush()));
+          } finally {try {await dedicated.close();} finally {try{stores.close();}finally{product.close();}}}
         })();
         return closing;
       },

@@ -7,11 +7,13 @@ import { createChatGptPlanAuth } from '../src/host/chatgpt-plan-auth.ts';
 import { createChatGPTPlanModel } from '../src/host/chatgpt-plan-model.ts';
 import { renderPlanReadyPage } from '../src/host/chatgpt-plan-return.ts';
 import { startLocalWorkspaceServer } from '../src/host/local-http.ts';
-import { openNativeChatGPTPlanQualification } from '../src/host/native-fixture.ts';
+import { makeToriPlanSelection, openNativeChatGPTPlanQualification, openNativePlanConversationQualification } from '../src/host/native-fixture.ts';
 import { createWorkspacePorts } from '../src/host/workspace-projection.ts';
+import { PLAN_MODEL_PREFERENCE } from '../src/host/plan-model-selection.ts';
 
 const mode = process.argv[2];
-const nativeDecoder = mode === '--local-chatgpt-plan-native-qualification';
+const nativeConversation = mode === '--local-chatgpt-plan-native-conversation';
+const nativeDecoder = nativeConversation || mode === '--local-chatgpt-plan-native-qualification';
 if (process.argv.length !== 3 || (!nativeDecoder && mode !== '--local-chatgpt-plan-qualification'))
   throw new Error('TORI_EXPLICIT_PLAN_QUALIFICATION_REQUIRED');
 
@@ -23,9 +25,9 @@ if (nativeDecoder && typeof native?.createMastraChatGPTPlanTextModel !== 'functi
 
 const project = dirname(dirname(fileURLToPath(import.meta.url)));
 const runtimeDir = join(project, 'var');
-const assetsDir = join(runtimeDir, 'browser-build');
+const assetsDir = join(runtimeDir, nativeConversation?'browser-native-candidate':'browser-build');
 const hostFile = join(runtimeDir, 'chatgpt-plan-host-id');
-const modelPreference = ['gpt-6.2-sol', 'gpt-6.1-sol'];
+
 mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
 if (!lstatSync(join(assetsDir,'index.html'), {throwIfNoEntry:false})?.isFile()) throw new Error('TORI_PREVIEW_BUILD_REQUIRED');
 
@@ -37,7 +39,7 @@ function hostId(): string {
   return readFileSync(hostFile,'utf8');
 }
 
-async function selectModel(token: string): Promise<string> {
+async function readModelCatalog(token: string): Promise<readonly unknown[]> {
   const response = await fetch('https://api.openai.com/v1/models', {
     headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
     redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10_000),
@@ -46,47 +48,68 @@ async function selectModel(token: string): Promise<string> {
   const data: unknown = await response.json();
   const models = (data as { models?: unknown } | null)?.models;
   if (!Array.isArray(models)) throw new Error('TORI_PLAN_MODEL_LIST_UNAVAILABLE');
+  return models;
+}
+
+function selectQualificationModel(models:readonly unknown[]) {
   const visible = new Set(models.flatMap((entry: unknown) => {
     if (!entry || typeof entry !== 'object') return [];
     const {slug,visibility} = entry as {slug?:unknown;visibility?:unknown};
     return typeof slug === 'string' && visibility === 'list' ? [slug] : [];
   }));
-  const chosen = modelPreference.find(id => visible.has(id));
+  const chosen = PLAN_MODEL_PREFERENCE.find(id => visible.has(id));
   if (!chosen) throw new Error('TORI_PLAN_TEST_MODEL_UNAVAILABLE');
   return chosen;
 }
 
-async function startWorkspace(accessToken: string, expiresAt: number, modelId: string) {
+async function startWorkspace(accessToken: string, expiresAt: number, catalog:readonly unknown[]) {
   const directory = mkdtempSync(join(runtimeDir, 'plan-qualification-'));
   const vaultKey = randomBytes(32);
+  const resolveAccessToken = async (signal?: AbortSignal) => {
+    signal?.throwIfAborted();
+    if (Date.now() + 5000 >= expiresAt) throw new Error('TORI_PLAN_CONSENT_EXPIRED');
+    return accessToken;
+  };
+  let planSelection:ReturnType<typeof makeToriPlanSelection>|undefined;
   let runtime:Awaited<ReturnType<typeof openNativeChatGPTPlanQualification>>;
   try {
-    runtime = await openNativeChatGPTPlanQualification({directory,vaultKey,modelId,
-      createModel: () => {
-        const resolveAccessToken = async (signal?: AbortSignal) => {
-          signal?.throwIfAborted();
-          if (Date.now() + 5000 >= expiresAt) throw new Error('TORI_PLAN_CONSENT_EXPIRED');
-          return accessToken;
-        };
-        return native
+    if(nativeConversation) {
+      if(!native?.createMastraChatGPTPlanTextModel)throw new Error('TORI_NATIVE_PLAN_PACKAGE_REQUIRED');
+      const factory=native.createMastraChatGPTPlanTextModel;
+      planSelection=makeToriPlanSelection({catalog,expiresAt,
+        createModel:modelId=>factory({modelId,resolveAccessToken})});
+      runtime=await openNativePlanConversationQualification({directory,vaultKey,planSelection});
+      if(!runtime.installedConversation||!runtime.modelSelection) {
+        await runtime.close();
+        throw new Error('TORI_NATIVE_CONVERSATION_REQUIRED');
+      }
+    } else {
+      const modelId=selectQualificationModel(catalog);
+      runtime = await openNativeChatGPTPlanQualification({directory,vaultKey,modelId,
+        createModel: () => native
           ? native.createMastraChatGPTPlanTextModel({ modelId, resolveAccessToken })
-          : createChatGPTPlanModel({
-              modelId, getAccessToken: resolveAccessToken,
-              onDiagnostic: code => process.stdout.write(code + String.fromCharCode(10)),
-            });
-      },
-    });
-  } finally { vaultKey.fill(0); }
+          : createChatGPTPlanModel({ modelId, getAccessToken: resolveAccessToken,
+              onDiagnostic: code => process.stdout.write(code + String.fromCharCode(10)) }),
+      });
+    }
+  } catch(error) {planSelection?.revoke();throw error;}
+  finally { vaultKey.fill(0); }
   try {
-    const workspace = await startLocalWorkspaceServer({
-      assetsDir,createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'chatgpt-plan'}),
+    const workspace = await startLocalWorkspaceServer({assetsDir,
+      ...(nativeConversation && runtime.inspectNative?{inspectNative:runtime.inspectNative}:{}),
+      createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'chatgpt-plan',
+        ...(nativeConversation?{installedConversation:runtime.installedConversation,modelSelection:runtime.modelSelection}:{}),
+      }),
     });
     return {
       bootstrapUrl: workspace.bootstrapUrl,
-      async close() { try { await workspace.close(); } finally { await runtime.close(); } },
+      async close() { try { await workspace.close(); } finally {
+        try { await runtime.close(); } finally {planSelection?.revoke();}
+      } },
     };
-  } catch(error) { await runtime.close(); throw error; }
+  } catch(error) {try{await runtime.close();}finally{planSelection?.revoke();}throw error;}
 }
+
 
 const startPath = '/connect/' + randomBytes(32).toString('base64url');
 const readyPath = '/ready/' + randomBytes(32).toString('base64url');
@@ -132,9 +155,9 @@ const consentServer = createServer((req,res)=>{
   void (async()=>{
     try{
       const grant=await attempt.complete('http://'+expectedHost+req.url);
-      const modelId=await selectModel(grant.accessToken);
+      const catalog=await readModelCatalog(grant.accessToken);
       if (closed) { finish(410,'The qualification expired.'); return; }
-      const opened=await startWorkspace(grant.accessToken,grant.expiresAt,modelId);
+      const opened=await startWorkspace(grant.accessToken,grant.expiresAt,catalog);
       if (closed) { await opened.close(); finish(410,'The qualification expired.'); return; }
       workspace=opened;
       // Break the OAuth redirect chain with an explicit top-level local link.

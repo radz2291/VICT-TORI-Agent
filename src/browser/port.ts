@@ -43,7 +43,14 @@ export type NativeConversationRequest = (
 
 export type NativeConversationDispatch = (request: NativeConversationRequest) => Promise<{ readonly ok: boolean }>;
 
+export interface ModelSelectionView {
+  readonly revision: number;
+  readonly models: readonly { readonly id: string; readonly title: string }[];
+  readonly selectedModelId: string | null;
+}
+
 export interface WorkspaceView {
+  readonly modelSelection?: ModelSelectionView;
   readonly nativeConversation?: NativeConversationView;
   revision: number;
   qualificationMode?: 'synthetic' | 'chatgpt-plan';
@@ -72,6 +79,7 @@ export interface WorkspacePort {
     onReasoning?: (frame:BrowserReasoningFrame|null)=>void): () => void;
   selectSession(id: string): Promise<void>;
   selectAgent(id: string): Promise<void>;
+  selectModel?(id: string, revision: number): Promise<void>;
   /** Resolves on admission, not after the response. */
   send(text: string, request?:TurnSendRequest): Promise<void>;
   stop(): Promise<void>;

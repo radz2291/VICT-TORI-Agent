@@ -118,7 +118,7 @@
   {#if !port || disconnected}
     <h2>Workspace not connected</h2><p>Open Tori through its local host to access your private conversations.</p>
   {:else if view}
-    {#if port.instructions}
+    {#if port.instructions || view.modelSelection}
       <ControlScope>
         <nav class="surfaces" aria-label="Workspace">
           <Button.Root type="button" aria-pressed={!showEnvironment} onclick={() => showEnvironment = false}>Conversations</Button.Root>
@@ -126,7 +126,7 @@
         </nav>
       </ControlScope>
       {#if openedEnvironment}
-        <div hidden={!showEnvironment}><Environment port={port.instructions} /></div>
+        <div hidden={!showEnvironment}><Environment port={port.instructions} modelSelection={view.modelSelection} selectModel={port.selectModel} /></div>
       {/if}
     {/if}
     <div class="desk" class:surfaceHidden={showEnvironment}>

@@ -13,7 +13,7 @@ The owner accepted the architecture subject to five amendments and added native 
 
 ## Stage 01 current checkpoint (open)
 
-The MyTingkap offline build now compiles a tracked, modular Foundry declaration. An in-app browser Send completed with an explicitly synthetic reply. The authenticated inspection view matched that running release and both declared agent profiles; inspection does not claim authority over the browser wrapper. Native isolation, selective Stop and durable receipts passed offline. The held App Map redesign is unchanged.
+The MyTingkap offline build now mounts the declared stock VICT Conversation in the ordinary browser workspace. In-app browser Send, exact Stop and changing the next-turn model in stock Environment passed using synthetic providers. A package-backed regression reopened the same conversation and model history after host restart. The authenticated inspection view matched the selected release; it does not certify actual browser or provider execution. The held App Map redesign is unchanged.
 
 One real reply completed in the browser on MyTingkap using the owner's ChatGPT plan through VICT Mastra, with the temporary qualification decoder. The replacement using Mastra's installed OpenAI decoder completed an offline Tori turn only. Do not present the earlier live result as qualification of the replacement.
 

@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
 import test from 'node:test';
+import { createDeterministicOfflineModel } from '@victframework/mastra';
 import type { NativeConversationRequest } from '../../src/browser/port.ts';
-import { openNativeConversationQualification } from '../../src/host/native-fixture.ts';
+import { makeToriPlanSelection, openNativeConversationQualification, openNativePlanConversationQualification } from '../../src/host/native-fixture.ts';
 import { createWorkspacePorts } from '../../src/host/workspace-projection.ts';
 
 test('installed YAML Conversation Send uses native VICT and packaged Mastra', async () => {
@@ -108,6 +109,77 @@ test('installed native Stop acts only on the displayed private turn', async () =
     assert.ok(result.messages.every(message=>message.role!=='assistant'));
   } finally {
     controller.abort();
+    vaultKey.fill(0);
+    try{await runtime?.close();}
+    finally{await rm(directory,{recursive:true,force:true}).catch(error=>{
+      if(process.platform!=='win32'||!['EPERM','EBUSY'].includes(error?.code))throw error;
+    });}
+  }
+});
+
+test('plan-shaped native model choice changes the next reply without republishing or losing history', async () => {
+  const directory=mkdtempSync(join(tmpdir(),'tori-native-private-model-'));
+  const vaultKey=randomBytes(32);
+  const modelIds=['gpt-6.2-sol','gpt-6.1-sol'] as const;
+  const dispatched:string[]=[];
+  const planSelection=makeToriPlanSelection({expiresAt:Date.now()+60_000,
+    catalog:modelIds.map(slug=>({slug,visibility:'list'})),
+    createModel(modelId){
+      const model=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
+        get:()=>({kind:'text',text:'Synthetic reply from '+modelId}),
+      })});
+      return {...model,provider:'openai-chatgpt-plan',modelId,async doStream(...args:Parameters<typeof model.doStream>){
+        dispatched.push(modelId);
+        return model.doStream(...args);
+      }};
+    },
+  });
+  let runtime:Awaited<ReturnType<typeof openNativePlanConversationQualification>>|undefined;
+  const connect=async()=>{
+    const candidate=await openNativePlanConversationQualification({directory,vaultKey,planSelection});
+    runtime=candidate;
+    return createWorkspacePorts(candidate,{installedConversation:candidate.installedConversation,
+      modelSelection:candidate.modelSelection,qualificationMode:'synthetic'})('tori-native-switch-proof');
+  };
+  const send=async (port:Awaited<ReturnType<typeof connect>>,text:string)=>{
+    const view=await port.read();
+    const scope=view.nativeConversation?.projection;
+    assert.ok(scope?.canSend);
+    assert.equal(await port.dispatchInstalledConversation!({actionId:'tori.conversation.send',
+      release:scope.release,sessionId:scope.sessionId,projectionRevision:scope.revision,
+      requestId:randomUUID(),text}),true);
+    return new Promise<Awaited<ReturnType<typeof port.read>>>((resolve,reject)=>{
+      let unsubscribe:()=>void=()=>undefined;
+      const timer=setTimeout(()=>{unsubscribe();reject(Error('Model selection proof did not finish'));},12_000);
+      unsubscribe=port.subscribe(snapshot=>{
+        if(snapshot.run?.phase==='running'||!snapshot.run)return;
+        clearTimeout(timer);unsubscribe();resolve(snapshot);
+      });
+    });
+  };
+  try {
+    const port=await connect();
+    const start=await port.read();
+    assert.equal(start.modelSelection?.selectedModelId,modelIds[0]);
+    const first=await send(port,'First attempt in the same private conversation.');
+    assert.equal(first.run?.phase,'completed');
+    assert.equal(first.messages.at(-1)?.text,'Synthetic reply from '+modelIds[0]);
+    await port.selectModel!(modelIds[1],first.modelSelection!.revision);
+    await assert.rejects(port.selectModel!(modelIds[0],first.modelSelection!.revision),/TORI_PLAN_SELECTION_STALE/);
+    const second=await send(port,'Follow-up after selecting the second model.');
+    assert.equal(second.run?.phase,'completed');
+    assert.equal(second.messages.at(-1)?.text,'Synthetic reply from '+modelIds[1]);
+    assert.equal(second.sessionId,first.sessionId);
+    assert.equal(second.nativeConversation!.release!.applicationVersion,first.nativeConversation!.release!.applicationVersion);
+    await runtime!.close();
+    const reopened=await (await connect()).read();
+    assert.equal(reopened.sessionId,first.sessionId);
+    assert.deepEqual(reopened.messages,second.messages);
+    assert.equal(reopened.nativeConversation!.release!.applicationVersion,first.nativeConversation!.release!.applicationVersion);
+    assert.deepEqual(dispatched,modelIds);
+    assert.doesNotMatch(JSON.stringify(reopened),/plan-consent\.|credentialRef|routerModel/);
+  } finally {
+    planSelection.revoke();
     vaultKey.fill(0);
     try{await runtime?.close();}
     finally{await rm(directory,{recursive:true,force:true}).catch(error=>{
