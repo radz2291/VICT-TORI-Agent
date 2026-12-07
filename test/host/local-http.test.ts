@@ -4,6 +4,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { renderPlanReadyPage } from '../../src/host/chatgpt-plan-return.ts';
 import { startLocalWorkspaceServer } from '../../src/host/local-http.ts';
 import { AgentReasoningLiveHub } from '@victframework/runtime';
 import { AGENT_REASONING_SCHEMA } from '@victframework/contracts';
@@ -166,4 +167,18 @@ test('SSE forwards authorized reasoning only live; GET and reconnect never repla
     await attached;
     assert.doesNotMatch(await read(deniedReader,/event: workspace/),/event: reasoning|Synthetic live summary/);
   } finally {controller.abort();}
+});
+
+test('sign-in return opens from a local page without weakening the cross-site guard',async(t)=>{
+  const {host,authorize}=await setup(t);
+  const original=await fetch(host.bootstrapUrl,{headers:{'Sec-Fetch-Site':'cross-site'},redirect:'manual'});
+  assert.equal(original.status,403);
+  const page=renderPlanReadyPage(host.bootstrapUrl);
+  const link=page.match(/href="([^"]+)"/)?.[1];
+  assert.equal(link,host.bootstrapUrl);
+  const local=await fetch(link!,{headers:{'Sec-Fetch-Site':'same-site'},redirect:'manual'});
+  assert.equal(local.status,303);
+  assert.match(local.headers.get('set-cookie')??'',/SameSite=Strict/);
+  assert.throws(()=>renderPlanReadyPage('http://example.com/'),/TORI_PLAN_RETURN_UNAVAILABLE/);
+  await assert.rejects(authorize(host.bootstrapUrl));
 });

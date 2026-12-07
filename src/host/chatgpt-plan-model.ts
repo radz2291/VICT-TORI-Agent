@@ -125,9 +125,13 @@ export function createChatGPTPlanModel(options: {
   readonly getAccessToken: (signal?: AbortSignal) => Promise<string>;
   /** Trusted server injection for deterministic test transport; not caller-controlled. */
   readonly fetch?: typeof globalThis.fetch;
+  readonly onDiagnostic?: (code:string)=>void;
 }) {
   const { modelId, getAccessToken } = options;
   const request = options.fetch ?? globalThis.fetch;
+  const report=(code:string)=>{try{options.onDiagnostic?.(code);}catch{/* diagnostics do not affect controls */}};
+  const safeCode=(error:unknown)=>error instanceof Error && /^TORI_CHATGPT_PLAN_(UNSUPPORTED|AUTH_REQUIRED|FAILED|CANCELLED|MODEL_MISMATCH)$/.test(error.message)
+    ? error.message : 'TORI_CHATGPT_PLAN_FAILED';
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(modelId)) throw fail('UNSUPPORTED');
 
   async function open(call: Call): Promise<{ stream: ReadableStream<Part> }> {
@@ -147,6 +151,7 @@ export function createChatGPTPlanModel(options: {
 
     let response: Response;
     try {
+      report("TORI_PLAN_DISPATCH");
       response = await request(endpoint, {
         method: 'POST',
         redirect: 'error',
@@ -163,6 +168,7 @@ export function createChatGPTPlanModel(options: {
       token = '';
     }
     if (!response.ok || !response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+      report("TORI_PLAN_HTTP_" + response.status);
       void response.body?.cancel().catch(() => {});
       if (response.status === 401 || response.status === 403) throw fail('AUTH_REQUIRED');
       throw fail('FAILED');
@@ -225,8 +231,9 @@ export function createChatGPTPlanModel(options: {
             controller.abort();
             await events.return(undefined).catch(() => {});
             await source.cancel().catch(() => {});
-            const known = error instanceof Error && /^TORI_CHATGPT_PLAN_(UNSUPPORTED|AUTH_REQUIRED|FAILED|CANCELLED|MODEL_MISMATCH)$/.test(error.message);
-            out.error(known ? fail(error.message.slice('TORI_CHATGPT_PLAN_'.length) as Parameters<typeof fail>[0]) : fail('FAILED'));
+            const code=safeCode(error);
+            report(code);
+            out.error(new Error(code));
           }
         },
         async cancel() {
@@ -238,14 +245,19 @@ export function createChatGPTPlanModel(options: {
     };
   }
 
+  async function start(call:Call) {
+    try { return await open(call); }
+    catch(error) { const code=safeCode(error); report(code); throw new Error(code); }
+  }
+
   return Object.freeze({
     specificationVersion: 'v2' as const,
     provider: CHATGPT_PLAN_PROVIDER,
     modelId,
     supportedUrls: {},
-    doStream: open,
+    doStream: start,
     async doGenerate(call: Call) {
-      const reader = (await open(call)).stream.getReader();
+      const reader = (await start(call)).stream.getReader();
       let answer = '';
       try {
         for (;;) {

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createChatGptPlanAuth } from '../src/host/chatgpt-plan-auth.ts';
 import { createChatGPTPlanModel } from '../src/host/chatgpt-plan-model.ts';
+import { renderPlanReadyPage } from '../src/host/chatgpt-plan-return.ts';
 import { startLocalWorkspaceServer } from '../src/host/local-http.ts';
 import { openNativeChatGPTPlanQualification } from '../src/host/native-fixture.ts';
 import { createWorkspacePorts } from '../src/host/workspace-projection.ts';
@@ -53,7 +54,7 @@ async function startWorkspace(accessToken: string, expiresAt: number, modelId: s
   let runtime:Awaited<ReturnType<typeof openNativeChatGPTPlanQualification>>;
   try {
     runtime = await openNativeChatGPTPlanQualification({directory,vaultKey,modelId,
-      createModel: () => createChatGPTPlanModel({modelId,getAccessToken:async signal=>{
+      createModel: () => createChatGPTPlanModel({modelId,onDiagnostic:code=>process.stdout.write(code+String.fromCharCode(10)),getAccessToken:async signal=>{
         signal?.throwIfAborted();
         if (Date.now() + 5000 >= expiresAt) throw new Error('TORI_PLAN_CONSENT_EXPIRED');
         return accessToken;
@@ -72,10 +73,12 @@ async function startWorkspace(accessToken: string, expiresAt: number, modelId: s
 }
 
 const startPath = '/connect/' + randomBytes(32).toString('base64url');
+const readyPath = '/ready/' + randomBytes(32).toString('base64url');
 let workspace: Awaited<ReturnType<typeof startWorkspace>> | undefined;
 let closed = false;
 let starting = false;
 let launched = false;
+let ready = false;
 let attempt: ReturnType<ReturnType<typeof createChatGptPlanAuth>['start']>;
 let expectedHost: string;
 const consentServer = createServer((req,res)=>{
@@ -89,6 +92,17 @@ const consentServer = createServer((req,res)=>{
   };
   if (closed || req.method !== 'GET' || req.headers.host !== expectedHost || !req.url || req.url.length > 32000) {
     finish(404,'Not found.'); return;
+  }
+  if (req.url===readyPath && workspace && !ready) {
+    const page = renderPlanReadyPage(workspace.bootstrapUrl);
+    ready=true;
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+      'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+      'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      'Connection':'close'});
+    res.end(page);
+    consentServer.close();
+    return;
   }
   if (req.url===startPath && !launched) {
     launched=true;
@@ -107,8 +121,8 @@ const consentServer = createServer((req,res)=>{
       const opened=await startWorkspace(grant.accessToken,grant.expiresAt,modelId);
       if (closed) { await opened.close(); finish(410,'The qualification expired.'); return; }
       workspace=opened;
-      finish(303,'Open the local Tori qualification workspace.',opened.bootstrapUrl);
-      consentServer.close();
+      // Break the OAuth redirect chain with an explicit top-level local link.
+      finish(303,'ChatGPT consent verified.',readyPath);
       process.stdout.write('TORI_PLAN_CONSENT_VERIFIED\n');
     }catch(error){
       const code = error instanceof Error && /^[A-Z_]{5,80}$/.test(error.message) ? error.message : 'TORI_PLAN_CONNECTION_FAILED';

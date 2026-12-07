@@ -74,3 +74,9 @@ The conversation sends a stable request ID with its selected session. On an unco
 ## Offline tool authority verification
 
 The installed VICT Mastra adapter and AgentTurnService executed one harmless synthetic read with a narrow effective grant. The controller's in-memory receipt was already claimed when the read began, then completed once with the exact actor, turn, capability and revision; the argument was absent from that receipt. The native stream recorded one tool completion. A second declared but ungranted read was not exposed in the executor and produced no invocation or receipt. Focused fixture verified on MyTingkap; this is not a production capability, live browser tool call, or proof of durable storage for that specific in-memory tool receipt.
+
+## First ChatGPT plan attempt on MyTingkap
+
+The owner completed official sign-in. The local launcher verified the consent and read the account model catalog. The redirect from OpenAI initially hit the workspace host's cross-site guard; reopening the unconsumed one-use workspace entry as a normal local navigation recovered the consent without another sign-in. Browser Send admitted one real turn on the ChatGPT-plan route with gpt-6.2-sol. The VICT receipt ended failed with no assistant reply, and the old ephemeral test process was closed. This is live sign-in and admission evidence only, not live inference success.
+
+The next launcher breaks the redirect chain on a one-use local confirmation page with an explicit Open Tori link. The cross-site rejection and strict session cookie are unchanged. Local tests prove the expected same-site entry and preserved denial. The next live rerun can distinguish failure before dispatch, an HTTP status, or a rejected stream using enum-only diagnostic codes, never provider error bodies or secrets.
