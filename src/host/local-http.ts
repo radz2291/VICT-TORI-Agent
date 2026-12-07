@@ -10,6 +10,7 @@ import { drainBrowserReasoning } from './reasoning-browser-bridge.ts';
 import { SettingsError } from '../settings/owner-settings.ts';
 import type { NativeInspectionResult } from './native-inspection.ts';
 
+// Local HTTP JSON transport safety; not a character limit on the turn itself.
 const LIMIT = 24 * 1024;
 const BOOTSTRAP_TTL = 5 * 60 * 1000;
 const SESSION_TTL = 12 * 60 * 60 * 1000;
@@ -28,7 +29,7 @@ function actionFrom(input: unknown): Action | undefined {
   const keys = Object.keys(obj);
   if (obj.action === 'stop' && keys.length === 1) return { action: 'stop' };
   if (obj.action==='send' && keys.length===4 &&
-      typeof obj.text==='string' && obj.text.trim() && obj.text.length<=8000 &&
+      typeof obj.text==='string' && obj.text.trim() &&
       typeof obj.sessionId==='string' && /^[a-zA-Z0-9._:-]{1,128}$/.test(obj.sessionId) &&
       typeof obj.requestId==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(obj.requestId)) {
     return {action:'send',text:obj.text,request:{sessionId:obj.sessionId,requestId:obj.requestId}};
@@ -38,25 +39,29 @@ function actionFrom(input: unknown): Action | undefined {
       && typeof obj.id === 'string' && obj.id.length <= 128 && /^[a-zA-Z0-9_.:-]+$/.test(obj.id)) {
     return { action: obj.action, id: obj.id };
   }
-  if (obj.action === 'send' && typeof obj.text === 'string' && obj.text.trim() && obj.text.length <= 8000) {
+  if (obj.action === 'send' && typeof obj.text === 'string' && obj.text.trim()) {
     return { action: 'send', text: obj.text };
   }
 }
 
-function readJson(req: IncomingMessage, limit: number): Promise<unknown> {
+type JsonBody = { kind: 'valid'; value: unknown } | { kind: 'invalid' | 'too-large' };
+
+function readJson(req: IncomingMessage, limit: number): Promise<JsonBody> {
+  if (Number(req.headers['content-length']) > limit) return Promise.resolve({ kind: 'too-large' });
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let bytes = 0;
     req.on('data', (chunk: Buffer) => {
       bytes += chunk.length;
-      if (bytes > limit) { req.pause(); resolve(undefined); return; }
+      if (bytes > limit) { req.pause(); resolve({ kind: 'too-large' }); return; }
       chunks.push(chunk);
     });
-    req.once('error', () => resolve(undefined));
-    req.once('aborted', () => resolve(undefined));
+    req.once('error', () => resolve({ kind: 'invalid' }));
+    req.once('aborted', () => resolve({ kind: 'invalid' }));
     req.once('end', () => {
-      try { resolve(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)))); }
-      catch { resolve(undefined); }
+      try {
+        resolve({ kind: 'valid', value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))) });
+      } catch { resolve({ kind: 'invalid' }); }
     });
   });
 }
@@ -165,10 +170,11 @@ export async function startLocalWorkspaceServer(options: {
         respond(res, 415, { error: 'JSON_REQUIRED' }); return;
       }
       const limit = 200 * 1024;
-      if (Number(req.headers['content-length']) > limit) {
+      const parsed = await readJson(req, limit);
+      if (parsed.kind === 'too-large') {
         res.setHeader('Connection', 'close'); respond(res, 413, { error: 'BODY_TOO_LARGE' }); return;
       }
-      const body = await readJson(req, limit);
+      const body = parsed.kind === 'valid' ? parsed.value : undefined;
       if (body === null || typeof body !== 'object' || Array.isArray(body)) {
         res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_SETTINGS' }); return;
       }
@@ -194,10 +200,11 @@ export async function startLocalWorkspaceServer(options: {
         if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) {
           respond(res, 415, { error: 'JSON_REQUIRED' }); return;
         }
-        if (Number(req.headers['content-length']) > LIMIT) {
+        const parsed = await readJson(req, LIMIT);
+        if (parsed.kind === 'too-large') {
           res.setHeader('Connection', 'close'); respond(res, 413, { error: 'BODY_TOO_LARGE' }); return;
         }
-        const action = actionFrom(await readJson(req, LIMIT));
+        const action = parsed.kind === 'valid' ? actionFrom(parsed.value) : undefined;
         if (!action) { res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_ACTION' }); return; }
         switch (action.action) {
           case 'select-session': await port.selectSession(action.id); break;

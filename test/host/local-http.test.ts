@@ -103,6 +103,39 @@ test('streams a named workspace event on connect and after a write; disconnect u
   assert.equal(unsubscribeCount(), 1);
 });
 
+test('workspace accepts long turns exactly and applies the same UTF-8 byte limit to fixed and chunked JSON', async (t) => {
+  const {host, authorize, get, post} = await setup(t);
+  const cookie = await authorize(host.bootstrapUrl);
+  const prompt = 'x'.repeat(9_000) + 'é文🙂';
+  for (const metadata of [{}, {sessionId:'s1', requestId:'12345678-1234-1234-1234-123456789abc'}]) {
+    const accepted = await post(cookie, {action:'send', text:prompt, ...metadata}, host.origin);
+    assert.equal(accepted.status, 200);
+    assert.equal((await accepted.json()).messages[0].text, prompt);
+  }
+  const chunked = (chunks: Buffer[]) => new Promise<{status: number | undefined; error: string}>((resolve,reject) => {
+    const outgoing = request(host.origin + '/api/workspace', {method:'POST',headers:{
+      Cookie:cookie, Origin:host.origin, 'Content-Type':'application/json', 'Transfer-Encoding':'chunked',
+    }}, (response) => {
+      const body: Buffer[] = [];
+      response.on('data',(chunk: Buffer) => body.push(chunk));
+      response.on('error',reject);
+      response.on('end',() => resolve({status:response.statusCode,error:JSON.parse(Buffer.concat(body).toString()).error}));
+    });
+    outgoing.on('error',reject);
+    for (const chunk of chunks) outgoing.write(chunk);
+    outgoing.end();
+  });
+  const tooLarge = {action:'send',text:'🙂'.repeat(6_200)};
+  const fixed = await post(cookie, tooLarge, host.origin);
+  assert.equal(fixed.status,413);
+  assert.equal((await fixed.json()).error,'BODY_TOO_LARGE');
+  const bytes = Buffer.from(JSON.stringify(tooLarge));
+  assert.deepEqual(await chunked([bytes.subarray(0,12_000),bytes.subarray(12_000)]),{status:413,error:'BODY_TOO_LARGE'});
+  assert.deepEqual(await chunked([Buffer.from('{"action":"send","text":"'),Buffer.from([0xff]),Buffer.from('"}')]),
+    {status:400,error:'INVALID_ACTION'});
+  assert.equal((await (await get(cookie)).json()).messages[0].text,prompt);
+});
+
 test('SSE forwards authorized reasoning only live; GET and reconnect never replay text', async(t)=>{
   const root=mkdtempSync(join(tmpdir(),'tori-reasoning-http-'));
   writeFileSync(join(root,'index.html'),'<title>Synthetic reasoning test</title>');

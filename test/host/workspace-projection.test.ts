@@ -8,6 +8,7 @@ import type { AgentTurnRecord } from '@victframework/runtime';
 test('connected projection keeps selected-run answer and Stop scoped across overlapping sessions',async()=>{
   const sessions=[{id:'a',profileId:'tori',title:'A'},{id:'b',profileId:'reviewer',title:'B'}] as const;
   const agents=[{id:'tori',title:'Tori'},{id:'reviewer',title:'Reviewer'}];
+  const questionA='x'.repeat(49_000)+'終';
   const outcomes=new Map<string,(t:AgentTurnRecord)=>void>();
   const stops:string[]=[];
   const delivered=new Map<string,(e:AgentStreamEvent)=>boolean|Promise<boolean>>();
@@ -19,11 +20,14 @@ test('connected projection keeps selected-run answer and Stop scoped across over
   const runtime:WorkspaceRuntime={
     agents,hub,sessions:()=>sessions,
     async history(){return [];},
-    async start(id){return {turn:running(id),outcomePromise:new Promise(resolve=>outcomes.set(id,resolve))};},
+    async start(id,text){
+      assert.equal(text,id==='a'?questionA:'Question B');
+      return {turn:running(id),outcomePromise:new Promise(resolve=>outcomes.set(id,resolve))};
+    },
     async stop(id,turn){assert.equal(turn,id);stops.push(id);outcomes.get(id)!(running(id,'cancelled'));},
   };
   const port=createWorkspacePorts(runtime,{qualificationMode:'synthetic'})('browser-test');
-  await port.send('Question A');
+  await port.send(questionA);
   await port.selectSession('b');
   await port.send('Question B');
   const delta=(id:string,text:string)=>({kind:'text.delta',streamId:'s-'+id,threadId:'t-'+id,turnId:id,actorId:'owner',delta:text}) as AgentStreamEvent;
@@ -37,7 +41,7 @@ test('connected projection keeps selected-run answer and Stop scoped across over
   await tick();
   assert.equal((await port.read()).run?.phase,'cancelled');
   await port.selectAgent('tori');
-  assert.deepEqual((await port.read()).messages.map(m=>m.text),['Question A','answer A']);
+  assert.deepEqual((await port.read()).messages.map(m=>m.text),[questionA,'answer A']);
   assert.equal((await port.read()).run?.phase,'running');
   assert.deepEqual(stops,['b']);
   outcomes.get('a')!(running('a','completed'));
