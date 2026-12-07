@@ -212,3 +212,8 @@ Do not initiate another standalone sign-in test. Finish the native view and real
 - All nine targeted tests passed (native Conversation Send/Stop, owner-configured synthetic connections, restart and history, governed receipts, and browser transport). The Vite build compiled 1,479 modules with the same non-blocking bundle-size advisory as Windows. This clears the clean-install check for this exact candidate, not independent review, live provider setup or Stage 01 closure.
 
 - The full committed offline suite also passed on the same unmodified canonical install: 84/84 with zero skipped, using Node's test runner with concurrency 2. No live provider was called.
+
+### 2026-12-07: reusable provider dispatch from Environment
+
+- The owner-facing settings now route through a host-installed provider registry into the same native VICT/Mastra executor. An adapter and endpoint cannot be installed from browser input. A selected model is bound to its registered provider and the protected credential read for that exact settings revision; a missing credential or mismatched model does not dispatch. Existing qualification routes were retained for comparison.
+- Offline HTTP proof started with no provider selected, rejected a foreign origin and unapproved endpoint, configured two distinct injected providers with the same model IDs, and received responses from both in the same conversation. The second provider switch preserved the installed selection and thread; settings and history survived restart. This does not prove live provider registration, consent, grant expiry handling or sign-in from Environment.

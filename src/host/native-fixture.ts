@@ -28,6 +28,7 @@ import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-
 import type { WorkspaceModelSelection } from './workspace-projection.ts';
 import { createPlanSummaryPort } from './plan-summary-port.ts';
 import type { UiLocalStateDecl } from '@victframework/ui';
+import type { CredentialCheck, SettingsCatalog } from '../settings/owner-settings.ts';
 
 const OFFLINE_AGENTS = Object.freeze([
   Object.freeze({ id:'tori', title:'Tori' }),
@@ -258,15 +259,50 @@ export function makeToriPlanSelection(options:Omit<Parameters<typeof createPlanM
   return createPlanModelSelection({...options,scope:planScope});
 }
 
-/** Local-only fixture: configured settings drive a real VICT run with no provider network access. */
-export function openNativeProviderConfigurationQualification(options:RuntimeOptions){
+type OwnerProviderAdapter = Readonly<{
+  routeId:string;
+  providerId:string;
+  models:SettingsCatalog['routes'][number]['models'];
+  probe(modelId:string,secret:string):Promise<CredentialCheck>;
+  prepare(modelId:string,secret:string,pin:ModelPin):ReturnType<NativeModelFactory>;
+}>;
+
+/** Host-only registered adapters. A UI request selects IDs, not executable
+ * adapters or endpoints. The tracked declaration is never rewritten per connection. */
+export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
+  adapters:readonly OwnerProviderAdapter[];
+  modeId:string;
+}){
+  const seen=new Set<string>();
+  for(const adapter of options.adapters){
+    if(!adapter.routeId || !adapter.providerId || seen.has(adapter.routeId) ||
+      typeof adapter.prepare!=='function'||typeof adapter.probe!=='function')
+      throw new Error('TORI_PROVIDER_ADAPTER_REGISTRY_INVALID');
+    seen.add(adapter.routeId);
+  }
   return openQualificationRuntime(options,{
     provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
-  },{ownerConfig:true},true);
+  },{ownerConfig:{adapters:Object.freeze(options.adapters.map(adapter=>Object.freeze({...adapter,
+    models:Object.freeze(adapter.models.map(model=>Object.freeze({id:model.id}))),
+  }))),modeId:options.modeId}},true);
+}
+
+/** No provider network access; exercises the same host registry as the ordinary route. */
+export function openNativeProviderConfigurationQualification(options:RuntimeOptions){
+  return openOwnerConfiguredNativeConversation({...options,modeId:switchMode,adapters:[{
+    routeId:switchRouteId,providerId:OFFLINE_MODEL_PROVIDER,models:switchModels.map(id=>({id})),
+    async probe(_id,secret){return secret==='synthetic-fixture-credential'?'passed':'invalid-credential';},
+    prepare(modelId,secret){
+      if(secret!=='synthetic-fixture-credential') throw new Error('TORI_QUALIFICATION_CREDENTIAL_INVALID');
+      const response={kind:'text' as const,text:'Synthetic reply from '+modelId};
+      const offline=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>response})});
+      return {...offline,modelId};
+    },
+  }]});
 }
 
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
-  readonly ownerConfig?:boolean;
+  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string}>;
   readonly observeDispatch?: (modelId:string)=>void;
 },nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary){
   const plan=route.createModel!==undefined;
@@ -275,14 +311,24 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const appId=liveSelection?planCandidateAppId:plan?'tori.stage01-plan-qualification':nativeConversation?candidateAppId:'tori.stage01-fixture';
   const ownerId=plan?'tori.qualification.owner':nativeConversation?'tori.native.owner':'tori.fixture.owner';
   const database=plan?'plan-control.sqlite':switchProof?'switch-control.sqlite':'fixture-control.sqlite';
+  const ownerConfig=switchProof?.ownerConfig;
+  const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));
+  const modeId=ownerConfig?.modeId??switchMode;
+  const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
   const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
     ownerActorId:ownerId,catalog:switchProof?{
-      routes:[{id:switchRouteId,models:switchModels.map(id=>({id}))}],
-      modes:[{id:switchMode,capabilities:[]}],
+      routes:ownerConfig?ownerConfig.adapters.map(({routeId,models})=>({id:routeId,models})):
+        [{id:switchRouteId,models:switchModels.map(id=>({id}))}],
+      modes:[{id:modeId,capabilities:[]}],
     }:{routes:[],modes:[]},
-    ...(switchProof?.ownerConfig?{async probe({credentialRef}){
-      // No network in this fixture. Only the test's fictional secret is recognized by the probe.
-      return (await product.credentials.get(credentialRef))==='synthetic-fixture-credential'?'passed':'invalid-credential';
+    ...(ownerConfig?{async probe({credentialRef,routeId,modelId}){
+      const adapter=adapters.get(routeId);
+      if(!adapter?.models.some(model=>model.id===modelId)) return 'unsupported';
+      try{
+        const credential=await product.credentials.get(credentialRef);
+        return credential===undefined?'invalid-credential':await adapter.probe(modelId,credential);
+      }
+      catch{return 'unavailable';}
     }}:{}),
   });
   let control:ReturnType<typeof createSqliteAgentControlStores>|undefined;
@@ -300,8 +346,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     }}):undefined;
     const native=await prepareMount({
       appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
-      agents,route,build,installed,instructions:plan?planInstructions:
-        offlineInstructions,
+      agents,route,build,installed,instructions:plan?planInstructions:activeInstructions,
     });
     const controlPath=join(options.directory,database);
     const previous=lstatSync(controlPath,{throwIfNoEntry:false});
@@ -362,7 +407,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         return operation;
       }};
     }
-    const preparedAgents=(liveSelection?[]:native.activations).map(activation=>{
+    const preparedAgents=(liveSelection||ownerConfig?[]:native.activations).map(activation=>{
       const agent=agents.find(a=>a.id===activation.profile.profile.id)!;
       const response=Object.freeze({kind:'text' as const,
         text:agent.title+' received your message. This reply was generated by the offline qualification fixture.'});
@@ -404,6 +449,16 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       try { return await owner.settings.resolveAppliedSelection(revision); }
       catch { return undefined; }
     }
+    async function ownerRoute(revision:number){
+      const effective=await resolveOfflineSettings(revision);
+      if(!effective) return;
+      const adapter=adapters.get(effective.routeId);
+      if(ownerConfig?!adapter?.models.some(model=>model.id===effective.selection.modelId):effective.routeId!==switchRouteId) return;
+      const route={routeId:effective.routeId,connectionRevision:effective.connectionRevision,credentialRef:effective.credentialRef,
+        providerConnectionId:effective.selection.connectionId,providerId:adapter?.providerId??OFFLINE_MODEL_PROVIDER,
+        modelId:effective.selection.modelId};
+      return {effective,route,adapter};
+    }
     function readPlanChoice(revision:number){
       try{return liveSelection?.resolve(planScope,revision);}
       catch{return undefined;}
@@ -426,22 +481,18 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           appliedInstructions,createRegistry:()=>createFixtureRegistry(planInstructions),
         })?.activation;
       }
-      const effective=await resolveOfflineSettings(Number(input.choice.settingsRevision));
-      if(!effective || effective.routeId!==switchRouteId) return;
+      const configured=await ownerRoute(Number(input.choice.settingsRevision));
+      if(!configured) return;
+      const {effective,route:appliedRoute}=configured;
       const activation=native.activations.find(entry=>
         entry.activationVersion===input.parent.activationVersion &&
         entry.agentProfileVersion===input.parent.profileVersion);
       if(!activation) return;
-      const offlineRoute={
-        routeId:effective.routeId,connectionRevision:effective.connectionRevision,credentialRef:effective.credentialRef,
-        providerConnectionId:effective.selection.connectionId,providerId:OFFLINE_MODEL_PROVIDER,
-        modelId:effective.selection.modelId,
-      };
       return prepareExecutionVariant({
-        ...input,parent:activation,route:offlineRoute,
-        policy:{revision:'1',settingsRevision:String(effective.settingsRevision),activeRoute:offlineRoute,
-          behaviorModes:[switchMode],permittedTools:[]},
-        appliedInstructions:effective.appliedInstructions,createRegistry:()=>createFixtureRegistry(offlineInstructions),
+        ...input,parent:activation,route:appliedRoute,
+        policy:{revision:'1',settingsRevision:String(effective.settingsRevision),activeRoute:appliedRoute,
+          behaviorModes:[modeId],permittedTools:[]},
+        appliedInstructions:effective.appliedInstructions,createRegistry:()=>createFixtureRegistry(activeInstructions),
       })?.activation;
     }
     async function readSelection(requester:Parameters<ToriAdmissionInputs['readSelection']>[0],
@@ -463,12 +514,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           requestedTools:[],permittedTools:[]};
       }
       if(switchProof){
-        const effective=await resolveOfflineSettings((await owner.settings.view()).revision);
-        if(!effective || effective.routeId!==switchRouteId) return;
+        const configured=await ownerRoute((await owner.settings.view()).revision);
+        if(!configured) return;
+        const {effective,route:appliedRoute}=configured;
         return {selectionId:'switch.'+session.id,settingsRevision:String(effective.settingsRevision),policyRevision:'1',
           profileId:session.profileId,targetActivationVersion:activation.activationVersion,executionVariant:true as const,
-          providerConnectionId:effective.selection.connectionId,providerId:OFFLINE_MODEL_PROVIDER,
-          modelId:effective.selection.modelId,behaviorMode:effective.selection.modeId,requestedTools:[],permittedTools:[]};
+          providerConnectionId:appliedRoute.providerConnectionId,providerId:appliedRoute.providerId,
+          modelId:appliedRoute.modelId,behaviorMode:effective.selection.modeId,requestedTools:[],permittedTools:[]};
       }
       return {selectionId:(plan?'qualification.':'fixture.')+session.profileId,settingsRevision:'1',policyRevision:'1',profileId:session.profileId,
         targetActivationVersion:activation.activationVersion,providerConnectionId:route.connectionId,
@@ -512,7 +564,33 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           if(!mount || !parent || !choice || choice.settingsRevision!==binding.settingsRevision) return;
           const derived=await derive({session,mount,parent,choice});
           if(!derived || derived.activationVersion!==binding.activationVersion ||
-            derived.agentProfileVersion!==binding.agentProfileVersion || !switchModels.some(id=>id===binding.modelId)) return;
+            derived.agentProfileVersion!==binding.agentProfileVersion || binding.allowedTools.length) return;
+          if(ownerConfig){
+            const configured=await ownerRoute(Number(binding.settingsRevision));
+            const adapter=configured?.adapter;
+            if(!configured||!adapter||configured.route.providerId!==binding.providerId||
+              configured.route.providerConnectionId!==binding.providerConnectionId||configured.route.modelId!==binding.modelId) return;
+            let credential:string|undefined;
+            try{credential=await product.credentials.get(configured.route.credentialRef);}
+            catch{return;}
+            if(credential===undefined) return;
+            const boundCredential=credential;
+            return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:[],
+              agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
+                modelFactory(pin){
+                  if(pin.provider!==binding.providerId||pin.routerModel!==binding.providerId+'/'+binding.modelId||
+                    pin.providerCredentialVar!==undefined) throw new Error('TORI_PROVIDER_MODEL_PIN_MISMATCH');
+                  try{
+                    const model=adapter.prepare(binding.modelId,boundCredential,pin);
+                    if(model&&typeof model==='object'&&'provider' in model&&model.provider===binding.providerId&&
+                      'modelId' in model&&model.modelId===binding.modelId) return model;
+                  }catch{/* A provider adapter must not leak a credential or upstream error. */}
+                  throw new Error('TORI_PROVIDER_MODEL_UNAVAILABLE');
+                },
+              },
+            }),true);
+          }
+          if(!switchModels.some(id=>id===binding.modelId)) return;
           const response={kind:'text' as const,text:'Synthetic reply from '+binding.modelId};
           const offline=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>response})});
           return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:[],
@@ -563,7 +641,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         async turnAvailable(sessionId:string){
           requireSession(sessionId);
           const state=await owner.settings.view();
-          return !!await resolveOfflineSettings(state.revision);
+          return !!await ownerRoute(state.revision);
         },
       }:{}),
       ...(planSummary?{subscribeReasoning:planSummary.subscribe}:{}),
