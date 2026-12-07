@@ -123,6 +123,7 @@ test('plan-shaped native model choice changes the next reply without republishin
   const vaultKey=randomBytes(32);
   const modelIds=['gpt-6.2-sol','gpt-6.1-sol'] as const;
   const dispatched:string[]=[];
+  const systemInputs:string[]=[];
   const planSelection=makeToriPlanSelection({expiresAt:Date.now()+60_000,
     catalog:modelIds.map(slug=>({slug,visibility:'list'})),
     createModel(modelId){
@@ -131,6 +132,7 @@ test('plan-shaped native model choice changes the next reply without republishin
       })});
       return {...model,provider:'openai-chatgpt-plan',modelId,async doStream(...args:Parameters<typeof model.doStream>){
         dispatched.push(modelId);
+        systemInputs.push(JSON.stringify(args[0].prompt.filter(part=>part.role==='system')));
         return model.doStream(...args);
       }};
     },
@@ -161,21 +163,33 @@ test('plan-shaped native model choice changes the next reply without republishin
   try {
     const port=await connect();
     const start=await port.read();
+    const before=await runtime!.instructions.view();
+    const saved=await runtime!.instructions.setInstructions(before.revision,'Apply this exact synthetic owner instruction.');
+    assert.equal(saved.appliedInstructionsRevision,undefined);
     assert.equal(start.modelSelection?.selectedModelId,modelIds[0]);
     const first=await send(port,'First attempt in the same private conversation.');
     assert.equal(first.run?.phase,'completed');
     assert.equal(first.messages.at(-1)?.text,'Synthetic reply from '+modelIds[0]);
+    assert.doesNotMatch(systemInputs[0]!,/Apply this exact synthetic owner instruction/);
+    assert.ok(runtime!.instructions.applyInstructions);
+    const applied=await runtime!.instructions.applyInstructions(saved.revision);
+    await assert.rejects(runtime!.instructions.applyInstructions(saved.revision),/TORI_SETTINGS_STALE/);
+    const laterDraft=await runtime!.instructions.setInstructions(applied.revision,'Leave this newer synthetic draft unapplied.');
+    assert.equal(laterDraft.appliedInstructionsRevision,applied.revision);
     await port.selectModel!(modelIds[1],first.modelSelection!.revision);
     await assert.rejects(port.selectModel!(modelIds[0],first.modelSelection!.revision),/TORI_PLAN_SELECTION_STALE/);
     const second=await send(port,'Follow-up after selecting the second model.');
     assert.equal(second.run?.phase,'completed');
     assert.equal(second.messages.at(-1)?.text,'Synthetic reply from '+modelIds[1]);
+    assert.match(systemInputs[1]!,/Apply this exact synthetic owner instruction/);
+    assert.doesNotMatch(systemInputs[1]!,/Leave this newer synthetic draft unapplied/);
     assert.equal(second.sessionId,first.sessionId);
     assert.equal(second.nativeConversation!.release!.applicationVersion,first.nativeConversation!.release!.applicationVersion);
     await runtime!.close();
     const reopened=await (await connect()).read();
     assert.equal(reopened.sessionId,first.sessionId);
     assert.deepEqual(reopened.messages,second.messages);
+    assert.equal((await runtime!.instructions.view()).appliedInstructionsRevision,applied.revision);
     assert.equal(reopened.nativeConversation!.release!.applicationVersion,first.nativeConversation!.release!.applicationVersion);
     assert.deepEqual(dispatched,modelIds);
     assert.doesNotMatch(JSON.stringify(reopened),/plan-consent\.|credentialRef|routerModel/);

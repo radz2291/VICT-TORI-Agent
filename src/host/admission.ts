@@ -27,6 +27,7 @@ export interface OwnerSelection {
   readonly policyRevision: string;
   readonly profileId: string;
   readonly targetActivationVersion: string;
+  readonly appliedInstructionsRevision?: number;
   /** Trusted owner settings require a new immutable activation, not a swap behind the parent. */
   readonly executionVariant?: true;
   readonly providerConnectionId: string;

@@ -400,10 +400,16 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const parent=native.activations.find(entry=>entry.activationVersion===input.parent.activationVersion&&
           entry.agentProfileVersion===input.parent.profileVersion);
         if(!choice||!parent)return;
+        const instructionRevision=input.choice.appliedInstructionsRevision;
+        let appliedInstructions:Awaited<ReturnType<typeof owner.settings.readAppliedInstructions>>|undefined;
+        if(instructionRevision!==undefined){
+          try{appliedInstructions=await owner.settings.readAppliedInstructions(instructionRevision);}
+          catch{return;}
+        }
         return prepareExecutionVariant({...input,parent,route:choice.route,
           policy:{revision:choice.policyRevision,settingsRevision:String(choice.settingsRevision),activeRoute:choice.route,
             behaviorModes:[choice.behaviorMode],permittedTools:[]},
-          createRegistry:()=>createFixtureRegistry(planInstructions),
+          appliedInstructions,createRegistry:()=>createFixtureRegistry(planInstructions),
         })?.activation;
       }
       const effective=await resolveOfflineSettings(Number(input.choice.settingsRevision));
@@ -434,8 +440,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         try{r=liveSelection.view(planScope).settingsRevision;}catch{return;}
         const choice=readPlanChoice(r);
         if(!choice||choice.profileId!==session.profileId)return;
+        const {appliedInstructionsRevision}=await owner.settings.view();
         return {selectionId:choice.selectionId,settingsRevision:String(choice.settingsRevision),
           policyRevision:choice.policyRevision,profileId:session.profileId,targetActivationVersion:activation.activationVersion,
+          ...(appliedInstructionsRevision===undefined?{}:{appliedInstructionsRevision}),
           executionVariant:true as const,providerConnectionId:choice.route.providerConnectionId,
           providerId:choice.route.providerId,modelId:choice.route.modelId,behaviorMode:choice.behaviorMode,
           requestedTools:[],permittedTools:[]};
@@ -547,6 +555,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       instructions:Object.freeze({
         view:()=>owner.settings.view(),
         setInstructions:(revision:number,instructions:string)=>owner.settings.setInstructions(revision,instructions),
+        ...(liveSelection?{applyInstructions:(revision:number)=>owner.settings.applyInstructions(revision)}:{}),
       }),
       sessions:()=>selectedSessions.map(({id,profileId,title})=>({id,profileId,title})),
       modelSwitch:switchProof?Object.freeze({
