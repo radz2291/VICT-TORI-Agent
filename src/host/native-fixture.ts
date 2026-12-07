@@ -265,7 +265,7 @@ type OwnerProviderAdapter = Readonly<{
   authorization?:'sign-in';
   models:SettingsCatalog['routes'][number]['models'];
   probe(modelId:string,secret:string):Promise<CredentialCheck>;
-  prepare(modelId:string,secret:string,pin:ModelPin):ReturnType<NativeModelFactory>;
+  prepare(modelId:string,secret:string,pin:ModelPin):ReturnType<NativeModelFactory>|Promise<ReturnType<NativeModelFactory>>;
 }>;
 
 /** Host-only registered adapters. A UI request selects IDs, not executable
@@ -575,18 +575,26 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             try{credential=await product.credentials.get(configured.route.credentialRef);}
             catch{return;}
             if(credential===undefined) return;
-            const boundCredential=credential;
+            const modelPin=derived.profile.profile.modelProfile;
+            if(modelPin.provider!==binding.providerId||modelPin.routerModel!==binding.providerId+'/'+binding.modelId||
+              modelPin.providerCredentialVar!==undefined)return;
+            let model:unknown;
+            try{model=await adapter.prepare(binding.modelId,credential,modelPin);}
+            catch{return; /* Do not expose a provider credential or upstream error. */}
+            if(!model||typeof model!=='object'||!('provider' in model)||model.provider!==binding.providerId||
+              !('modelId' in model)||model.modelId!==binding.modelId)return;
+            const latest=await ownerRoute(Number(binding.settingsRevision));
+            if(!latest||latest.route.credentialRef!==configured.route.credentialRef||
+              latest.route.connectionRevision!==configured.route.connectionRevision||
+              latest.route.modelId!==configured.route.modelId||
+              latest.route.providerConnectionId!==configured.route.providerConnectionId)return;
             return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:[],
               agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
                 modelFactory(pin){
-                  if(pin.provider!==binding.providerId||pin.routerModel!==binding.providerId+'/'+binding.modelId||
-                    pin.providerCredentialVar!==undefined) throw new Error('TORI_PROVIDER_MODEL_PIN_MISMATCH');
-                  try{
-                    const model=adapter.prepare(binding.modelId,boundCredential,pin);
-                    if(model&&typeof model==='object'&&'provider' in model&&model.provider===binding.providerId&&
-                      'modelId' in model&&model.modelId===binding.modelId) return model;
-                  }catch{/* A provider adapter must not leak a credential or upstream error. */}
-                  throw new Error('TORI_PROVIDER_MODEL_UNAVAILABLE');
+                  if(pin.id!==modelPin.id||pin.revision!==modelPin.revision||pin.provider!==modelPin.provider||
+                    pin.routerModel!==modelPin.routerModel||pin.providerCredentialVar!==undefined)
+                    throw new Error('TORI_PROVIDER_MODEL_PIN_MISMATCH');
+                  return model;
                 },
               },
             }),true);

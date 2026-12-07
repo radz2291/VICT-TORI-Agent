@@ -30,6 +30,7 @@
   const connectionRoute = $derived(view?.routes.find(route => route.id === connection?.routeId));
   const mode = $derived(view?.modes.find(item => item.id === modeId));
   const defaultModelSpec = $derived(connectionRoute?.models.find(model => model.id === defaultModel));
+  const providerLabel = (routeId: string) => routeId==='openai-api'?'OpenAI API key':routeId;
   const key = (tool: Capability) => JSON.stringify([tool.capabilityId,tool.capabilityRevision]);
 
   function selectConnection(id: string, from = view) {
@@ -69,13 +70,15 @@
   async function mutate(action: ProviderConnectionAction) {
     if (!view || busy) return;
     const revision = view.revision;
+    const viewBefore = new Set(view.connections.map(item=>item.id));
     busy = true;
     notice = '';
     error = '';
     try {
       const result = await port.mutate(revision, action);
       view = result.view;
-      selectConnection(selectedId, result.view);
+      const added = action.action==='add' ? result.view.connections.find(item=>!viewBefore.has(item.id)) : undefined;
+      selectConnection(added?.id ?? selectedId, result.view);
       if (action.action === 'add') { addLabel = ''; addRouteId = ''; addModels = []; }
       notice = result.check ? ({
         passed: 'Connection test passed.',
@@ -140,9 +143,9 @@
           <input id="provider-label" bind:value={addLabel} required />
           <label for="provider-route">Provider route</label>
           <Select.Root type="single" value={addRouteId} onValueChange={(id) => { addRouteId=id; addModels=[]; }} disabled={busy}>
-            <Select.Trigger id="provider-route">{addRoute?.id ?? 'Choose a provider route'}</Select.Trigger>
+            <Select.Trigger id="provider-route">{addRoute ? providerLabel(addRoute.id) : 'Choose a provider route'}</Select.Trigger>
             <Select.Portal><Select.Content>{#each manualRoutes as route (route.id)}
-              <Select.Item value={route.id} label={route.id}>{route.id}</Select.Item>
+              <Select.Item value={route.id} label={providerLabel(route.id)}>{providerLabel(route.id)}</Select.Item>
             {/each}</Select.Content></Select.Portal>
           </Select.Root>
           {#if addRoute}
@@ -154,7 +157,7 @@
               {/each}</Select.Content></Select.Portal>
             </Select.Root>
           {/if}
-          <label for="provider-secret">Provider credential</label>
+          <label for="provider-secret">{addRoute?.id==='openai-api'?'API key':'Provider credential'}</label>
           <input id="provider-secret" bind:this={addSecret} type="password" autocomplete="new-password" spellcheck="false" required />
           <Button.Root type="submit" disabled={busy || !addRoute || !addModels.length}>Add connection</Button.Root>
         </form>
