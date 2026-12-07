@@ -146,8 +146,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
               if(event.kind==='tool.requested'||event.kind==='tool.started'||event.kind==='tool.completed'||event.kind==='tool.failed'){
                 const state=event.kind==='tool.requested'?'pending':event.kind==='tool.started'?'running':
                   event.kind==='tool.completed'?'completed':'error';
-                if(run.tools.size<64||run.tools.has(event.toolCallId))
-                  run.tools.set(event.toolCallId,{id:event.toolCallId,label:event.toolName,state});
+                run.tools.set(event.toolCallId,{id:event.toolCallId,label:event.toolName,state});
               }
               changed();return true;
             }});

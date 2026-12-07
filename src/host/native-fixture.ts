@@ -25,6 +25,7 @@ import { conversationCompilerCatalog, conversationContracts, prepareInstalledCon
 import { parse, stringify } from 'yaml';
 import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-selection.ts';
 import type { WorkspaceModelSelection } from './workspace-projection.ts';
+import { createPlanSummaryPort } from './plan-summary-port.ts';
 import type { UiLocalStateDecl } from '@victframework/ui';
 
 const OFFLINE_AGENTS = Object.freeze([
@@ -105,6 +106,7 @@ const planCandidateAppId='tori.stage01-native-plan';
 const planInstructions='You are Tori. Respond concisely to the owner. No external tools are enabled.';
 const planScope:PlanSelectionScope=Object.freeze({ownerActorId:'tori.qualification.owner',profileId:'tori',behaviorMode:'qualification-no-tools'});
 type PlanSelection=ReturnType<typeof createPlanModelSelection>;
+type PlanSummary=Omit<Parameters<typeof createPlanSummaryPort>[0],'resolveWorkspaceId'>;
 type CompileInput=Parameters<typeof checked>[1];
 
 async function compileNativeConversation(directory:string,authorizedPlan?:Route){
@@ -241,13 +243,14 @@ export function openNativeConversationQualification(options:RuntimeOptions){
 /** The caller owns app-specific consent; only a sanitized catalog and bound factory enter here. */
 export function openNativePlanConversationQualification(options:RuntimeOptions & {
   readonly planSelection:PlanSelection;
+  readonly providerSummary?:PlanSummary;
 }){
   const selection=options.planSelection;
   const active=selection.parent(planScope);
   return openQualificationRuntime(options,{
     provider:active.route.providerId,modelId:active.route.modelId,connectionId:active.route.providerConnectionId,
     createModel:pin=>selection.prepareModel(active,pin),
-  },undefined,true,selection);
+  },undefined,true,selection,options.providerSummary);
 }
 
 export function makeToriPlanSelection(options:Omit<Parameters<typeof createPlanModelSelection>[0],'scope'>){
@@ -256,7 +259,7 @@ export function makeToriPlanSelection(options:Omit<Parameters<typeof createPlanM
 
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
   readonly observeDispatch?: (modelId:string)=>void;
-},nativeConversation=false,liveSelection?:PlanSelection){
+},nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary){
   const plan=route.createModel!==undefined;
   if(plan && switchProof) throw new Error('TORI_SWITCH_QUALIFICATION_DENIED');
   const agents=plan?OFFLINE_AGENTS.slice(0,1):OFFLINE_AGENTS;
@@ -323,6 +326,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       return matches[0]??owner.createSession(agent.id,agent.title+' workspace');
     });
     const sessionById=new Map(selectedSessions.map(session=>[session.id,session]));
+    const planSummary=liveSelection&&summary?createPlanSummaryPort({...summary,resolveWorkspaceId(turn){
+      if(turn.actorId!==actor.actorId)return;
+      try{
+        const session=owner.resolveThread(turn.threadId);
+        if(sessionById.has(session.id))return session.workspaceId;
+      }catch{/* No foreign thread details are surfaced. */}
+    }}):undefined;
     const denyTool=async()=>{throw new Error('TORI_FIXTURE_TOOLS_DENIED');};
     const capabilityBridge:MastraTurnExecutorDeps['capabilityBridge']={
       resolveCapability:()=>undefined,invoke:denyTool,recordInvocationIntent:denyTool,
@@ -467,6 +477,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           if(!activation||activation.activationVersion!==binding.activationVersion||
             activation.agentProfileVersion!==binding.agentProfileVersion)return;
           return observeExecution(prepareMastraTurnExecutor({stores,activation,hub,capabilityBridge,allowedTools:[],
+            ...(planSummary&&planSummary.binding.route.provider===binding.providerId&&
+              planSummary.binding.route.model===binding.modelId?{providerSummary:planSummary.binding}:{}),
             agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
               modelFactory:pin=>liveSelection.prepareModel(snapshot,pin)},
           }),true);
@@ -524,7 +536,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     }:undefined;
     return Object.freeze({
       agents, hub,installedConversation:native.installedConversation,modelSelection,
-      // Offline proof only: the temporary live qualification has its own generated release.
+      ...(planSummary?{subscribeReasoning:planSummary.subscribe}:{}),
+      // Inspect only the exact source capture of this mounted release.
       inspectNative:source===undefined?undefined:()=>inspectNativeQualification({
         host:native.host,
         expected:{appId,appVersion:build.plan.applicationVersion,

@@ -9,10 +9,12 @@ import { renderPlanReadyPage } from '../src/host/chatgpt-plan-return.ts';
 import { startLocalWorkspaceServer } from '../src/host/local-http.ts';
 import { makeToriPlanSelection, openNativeChatGPTPlanQualification, openNativePlanConversationQualification } from '../src/host/native-fixture.ts';
 import { createWorkspacePorts } from '../src/host/workspace-projection.ts';
-import { PLAN_MODEL_PREFERENCE } from '../src/host/plan-model-selection.ts';
+import { PLAN_MODEL_PREFERENCE, PLAN_PROVIDER_ID } from '../src/host/plan-model-selection.ts';
+import type { MastraProviderSummaryPart } from '@victframework/mastra';
 
 const mode = process.argv[2];
-const nativeConversation = mode === '--local-chatgpt-plan-native-conversation';
+const summaryQualification = mode === '--local-chatgpt-plan-native-summary-qualification';
+const nativeConversation = summaryQualification || mode === '--local-chatgpt-plan-native-conversation';
 const nativeDecoder = nativeConversation || mode === '--local-chatgpt-plan-native-qualification';
 if (process.argv.length !== 3 || (!nativeDecoder && mode !== '--local-chatgpt-plan-qualification'))
   throw new Error('TORI_EXPLICIT_PLAN_QUALIFICATION_REQUIRED');
@@ -76,9 +78,24 @@ async function startWorkspace(accessToken: string, expiresAt: number, catalog:re
     if(nativeConversation) {
       if(!native?.createMastraChatGPTPlanTextModel)throw new Error('TORI_NATIVE_PLAN_PACKAGE_REQUIRED');
       const factory=native.createMastraChatGPTPlanTextModel;
+      // This explicit qualification does not certify the grant or enable production sharing.
+      // The installed SDK must observe the exact provider event before VICT can show a frame.
+      const providerSummary=summaryQualification?(() => {
+        if(typeof native.createMastraProviderSummarySource!=='function')
+          throw new Error('TORI_NATIVE_SUMMARY_PACKAGE_REQUIRED');
+        const route={provider:PLAN_PROVIDER_ID,model:PLAN_MODEL_PREFERENCE[0],
+          endpoint:'https://api.openai.com/v1/responses',adapterRevision:native.MASTRA_ADAPTER_REVISION,
+          configurationRevision:'tori.qualify.openai-responses.provider-summary.r1'};
+        const source=native.createMastraProviderSummarySource({route,displayEvidenceId:'tori.stage01.live-qualification-only',
+          // Only the trusted native decoder can reach this local source. VICT validates its exact part shape.
+          decode:part=>part as MastraProviderSummaryPart});
+        return {source,route};
+      })():undefined;
       planSelection=makeToriPlanSelection({catalog,expiresAt,
-        createModel:modelId=>factory({modelId,resolveAccessToken})});
-      runtime=await openNativePlanConversationQualification({directory,vaultKey,planSelection});
+        createModel:modelId=>factory({modelId,resolveAccessToken,
+          ...(providerSummary?.route.model===modelId?{summarySource:providerSummary.source}:{}),
+        })});
+      runtime=await openNativePlanConversationQualification({directory,vaultKey,planSelection,providerSummary});
       if(!runtime.installedConversation||!runtime.modelSelection) {
         await runtime.close();
         throw new Error('TORI_NATIVE_CONVERSATION_REQUIRED');

@@ -65,8 +65,14 @@ for(const native of [false,true]) test((native?'native':'legacy')+' projection k
   for(const piece of answerPieces)delivered.get('s-a')!(delta('a',piece));
   delivered.get('s-b')!(delta('a','FORGED'));
   delivered.get('s-b')!(delta('b','answer B'));
+  // VICT has admitted these receipts; the workspace must not silently drop rows after 64.
+  for(let idx=0;idx<70;idx++){
+    delivered.get('s-b')!({kind:'tool.requested',actorId:'owner',threadId:'t-b',streamId:'s-b',turnId:'b',
+      toolCallId:'tool-'+idx,toolName:'fixture-'+idx} as AgentStreamEvent);
+  }
   const second=await port.read();
   assert.equal(second.qualificationMode,'synthetic');
+  assert.equal(second.run?.tools.length,70);
   assert.deepEqual(second.messages.map(m=>m.text),['Question B','answer B']);
   if(native){
     const projection=second.nativeConversation?.projection;
