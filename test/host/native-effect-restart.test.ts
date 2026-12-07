@@ -18,7 +18,7 @@ import {
 import { AGENT_PROFILE_SCHEMA, defineCapability } from '@victframework/sdk';
 import { createSqliteAgentControlStores } from '@victframework/store-sqlite';
 
-test('governed tool receipts survive reopen and Stop preserves uncertainty about an already-started effect', { timeout: 15_000 }, async () => {
+test('governed tool receipts survive reopen and Stop preserves uncertainty about an already-started effect', { timeout: 25_000 }, async t => {
   const scratch=join(process.cwd(),'.local-vict');
   mkdirSync(scratch,{recursive:true});
   const directory=mkdtempSync(join(scratch,'tori-stage01-effect-reopen-'));
@@ -103,7 +103,7 @@ test('governed tool receipts survive reopen and Stop preserves uncertainty about
       consumeApproval:args=>service.consumeApproval(args),
       updateInvocationStatus:args=>stores.invocations.updateInvocationStatus(args),
     };
-    const {executor,capabilityTools}=prepareMastraTurnExecutor({stores,hub,activation,allowedTools:grant,
+    const {executor,capabilityTools,productAgent}=prepareMastraTurnExecutor({stores,hub,activation,allowedTools:grant,
       agentConfig:{store:memory.store,threadCoordinator,modelFactory:()=>model,tracing:{sampling:{type:'never'}}},
       capabilityBridge:bridge,
     });
@@ -119,6 +119,32 @@ test('governed tool receipts survive reopen and Stop preserves uncertainty about
       request.actor.actorId===actorId?{binding,executor}:undefined,
       ids:{turnId:randomUUID,streamId:randomUUID,invocationId:randomUUID,approvalId:randomUUID,idempotencyKey:randomUUID,cancelId:randomUUID},
     });
+    // This is a fixture-owned observation of the public workflow storage
+    // boundary; production has no equivalent shutdown barrier in this test.
+    const firstDelete=Promise.withResolvers<void>();
+    const deleteEntered=Promise.withResolvers<void>();
+    const deleteRelease=Promise.withResolvers<void>();
+    const deleteCompleted=Promise.withResolvers<void>();
+    const probe=process.env.TORI_PROBE_MASTRA_SHUTDOWN==='1';
+    let firstRunId:string|undefined;
+    let deleteSettled=false;
+    if(probe){
+      const workflowStore=await memory.store.getStore('workflows');
+      assert.ok(workflowStore);
+      const originalDelete=workflowStore.deleteWorkflowRunById.bind(workflowStore);
+      workflowStore.deleteWorkflowRunById=async args=>{
+        if(firstRunId===undefined || firstRunId===args.runId) {
+          firstRunId=args.runId;
+          await originalDelete(args);
+          firstDelete.resolve();
+          return;
+        }
+        deleteEntered.resolve();
+        await deleteRelease.promise;
+        try {await originalDelete(args);}
+        finally {deleteSettled=true;deleteCompleted.resolve();}
+      };
+    }
     const allowed=await service.startTurn(actor,{threadId:'fixture.allowed',input:allowPrompt,idempotencyKey:'fixture-allowed'});
     assert.equal((await allowed.outcomePromise).status,'completed');
     const receipts=await stores.invocations.listInvocationsForTurn(allowed.turn.turnId);
@@ -135,6 +161,7 @@ test('governed tool receipts survive reopen and Stop preserves uncertainty about
     assert.doesNotMatch(JSON.stringify(receipt),new RegExp(canary));
     const durableEvents=await stores.streamLedger.listEventsFrom(allowed.turn.streamId,0);
     assert.equal(durableEvents.filter(event=>event.kind==='tool.completed').length,1);
+    if(probe) await firstDelete.promise;
     const stopped=await service.startTurn(actor,{
       threadId:'fixture.stopped',input:stopPrompt,idempotencyKey:'fixture-stopped',
     });
@@ -161,6 +188,17 @@ test('governed tool receipts survive reopen and Stop preserves uncertainty about
       assert.equal(abandoned[0]?.status,'outcome_unknown');
       assert.equal(abandoned[0]?.errorCode,'VICT_CAPABILITY_OUTCOME_UNKNOWN');
       assert.equal(confirmedInvocations,1);
+      if(probe){
+        await deleteEntered.promise;
+        try {
+          // Diagnostic for this pinned adapter only. Retire after upstream
+          // flush is proven to include pending workflow storage cleanup.
+          await productAgent.flush();
+          assert.equal(deleteSettled,false,'Diagnostic is only meaningful with the storage delete held');
+          t.diagnostic('Public productAgent.flush returned before the held workflow delete settled');
+        } finally {deleteRelease.resolve();}
+        await deleteCompleted.promise;
+      }
       stores.close();
       storesClosed=true;
 
@@ -178,6 +216,7 @@ test('governed tool receipts survive reopen and Stop preserves uncertainty about
     } finally {
       clearTimeout(timeout);
       release.abort();
+      deleteRelease.resolve();
       await stopped.outcomePromise;
     }
   } finally {
