@@ -15,3 +15,9 @@ Stage 00 establishes the fresh Tori direction. Decisions below record the accept
 | **D09 · Native display-approved reasoning** | Owner amendment 6 on 7 December. Pinned Mastra supplies a native reasoning lifecycle, VICT's v1 stream deliberately excludes it, and VICT already has a Reasoning component. Exact provider eligibility is a separate fact. | Add a negotiated VICT stream version with separate reasoning and summary types behind server-side classification. Use the existing UI to render live approved text alongside independent activity, tools and answer. Preserve v1, keep reasoning text transient in Stage 01 and require live browser, Stop and privacy proofs. [Native contract](MASTER-SPEC.md#native-reasoning-streaming) · [Stage 01 acceptance](../stages/01-minimal-core.md#acceptance) |
 
 When a decision changes, add a dated entry with the owner or evidence basis, the superseded decision and the affected stage criteria. Retain the earlier record.
+
+## D11 · Justified limits and full content
+
+On 7 December, after Stage 00 acceptance, the owner required every stage to audit its effective limits. The pinned VICT turn command rejects input over 8,000 UTF-16 code units. Legacy generation and execution contracts have fixed ranges, and the existing cancellation-only mode bypasses step and tool counts. [Limits audit](../evidence/01/limits-audit.md)
+
+Use cancellation-only execution by default, provide optional explicit budgets and remove arbitrary ceilings from Tori's installed paths. Amend VICT where the contract belongs to it. Classify remaining limits and preserve full accepted content. A10 and the shared gate apply from Stage 01. [Governing rule](MASTER-SPEC.md#limits-and-data-integrity)
