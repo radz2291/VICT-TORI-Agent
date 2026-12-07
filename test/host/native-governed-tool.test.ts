@@ -57,6 +57,7 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
       adapter:MASTRA_ADAPTER_COMPATIBILITY,capabilities:[primary,withheld]} as const;
     registry.registerProfile({...profile,turnPolicy:{schema:'vict.agent-turn-policy@2',mode:'until-completion-or-cancel'}});
     registry.registerProfile({...profile,revision:'bounded',turnPolicy:{maxSteps:8,maxToolCalls:2,onLimit:'fail-closed'}});
+    registry.registerProfile({...profile,revision:'steps',turnPolicy:{maxSteps:2,maxToolCalls:8,onLimit:'fail-closed'}});
     const activation=registry.activateAgentProfile({id:'tori.tool-fixture',revision:'1'});
     const grant=[{capabilityId:primary.id,capabilityRevision:primary.revision}];
     const allowPrompt='Read the synthetic fixture.';
@@ -123,6 +124,8 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
     const {executor,capabilityTools}=prepare(activation);
     const boundedActivation=registry.activateAgentProfile({id:profile.id,revision:'bounded'});
     const boundedExecutor=prepare(boundedActivation).executor;
+    const stepActivation=registry.activateAgentProfile({id:profile.id,revision:'steps'});
+    const stepExecutor=prepare(stepActivation).executor;
     assert.deepEqual(Object.keys(capabilityTools),[sanitizeCapabilityToolName(primary.id)]);
     const binding:AgentTurnAdmissionBinding={
       schema:'vict.agent-turn-admission@1',applicationId:'tori.tool-fixture',applicationReleaseVersion:'fixture-release',
@@ -135,6 +138,9 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
       request.actor.actorId!==actorId?undefined:request.threadId.startsWith('fixture.bounded')?
         {binding:{...binding,agentProfileVersion:boundedActivation.agentProfileVersion,
           activationVersion:boundedActivation.activationVersion},executor:boundedExecutor}:
+        request.threadId.startsWith('fixture.step.')?
+        {binding:{...binding,agentProfileVersion:stepActivation.agentProfileVersion,
+          activationVersion:stepActivation.activationVersion},executor:stepExecutor}:
         {binding,executor},
       ids:{turnId:randomUUID,streamId:randomUUID,invocationId:randomUUID,approvalId:randomUUID,idempotencyKey:randomUUID,cancelId:randomUUID},
     });
@@ -204,6 +210,18 @@ test('governed native reads leave exact receipts, refuse ungranted reads, and co
         assert.equal(limitedReceipts.filter(entry=>entry.status==='completed').length,2);
       }
       assert.equal(confirmedInvocations,76,'each bounded turn allows two protected effects, no more');
+    });
+    await t.test('step limit allows a natural final answer and rejects an unfinished tool sequence',async ()=> {
+      const within=await service.startTurn(actor,{threadId:'fixture.step.within',input:allowPrompt,idempotencyKey:'fixture-step-within'});
+      assert.equal((await within.outcomePromise).status,'completed');
+      const limited=await service.startTurn(actor,{threadId:'fixture.step.limited',input:longPrompt,idempotencyKey:'fixture-step-limited'});
+      const outcome=await limited.outcomePromise;
+      assert.equal(outcome.status,'failed');
+      const events=await stores.streamLedger.listEventsFrom(limited.turn.streamId,0);
+      assert.equal(outcome.errorCode,'VICT_AGENT_STEP_LIMIT_EXCEEDED');
+      assert.ok(!events.some(event=>event.kind==='response.completed'));
+      const limitedReceipts=await stores.invocations.listInvocationsForTurn(limited.turn.turnId);
+      assert.equal(limitedReceipts.filter(entry=>entry.status==='completed').length,2);
     });
   } finally {
     await memory.close();
