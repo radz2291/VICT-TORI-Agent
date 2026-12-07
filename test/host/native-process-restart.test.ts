@@ -71,3 +71,30 @@ test('an offline VICT/Mastra host process restart preserves private history and 
     }
   }
 });
+
+test('conversation export recovers all messages beyond the recall window after a process restart',async()=>{
+  const base=realpathSync(tmpdir());
+  const directory=mkdtempSync(join(base,'tori-native-process-restart-'));
+  const vaultKey=randomBytes(32);
+  const state={directory,fixtureKey:vaultKey.toString('base64')};
+  try {
+    const before=await runChild({...state,phase:'fill-history'});
+    const after=await runChild({...state,phase:'read-history'});
+    assert.notEqual(after.pid,before.pid);
+    assert.deepEqual(before.dispatches,Array(12).fill('switch-a'));
+    assert.deepEqual(after.dispatches,[]);
+    assert.deepEqual(after.session,before.session);
+    assert.deepEqual(after.history,before.history);
+    assert.deepEqual(after.history.map((entry:{role:string;text:string})=>[entry.role,entry.text]),
+      Array.from({length:12},(_,index)=>[
+        ['user','Synthetic history item '+index],['assistant','Synthetic reply from switch-a'],
+      ]).flat());
+    assert.equal(new Set(after.history.map((entry:{id:string})=>entry.id)).size,24);
+  } finally {
+    vaultKey.fill(0);
+    const resolved=realpathSync(directory);
+    if(dirname(resolved)===base && basename(resolved).startsWith('tori-native-process-restart-')){
+      rmSync(resolved,{recursive:true,maxRetries:2});
+    }
+  }
+});

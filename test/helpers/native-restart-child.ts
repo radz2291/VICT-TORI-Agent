@@ -4,7 +4,7 @@ import { openNativeModelSwitchQualification } from '../../src/host/native-fixtur
 type Work = {
   directory: string;
   fixtureKey: string;
-  phase: 'initial'|'continue'|'verify';
+  phase: 'initial'|'continue'|'verify'|'fill-history'|'read-history';
   firstTurn?: string;
   secondTurn?: string;
   firstRevision?: number;
@@ -24,6 +24,19 @@ async function run(work:Work) {
       observeDispatch:model=>dispatches.push(model)});
     const session=runtime.sessions()[0];
     if(!session) throw new Error('FIXTURE_SESSION_MISSING');
+    if(work.phase==='fill-history'){
+      const revision=(await runtime.instructions.view()).revision;
+      for(let index=0;index<12;index++){
+        const turn=await runtime.start(session.id,'Synthetic history item '+index,{
+          idempotencyKey:'history-window-'+index,expectedSettingsRevision:String(revision),
+        });
+        if((await turn.outcomePromise).status!=='completed') throw new Error('FIXTURE_HISTORY_INCOMPLETE');
+      }
+      return {pid:process.pid,session,dispatches,history:await runtime.history(session.id)};
+    }
+    if(work.phase==='read-history'){
+      return {pid:process.pid,session,dispatches,history:await runtime.history(session.id)};
+    }
     if(work.phase==='initial'){
       const firstRevision=(await runtime.instructions.view()).revision;
       const started=await runtime.start(session.id,promptA,{idempotencyKey:keyA,
