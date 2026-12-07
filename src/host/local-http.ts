@@ -8,6 +8,7 @@ import type { AgentReasoningScope } from '@victframework/contracts';
 import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
 import { drainBrowserReasoning } from './reasoning-browser-bridge.ts';
 import { SettingsError } from '../settings/owner-settings.ts';
+import type { NativeInspectionResult } from './native-inspection.ts';
 
 const LIMIT = 24 * 1024;
 const BOOTSTRAP_TTL = 5 * 60 * 1000;
@@ -69,6 +70,8 @@ export interface LocalWorkspacePort extends WorkspacePort {
 /** Trusted local launcher: never publish the returned bootstrap URL. */
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
+  // Explicit offline qualification evidence; not mounted by the live plan launcher.
+  inspectNative?: () => Promise<NativeInspectionResult>;
   createWorkspacePort: (sessionId: string) => LocalWorkspacePort | Promise<LocalWorkspacePort>;
   // Explicit narrow owner port, not the settings repository or credential vault.
   instructions?: {
@@ -137,6 +140,18 @@ export async function startLocalWorkspaceServer(options: {
     const session = supplied.length === 1 ? sessions.get(supplied[0].slice(cookieName.length + 1)) : undefined;
     if (!session) { respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return; }
     const port = session.port;
+
+    if (raw === '/api/inspection/native' && options.inspectNative) {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET'); respond(res, 405, { error: 'INVALID_METHOD' }); return;
+      }
+      const inspection = await options.inspectNative();
+      if (closed || session.expires <= Date.now()) {
+        respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return;
+      }
+      respond(res, inspection.state === 'available' ? 200 : inspection.state === 'stale' ? 409 : 503, inspection);
+      return;
+    }
 
     if (raw === '/api/environment/instructions' && options.instructions) {
       const settings = options.instructions;

@@ -10,7 +10,7 @@ import { AgentReasoningLiveHub } from '@victframework/runtime';
 import { AGENT_REASONING_SCHEMA } from '@victframework/contracts';
 import type { WorkspaceView } from '../../src/browser/port.ts';
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, inspectNative?: Parameters<typeof startLocalWorkspaceServer>[0]["inspectNative"]) {
   const root = mkdtempSync(join(tmpdir(), 'tori-local-http-test-'));
   mkdirSync(join(root, 'assets'));
   writeFileSync(join(root, 'index.html'), '<title>Synthetic Tori test</title>');
@@ -18,7 +18,7 @@ async function setup(t: TestContext) {
   writeFileSync(join(root, 'not-allowed.txt'), 'synthetic non-build file');
   const ids = new Set<string>();
   let unsubscribeCount = 0;
-  const host = await startLocalWorkspaceServer({ assetsDir: root, createWorkspacePort(id) {
+  const host = await startLocalWorkspaceServer({ assetsDir: root, inspectNative, createWorkspacePort(id) {
     ids.add(id);
     let view: WorkspaceView = {revision: 1, sessions: [], agents: [], sessionId: null, agentId: null, messages: [], run: null};
     const listeners = new Set<(value: WorkspaceView) => void>();
@@ -181,4 +181,32 @@ test('sign-in return opens from a local page without weakening the cross-site gu
   assert.match(local.headers.get('set-cookie')??'',/SameSite=Strict/);
   assert.throws(()=>renderPlanReadyPage('http://example.com/'),/TORI_PLAN_RETURN_UNAVAILABLE/);
   await assert.rejects(authorize(host.bootstrapUrl));
+});
+
+
+test('native inspection is opt-in, authenticated, read-only and rejects stale evidence', async (t) => {
+  const path = '/api/inspection/native';
+  let reads = 0;
+  const qualification = await setup(t, async () => { reads++; return { state: 'stale' }; });
+  assert.equal((await qualification.get(undefined, path)).status, 401);
+  const cookie = await qualification.authorize(qualification.host.bootstrapUrl);
+  const wrongOrigin = await fetch(qualification.host.origin + path, { headers: {
+    Cookie: cookie, Origin: 'https://other.invalid',
+  } });
+  assert.equal(wrongOrigin.status, 403);
+  const unsupportedMethod = await fetch(qualification.host.origin + path, {
+    method: 'POST', headers: { Cookie: cookie },
+  });
+  assert.equal(unsupportedMethod.status, 405);
+  assert.equal(unsupportedMethod.headers.get('allow'), 'GET');
+  assert.equal((await qualification.get(cookie, path + '?file=other.yaml')).status, 404);
+  assert.equal(reads, 0);
+  const native = await qualification.get(cookie, path);
+  assert.equal(native.status, 409);
+  assert.equal(native.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await native.json(), { state: 'stale' });
+  assert.equal(reads, 1);
+  const ordinary = await setup(t);
+  const ordinaryCookie = await ordinary.authorize(ordinary.host.bootstrapUrl);
+  assert.equal((await ordinary.get(ordinaryCookie, path)).status, 404);
 });
