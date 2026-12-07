@@ -1,0 +1,88 @@
+id: conversation
+routes:
+  - id: conversation
+    path: /conversation
+    screenId: conversation
+screens:
+  - id: conversation
+    title: Conversation
+    uiDocument:
+      documentId: tori.conversation
+      revision: "1"
+actions:
+  - id: tori.conversation.send
+    revision: "1"
+    kind: capability
+    capabilityId: tori.conversation.send-turn
+    capabilityRevision: "1"
+    inputContractId: tori.conversation.send-input
+    inputContractRevision: "1"
+  - id: tori.conversation.stop
+    revision: "1"
+    kind: capability
+    capabilityId: tori.conversation.stop-turn
+    capabilityRevision: "1"
+    inputContractId: tori.conversation.stop-input
+    inputContractRevision: "1"
+contractRefs:
+  - id: tori.conversation.send-input
+    revision: "1"
+  - id: tori.conversation.stop-input
+    revision: "1"
+capabilityRefs:
+  - id: tori.conversation.send-turn
+    revision: "1"
+  - id: tori.conversation.stop-turn
+    revision: "1"
+documents:
+  - schema: vict.ui-document@1
+    id: tori.conversation
+    revision: "1"
+    root: transcript
+    nodes:
+      transcript:
+        id: transcript
+        kind: component
+        definitionId: vict.ai.transcript
+        revision: "1"
+        slots:
+          composer:
+            name: composer
+            children: [composer]
+      composer:
+        id: composer
+        kind: component
+        definitionId: vict.ai.prompt-input
+        revision: "3"
+        props:
+          value:
+            type: ref
+            path: state.message
+        outputs:
+          valueChange:
+            setState:
+              key: message
+          send:
+            invokeAction:
+              actionId: tori.conversation.send
+              input:
+                text:
+                  type: ref
+                  path: $output
+          stop:
+            invokeAction:
+              actionId: tori.conversation.stop
+    localState:
+      message:
+        key: message
+        type: string
+        initial: ""
+    componentDefinitions: {}
+    styleSources: {}
+    tokens: {}
+    conditions: {}
+    assets: {}
+purposes:
+  screen:conversation: Review the current conversation and compose a message using stock VICT controls.
+  action:tori.conversation.send: Request a governed turn with the message provided by the stock composer.
+  action:tori.conversation.stop: Request to stop the active turn. The host must resolve the actor, workspace and exact run.
