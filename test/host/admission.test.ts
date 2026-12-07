@@ -78,3 +78,41 @@ test('release, settings, policy and session changes during preparation fail clos
     assert.equal(current.calls,1);
   }
 });
+
+
+test('trusted next-turn variants keep the parent selection and fail closed before dispatch', async()=>{
+  let selection:OwnerSelection={...settings,executionVariant:true};
+  let variant={agentProfileVersion:'v1-new',activationVersion:'a1-new'};
+  let changeDuringPreparation=false;
+  let prepares=0;
+  const resolve=createToriAdmissionResolver({
+    readMount:()=>mounted,
+    authorizeSession:()=>session,
+    readSelection:()=>selection,
+    resolveVariant: request=>{
+      assert.equal(request.parent.activationVersion,'a1');
+      assert.equal(request.parent.profileVersion,'v1');
+      assert.equal(request.mount.releaseSelectionRevision,3);
+      assert.ok(Object.isFrozen(request.choice.requestedTools));
+      return variant;
+    },
+    prepareExecutor:binding=>{
+      prepares++;
+      if(changeDuringPreparation) selection={...selection,settingsRevision:'r2'};
+      return {agentProfileVersion:binding.agentProfileVersion,activationVersion:binding.activationVersion,
+        executeTurn:async()=>({status:'completed'})};
+    },
+  });
+  const first=await resolve(request);
+  assert.equal(first?.binding.activationVersion,'a1-new');
+  assert.equal(first?.binding.agentProfileVersion,'v1-new');
+  assert.equal(first?.binding.applicationReleaseVersion,'release1');
+  assert.equal(mounted.agentActivations[0]?.activationVersion,'a1');
+  variant={agentProfileVersion:'v1',activationVersion:'a1'};
+  assert.equal(await resolve(request),undefined);
+  assert.equal(prepares,1);
+  variant={agentProfileVersion:'v1-new',activationVersion:'a1-new'};
+  changeDuringPreparation=true;
+  assert.equal(await resolve(request),undefined);
+  assert.equal(prepares,2);
+});

@@ -27,6 +27,8 @@ export interface OwnerSelection {
   readonly policyRevision: string;
   readonly profileId: string;
   readonly targetActivationVersion: string;
+  /** Trusted owner settings require a new immutable activation, not a swap behind the parent. */
+  readonly executionVariant?: true;
   readonly providerConnectionId: string;
   readonly providerId: string;
   readonly modelId: string;
@@ -46,6 +48,13 @@ export interface ToriAdmissionInputs {
   /** Resolve a single revision of trusted owner choices and effect policy. */
   readSelection(actor: Request['actor'], session: SessionBinding, selectionId?: string):
     MaybePromise<OwnerSelection | undefined>;
+  /** Only trusted host composition; must not access credentials or dispatch. */
+  resolveVariant?(input: Readonly<{
+    session: SessionBinding;
+    mount: MountBinding;
+    choice: OwnerSelection;
+    parent: MountBinding['agentActivations'][number];
+  }>): MaybePromise<Readonly<{ agentProfileVersion: string; activationVersion: string }> | undefined>;
   /** Build the native Mastra executor using server-side credential routing and an exact tool subset. */
   prepareExecutor(binding: AgentTurnAdmissionBinding, session: SessionBinding):
     MaybePromise<AgentTurnExecutor | undefined>;
@@ -84,8 +93,11 @@ export function createToriAdmissionResolver(inputs: ToriAdmissionInputs): AgentT
       releaseSelectionRevision: mount.releaseSelectionRevision,
     };
     const candidates = mount.agentActivations.filter(a => a.id === session.profileId)
-      .map(a => ({profileVersion:a.profileVersion,activationVersion:a.activationVersion}));
-    const choice = await inputs.readSelection(request.actor, session, request.selectors.selectionId);
+      .map(a => Object.freeze({id:a.id,profileVersion:a.profileVersion,activationVersion:a.activationVersion}));
+    const selected = await inputs.readSelection(request.actor, session, request.selectors.selectionId);
+    const choice = selected && Object.freeze({
+      ...selected, requestedTools: copyTools(selected.requestedTools), permittedTools: copyTools(selected.permittedTools),
+    });
     if (!choice || choice.profileId !== session.profileId ||
         (request.selectors.selectionId !== undefined && request.selectors.selectionId !== choice.selectionId) ||
         (request.selectors.expectedSettingsRevision !== undefined &&
@@ -93,15 +105,28 @@ export function createToriAdmissionResolver(inputs: ToriAdmissionInputs): AgentT
     const exact = candidates.filter(a => a.activationVersion === choice.targetActivationVersion);
     if (exact.length !== 1 || !exact[0]) return;
 
-    const allowedTools = copyTools(choice.requestedTools);
+    const allowedTools = choice.requestedTools;
     const permitted = new Set(choice.permittedTools.map(toolKey));
     const keys = allowedTools.map(toolKey);
     if (new Set(keys).size !== keys.length || keys.some(key => !permitted.has(key))) return;
 
+    const parent = exact[0];
+    let activation = { agentProfileVersion: parent.profileVersion, activationVersion: parent.activationVersion };
+    if (choice.executionVariant === true) {
+      const variant = await inputs.resolveVariant?.({
+        session, mount: Object.freeze({ ...mountIdentity, agentActivations: Object.freeze(candidates) }),
+        choice,
+        parent,
+      });
+      if (!variant?.activationVersion || !variant.agentProfileVersion ||
+          variant.activationVersion === parent.activationVersion || variant.agentProfileVersion === parent.profileVersion) return;
+      activation = { agentProfileVersion: variant.agentProfileVersion, activationVersion: variant.activationVersion };
+    }
+
     return Object.freeze({
       schema:'vict.agent-turn-admission@1', ...mountIdentity,
       selectionId:choice.selectionId, settingsRevision:choice.settingsRevision, policyRevision:choice.policyRevision,
-      agentProfileVersion:exact[0].profileVersion, activationVersion:exact[0].activationVersion,
+      ...activation,
       providerConnectionId:choice.providerConnectionId, providerId:choice.providerId, modelId:choice.modelId,
       behaviorMode:choice.behaviorMode, allowedTools,
     });
