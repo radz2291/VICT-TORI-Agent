@@ -168,6 +168,14 @@ export function createChatGPTPlanModel(options: {
       token = '';
     }
     if (!response.ok || !response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+      const contentType = response.headers.get('content-type') ?? '';
+      if (response.ok) {
+        const category = !response.body ? 'NO_BODY'
+          : /^application\/(?:json|problem\+json)(?:\s*;|$)/i.test(contentType) ? 'JSON'
+          : /^text\/html(?:\s*;|$)/i.test(contentType) ? 'HTML'
+          : !contentType ? 'MISSING_TYPE' : 'OTHER';
+        report('TORI_PLAN_NON_STREAM_' + category);
+      }
       report("TORI_PLAN_HTTP_" + response.status);
       void response.body?.cancel().catch(() => {});
       if (response.status === 401 || response.status === 403) throw fail('AUTH_REQUIRED');
@@ -201,7 +209,16 @@ export function createChatGPTPlanModel(options: {
             return;
           }
         }
-        if (event.type === 'response.failed' || event.type === 'response.incomplete' || event.type === 'error' ||
+        if (event.type === 'response.failed' || event.type === 'error') {
+          const error = obj(obj(event.response)?.error) ?? obj(event.error) ?? event;
+          const category = error.code === 'rate_limit_exceeded' ? 'RATE_LIMIT'
+            : error.code === 'server_error' ? 'SERVER_ERROR'
+            : error.code === 'invalid_prompt' ? 'INVALID_PROMPT'
+            : 'UNCLASSIFIED';
+          report('TORI_PLAN_PROVIDER_' + category);
+          throw fail('FAILED');
+        }
+        if (event.type === 'response.incomplete' ||
             event.type === 'response.refusal.delta' || event.type === 'response.refusal.done') throw fail('FAILED');
         if (event.type === 'response.output_text.delta') {
           if (!hasModel || typeof event.delta !== 'string' || (size += event.delta.length) > maxAnswer) throw fail('FAILED');

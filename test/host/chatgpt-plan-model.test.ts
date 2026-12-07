@@ -139,3 +139,42 @@ test('Stop cancels the provider body and never finishes a pending response', asy
   assert.equal(requestSignal?.aborted, true);
   assert.equal(cancelled, true);
 });
+
+
+test('emits only allowlisted diagnostics for HTTP 200 provider failures', async () => {
+  for (const [code, category] of [
+    ['rate_limit_exceeded', 'RATE_LIMIT'],
+    ['server_error', 'SERVER_ERROR'],
+    ['invalid_prompt', 'INVALID_PROMPT'],
+    ['private-provider-canary', 'UNCLASSIFIED'],
+  ]) {
+    const diagnostics: string[] = [];
+    const model = createChatGPTPlanModel({
+      modelId, getAccessToken: async () => testToken,
+      onDiagnostic: code => diagnostics.push(code),
+      fetch: async () => sse([created, {
+        type: 'response.failed', response: { error: { code, message: 'private-message-canary' } },
+      }]),
+    });
+    const result = await model.doStream({ prompt });
+    await assert.rejects(collect(result.stream), /^Error: TORI_CHATGPT_PLAN_FAILED$/);
+    assert.deepEqual(diagnostics, [
+      'TORI_PLAN_DISPATCH',
+      'TORI_PLAN_PROVIDER_' + category, 'TORI_CHATGPT_PLAN_FAILED',
+    ]);
+  }
+});
+
+
+test('classifies a non-stream HTTP 200 response without reading its contents', async () => {
+  const diagnostics: string[] = [];
+  const model = createChatGPTPlanModel({
+    modelId, getAccessToken: async () => testToken,
+    onDiagnostic: code => diagnostics.push(code),
+    fetch: async () => new Response('private-canary', { headers: { 'Content-Type': 'application/json' } }),
+  });
+  await assert.rejects(model.doStream({ prompt }), /^Error: TORI_CHATGPT_PLAN_FAILED$/);
+  assert.deepEqual(diagnostics, [
+    'TORI_PLAN_DISPATCH', 'TORI_PLAN_NON_STREAM_JSON', 'TORI_PLAN_HTTP_200', 'TORI_CHATGPT_PLAN_FAILED',
+  ]);
+});
