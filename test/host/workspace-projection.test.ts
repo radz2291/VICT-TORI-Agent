@@ -9,6 +9,9 @@ test('connected projection keeps selected-run answer and Stop scoped across over
   const sessions=[{id:'a',profileId:'tori',title:'A'},{id:'b',profileId:'reviewer',title:'B'}] as const;
   const agents=[{id:'tori',title:'Tori'},{id:'reviewer',title:'Reviewer'}];
   const questionA='x'.repeat(49_000)+'終';
+  const answerPieces=['α'.repeat(31_000),'🙂'.repeat(18_000),' Exact tail.'];
+  const answerA=answerPieces.join('');
+  const histories=new Map<string,Awaited<ReturnType<WorkspaceRuntime['history']>>>();
   const outcomes=new Map<string,(t:AgentTurnRecord)=>void>();
   const stops:string[]=[];
   const delivered=new Map<string,(e:AgentStreamEvent)=>boolean|Promise<boolean>>();
@@ -19,7 +22,7 @@ test('connected projection keeps selected-run answer and Stop scoped across over
   } as WorkspaceRuntime['hub'];
   const runtime:WorkspaceRuntime={
     agents,hub,sessions:()=>sessions,
-    async history(){return [];},
+    async history(id){return histories.get(id)??[];},
     async start(id,text){
       assert.equal(text,id==='a'?questionA:'Question B');
       return {turn:running(id),outcomePromise:new Promise(resolve=>outcomes.set(id,resolve))};
@@ -31,7 +34,7 @@ test('connected projection keeps selected-run answer and Stop scoped across over
   await port.selectSession('b');
   await port.send('Question B');
   const delta=(id:string,text:string)=>({kind:'text.delta',streamId:'s-'+id,threadId:'t-'+id,turnId:id,actorId:'owner',delta:text}) as AgentStreamEvent;
-  delivered.get('s-a')!(delta('a','answer A'));
+  for(const piece of answerPieces)delivered.get('s-a')!(delta('a',piece));
   delivered.get('s-b')!(delta('a','FORGED'));
   delivered.get('s-b')!(delta('b','answer B'));
   const second=await port.read();
@@ -41,11 +44,15 @@ test('connected projection keeps selected-run answer and Stop scoped across over
   await tick();
   assert.equal((await port.read()).run?.phase,'cancelled');
   await port.selectAgent('tori');
-  assert.deepEqual((await port.read()).messages.map(m=>m.text),[questionA,'answer A']);
+  const active=await port.read();
+  assert.deepEqual(active.messages.map(m=>m.text),[questionA,answerA]);
   assert.equal((await port.read()).run?.phase,'running');
   assert.deepEqual(stops,['b']);
+  histories.set('a',active.messages);
   outcomes.get('a')!(running('a','completed'));
   await tick();
-  assert.equal((await port.read()).run?.phase,'completed');
+  const settled=await port.read();
+  assert.equal(settled.run?.phase,'completed');
+  assert.deepEqual(settled.messages.map(m=>m.text),[questionA,answerA]);
   assert.equal(delivered.size,0);
 });

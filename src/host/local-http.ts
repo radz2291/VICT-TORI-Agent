@@ -222,9 +222,10 @@ export async function startLocalWorkspaceServer(options: {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' });
       res.flushHeaders();
       let last = -1;
+      let pending: WorkspaceView | undefined;
       let unsubscribe: (() => void) | undefined;
       let reasoning: {turnId:string;controller:AbortController}|undefined;
-      const write = (text: string) => {
+      const writeReasoning = (text: string) => {
         if (res.destroyed || res.writableEnded) return false;
         if (res.write(text)) return true;
         res.destroy();
@@ -242,20 +243,38 @@ export async function startLocalWorkspaceServer(options: {
         void port.openReasoning(turnId,current.controller.signal).then(async live=>{
           if(!live) return;
           if(live.scope.turnId!==turnId) {live.subscription.close();return;}
-          await drainBrowserReasoning({...live,isCurrent,write:frame=>write('event: reasoning\ndata: '+JSON.stringify(frame)+'\n\n')});
+          await drainBrowserReasoning({...live,isCurrent,write:frame=>writeReasoning('event: reasoning\ndata: '+JSON.stringify(frame)+'\n\n')});
         }).catch(()=>{ /* No provider text or error becomes a workspace message. */ });
       };
-      const push = (view: WorkspaceView) => {
-        if (res.destroyed || view.revision <= last) return;
+      const flushSnapshot = () => {
+        if (!pending || res.destroyed || res.writableEnded || res.writableNeedDrain) return;
+        const view = pending;
+        pending = undefined;
         last = view.revision;
-        if (write('event: workspace\ndata: ' + JSON.stringify(view) + '\n\n'))
-          followReasoning(view.run?.phase==='running'?view.run.id:undefined);
+        // false means accepted into Node's buffer, not dropped. Wait for drain
+        // before serializing another full snapshot. Only the newest view queues.
+        res.write('event: workspace\ndata: ' + JSON.stringify(view) + '\n\n');
+        followReasoning(view.run?.phase==='running'?view.run.id:undefined);
       };
+      const push = (view: WorkspaceView) => {
+        if (res.destroyed || res.writableEnded || view.revision <= (pending?.revision ?? last)) return;
+        const turnId = view.run?.phase==='running'?view.run.id:undefined;
+        if (reasoning && reasoning.turnId !== turnId) followReasoning(undefined);
+        pending = view;
+        flushSnapshot();
+      };
+      res.on('drain', flushSnapshot);
       const heartbeat = setInterval(() => {
         if (session.expires <= Date.now()) { res.end(); return; }
-        write(': heartbeat\n\n');
+        if (!res.destroyed && !res.writableEnded && !res.writableNeedDrain) res.write(': heartbeat\n\n');
       }, 15_000);
-      res.once('close', () => { reasoning?.controller.abort(); clearInterval(heartbeat); unsubscribe?.(); });
+      res.once('close', () => {
+        pending = undefined;
+        res.off('drain', flushSnapshot);
+        reasoning?.controller.abort();
+        clearInterval(heartbeat);
+        unsubscribe?.();
+      });
       unsubscribe = port.subscribe(push);
       if (res.destroyed) { unsubscribe?.(); return; }
       push(await port.read());

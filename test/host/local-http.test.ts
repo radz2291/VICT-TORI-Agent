@@ -136,6 +136,73 @@ test('workspace accepts long turns exactly and applies the same UTF-8 byte limit
   assert.equal((await (await get(cookie)).json()).messages[0].text,prompt);
 });
 
+test('workspace SSE keeps full snapshots under backpressure and serves the exact settled answer after reconnect', {timeout:10_000}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'tori-slow-workspace-'));
+  let view: WorkspaceView = {revision:1,sessions:[],agents:[],sessionId:'s',agentId:'a',messages:[],run:null};
+  const listeners = new Set<(value: WorkspaceView) => void>();
+  const host = await startLocalWorkspaceServer({assetsDir:root,createWorkspacePort:() => ({
+    read:async()=>view,
+    subscribe(receive){listeners.add(receive);return()=>{listeners.delete(receive);};},
+    async selectSession(){}, async selectAgent(){}, async send(){}, async stop(){},
+  })});
+  t.after(async()=>{await host.close();rmSync(root,{recursive:true,force:true});});
+  const signIn = await fetch(host.bootstrapUrl,{redirect:'manual',signal:t.signal});
+  assert.equal(signIn.status,303);
+  const cookie = signIn.headers.get('set-cookie')!.split(';')[0];
+  const openEvents = async () => {
+    const response = await fetch(host.origin+'/api/workspace/events',{headers:{Cookie:cookie},signal:t.signal});
+    assert.equal(response.status,200);
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    return {
+      async next(): Promise<WorkspaceView> {
+        while (!buffer.includes('\n\n')) {
+          const chunk = await reader.read();
+          assert.equal(chunk.done,false,'SSE disconnected before delivering a complete snapshot');
+          buffer += decoder.decode(chunk.value,{stream:true});
+        }
+        const end = buffer.indexOf('\n\n');
+        const frame = buffer.slice(0,end);
+        buffer = buffer.slice(end+2);
+        assert.match(frame,/^event: workspace\ndata: /);
+        return JSON.parse(frame.slice('event: workspace\ndata: '.length));
+      },
+      cancel:()=>reader.cancel(),
+    };
+  };
+  const publish = (revision: number, text: string, phase: 'running'|'completed') => {
+    view = {...view,revision,messages:[{id:'answer',role:'assistant',text}],run:{id:'run',phase,activity:[],tools:[]}};
+    for (const receive of listeners) receive(view);
+  };
+  const large = 'é🙂'.repeat(50_000);
+  const events = await openEvents();
+  try {
+    assert.equal((await events.next()).revision,1);
+    // Stop pulling and publish three views before the first oversized write can drain.
+    publish(2,large,'running');
+    publish(3,large+' intermediate','running');
+    publish(4,large+' exact live tail','running');
+    const buffered = await events.next();
+    assert.equal(buffered.revision,2);
+    assert.equal(buffered.messages[0].text,large);
+    const latest = await events.next();
+    assert.equal(latest.revision,4);
+    assert.equal(latest.messages[0].text,large+' exact live tail');
+  } finally {await events.cancel();}
+  const final = large+' exact settled tail';
+  publish(5,final,'completed');
+  const recovered = await openEvents();
+  try {
+    const settled = await recovered.next();
+    assert.equal(settled.revision,5);
+    assert.equal(settled.run?.phase,'completed');
+    assert.equal(settled.messages[0].text,final);
+  } finally {await recovered.cancel();}
+  const snapshot = await fetch(host.origin+'/api/workspace',{headers:{Cookie:cookie},signal:t.signal});
+  assert.equal((await snapshot.json()).messages[0].text,final);
+});
+
 test('SSE forwards authorized reasoning only live; GET and reconnect never replay text', async(t)=>{
   const root=mkdtempSync(join(tmpdir(),'tori-reasoning-http-'));
   writeFileSync(join(root,'index.html'),'<title>Synthetic reasoning test</title>');

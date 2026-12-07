@@ -35,8 +35,6 @@ interface Run {
   subscriberId:string;
   request?:{id:string;digest:string};
 }
-const MAX_PROJECTED_ANSWER=48_000;
-
 /** Bounded app projection over authoritative VICT run and conversation ports. */
 export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:WorkspaceView['qualificationMode']}={}){
   const runs=new Map<string,Run>();
@@ -156,7 +154,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
             subscription=runtime.hub.subscribe(turn.streamId,{subscriberId:run.subscriberId,deliver(event){
               if(runs.get(id)!==run||run.phase!=='running'||event.turnId!==turn.turnId||
                  event.streamId!==turn.streamId||event.threadId!==turn.threadId||event.actorId!==turn.actorId)return true;
-              if(event.kind==='text.delta')run.answer=(run.answer+event.delta).slice(0,MAX_PROJECTED_ANSWER);
+              if(event.kind==='text.delta')run.answer+=event.delta;
               if(event.kind==='tool.requested'||event.kind==='tool.started'||event.kind==='tool.completed'||event.kind==='tool.failed'){
                 const state=event.kind==='tool.requested'?'pending':event.kind==='tool.started'?'running':
                   event.kind==='tool.completed'?'completed':'error';
