@@ -16,12 +16,21 @@ const fields={
 type Operation=keyof typeof fields;
 const invalid=()=>new SettingsError('TORI_SETTINGS_INVALID');
 
-export function createProviderConnectionsPort(settings:Settings){
+export function createProviderConnectionsPort(settings:Settings, options:Readonly<{
+  consentRouteIds?:readonly string[];
+}>={}){
+  const consentRoutes=new Set(options.consentRouteIds);
+  if([...consentRoutes].some(id=>!settings.catalog().routes.some(route=>route.id===id)))throw invalid();
+  async function requireManualConnection(id:string){
+    const connection=(await settings.view()).connections.find(item=>item.id===id);
+    if(connection&&consentRoutes.has(connection.routeId))throw invalid();
+  }
   function project(state:Awaited<ReturnType<Settings['view']>>){
     const {routes,modes}=settings.catalog();
     return {
       revision:state.revision,
-      routes:routes.map(({id,models})=>({id,models:models.map(({id,thinking})=>({id,thinking}))})),
+      routes:routes.map(({id,models})=>({id,models:models.map(({id,thinking})=>({id,thinking})),
+        ...(consentRoutes.has(id)?{authorization:'sign-in' as const}:{})})),
       modes:modes.map(({id,capabilities})=>({id,capabilities:capabilities.map(({capabilityId,capabilityRevision})=>({capabilityId,capabilityRevision}))})),
       connections:state.connections.map(({id,revision,label,routeId,enabled,modelIds})=>({id,revision,label,routeId,enabled,modelIds})),
       ...(state.defaultSelection?{defaultSelection:{
@@ -32,7 +41,17 @@ export function createProviderConnectionsPort(settings:Settings){
     };
   }
   const view=async()=>project(await settings.view());
-  return {view,async mutate(raw:unknown){
+  return {view,
+    /** Server-only after the provider driver's app-specific consent and catalog
+     * checks. Never call through a request parsed as a settings mutation. */
+    async recordConsentedConnection(expectedRevision:number,input:Readonly<{
+      routeId:string;label:string;modelIds:readonly string[];protectedGrant:string;
+    }>){
+      if(!consentRoutes.has(input.routeId))throw invalid();
+      const {protectedGrant,...metadata}=input;
+      return project(await settings.add(expectedRevision,metadata,protectedGrant));
+    },
+    async mutate(raw:unknown){
     if(!raw||typeof raw!=='object'||Array.isArray(raw))throw invalid();
     const args=raw as Record<string,unknown>;
     const {action,revision}=args;
@@ -42,9 +61,11 @@ export function createProviderConnectionsPort(settings:Settings){
     if(Object.keys(args).length!==expected.length+2||expected.some(field=>!Object.hasOwn(args,field)))throw invalid();
     const string=(key:string)=>{const value=args[key];if(typeof value!=='string')throw invalid();return value};
     switch(action as Operation){
-      case 'add': return {view:project(await settings.add(revision,{
-        label:args.label,routeId:args.routeId,modelIds:args.modelIds,
-      },args.secret))};
+      case 'add': {
+        const routeId=string('routeId');
+        if(consentRoutes.has(routeId))throw invalid();
+        return {view:project(await settings.add(revision,{label:args.label,routeId,modelIds:args.modelIds},args.secret))};
+      }
       case 'test': {
         const check=await settings.test(revision,string('connectionId'),string('modelId'));
         return {view:await view(),check};
@@ -53,8 +74,14 @@ export function createProviderConnectionsPort(settings:Settings){
         if(typeof args.enabled!=='boolean')throw invalid();
         return {view:project(await settings.setEnabled(revision,string('connectionId'),args.enabled))};
       }
-      case 'set-models': return {view:project(await settings.setModels(revision,string('connectionId'),args.modelIds))};
-      case 'rotate': return {view:project(await settings.rotate(revision,string('connectionId'),args.secret))};
+      case 'set-models': {
+        const id=string('connectionId');await requireManualConnection(id);
+        return {view:project(await settings.setModels(revision,id,args.modelIds))};
+      }
+      case 'rotate': {
+        const id=string('connectionId');await requireManualConnection(id);
+        return {view:project(await settings.rotate(revision,id,args.secret))};
+      }
       case 'remove': {
         const outcome=await settings.remove(revision,string('connectionId'));
         return {view:project(outcome.settings),cleanup:outcome.cleanup};

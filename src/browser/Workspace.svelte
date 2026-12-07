@@ -20,7 +20,7 @@
   let reasoning = $state.raw<ReasoningView>();
   let stoppedReasoningTurn: string|undefined;
   let pendingSend: {sessionId:string;requestId:string;text:string}|undefined;
-  let showEnvironment = $state(false);
+  let showEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
   let openedEnvironment = $state(false);
   function openEnvironment() {
     openedEnvironment = true;

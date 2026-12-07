@@ -262,6 +262,7 @@ export function makeToriPlanSelection(options:Omit<Parameters<typeof createPlanM
 type OwnerProviderAdapter = Readonly<{
   routeId:string;
   providerId:string;
+  authorization?:'sign-in';
   models:SettingsCatalog['routes'][number]['models'];
   probe(modelId:string,secret:string):Promise<CredentialCheck>;
   prepare(modelId:string,secret:string,pin:ModelPin):ReturnType<NativeModelFactory>;
@@ -637,7 +638,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     return Object.freeze({
       agents, hub,installedConversation:native.installedConversation,modelSelection,
       ...(switchProof?.ownerConfig?{
-        providerConnections:createProviderConnectionsPort(owner.settings),
+        providerConnections:createProviderConnectionsPort(owner.settings,{
+          consentRouteIds:ownerConfig!.adapters.filter(adapter=>adapter.authorization==='sign-in').map(adapter=>adapter.routeId),
+        }),
         async turnAvailable(sessionId:string){
           requireSession(sessionId);
           const state=await owner.settings.view();

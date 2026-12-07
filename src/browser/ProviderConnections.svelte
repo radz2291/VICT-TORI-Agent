@@ -24,7 +24,8 @@
   let thinking = $state<Thinking | ''>('');
   let tools = $state<Capability[]>([]);
   let confirmRemove = $state('');
-  const addRoute = $derived(view?.routes.find(route => route.id === addRouteId));
+  const manualRoutes=$derived(view?.routes.filter(route=>route.authorization!=='sign-in')??[]);
+  const addRoute = $derived(manualRoutes.find(route => route.id === addRouteId));
   const connection = $derived(view?.connections.find(item => item.id === selectedId));
   const connectionRoute = $derived(view?.routes.find(route => route.id === connection?.routeId));
   const mode = $derived(view?.modes.find(item => item.id === modeId));
@@ -89,6 +90,13 @@
     } finally { busy = false; }
   }
 
+  async function signIn(){
+    if(busy||!view?.canSignIn||!port.beginSignIn)return;
+    busy=true;error='';
+    try{window.location.assign(await port.beginSignIn());}
+    catch{error='Could not start ChatGPT sign-in.';busy=false;}
+  }
+
   function add(event: SubmitEvent) {
     event.preventDefault();
     const secret = addSecret?.value ?? '';
@@ -121,7 +129,10 @@
     {#if notice}<p role="status">{notice}</p>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     <div><Button.Root type="button" onclick={load} disabled={busy}>Reload connections</Button.Root></div>
-    {#if view.routes.length}
+    {#if view.canSignIn && port.beginSignIn}
+      <div><Button.Root type="button" onclick={signIn} disabled={busy}>Connect ChatGPT plan</Button.Root></div>
+    {/if}
+    {#if manualRoutes.length}
       <details>
         <summary>Add a provider connection</summary>
         <form onsubmit={add}>
@@ -130,7 +141,7 @@
           <label for="provider-route">Provider route</label>
           <Select.Root type="single" value={addRouteId} onValueChange={(id) => { addRouteId=id; addModels=[]; }} disabled={busy}>
             <Select.Trigger id="provider-route">{addRoute?.id ?? 'Choose a provider route'}</Select.Trigger>
-            <Select.Portal><Select.Content>{#each view.routes as route (route.id)}
+            <Select.Portal><Select.Content>{#each manualRoutes as route (route.id)}
               <Select.Item value={route.id} label={route.id}>{route.id}</Select.Item>
             {/each}</Select.Content></Select.Portal>
           </Select.Root>
@@ -171,7 +182,7 @@
         </div>
         <details>
           <summary>Models, credential and test</summary>
-          {#if connectionRoute}
+          {#if connectionRoute && connectionRoute.authorization !== 'sign-in'}
             <label for="provider-edit-models">Allowed models</label>
             <Select.Root type="multiple" bind:value={editModels} disabled={busy}>
               <Select.Trigger id="provider-edit-models">{editModels.join(', ') || 'Choose models'}</Select.Trigger>
@@ -182,11 +193,13 @@
             <Button.Root type="button" disabled={busy || !editModels.length} onclick={() => connection && connectionRoute && editModels.every(id => connectionRoute.models.some(model => model.id === id)) &&
               mutate({action:'set-models',connectionId:connection.id,modelIds:editModels})}>Save allowed models</Button.Root>
           {/if}
+          {#if connectionRoute?.authorization !== 'sign-in'}
           <form onsubmit={rotate}>
             <label for="provider-replacement-secret">Replace credential</label>
             <input id="provider-replacement-secret" bind:this={replacementSecret} type="password" autocomplete="new-password" spellcheck="false" required />
             <Button.Root type="submit" disabled={busy}>Replace credential</Button.Root>
           </form>
+          {/if}
           <label for="provider-test-model">Test model</label>
           <Select.Root type="single" bind:value={testModel} disabled={busy || !connection.enabled}>
             <Select.Trigger id="provider-test-model">{testModel || 'Choose a model to test'}</Select.Trigger>

@@ -5,7 +5,8 @@ export type ConnectionSelection = Readonly<{
 }>;
 export interface ProviderConnectionsView {
   readonly revision: number;
-  readonly routes: readonly Readonly<{id: string; models: readonly Readonly<{id: string; thinking?: readonly Thinking[]}>[]}>[];
+  readonly canSignIn?:boolean;
+  readonly routes: readonly Readonly<{id: string; authorization?:'sign-in'; models: readonly Readonly<{id: string; thinking?: readonly Thinking[]}>[]}>[];
   readonly modes: readonly Readonly<{id: string; capabilities: readonly Capability[]}>[];
   readonly connections: readonly Readonly<{id: string; revision: number; label: string; routeId: string; enabled: boolean; modelIds: readonly string[]}>[];
   readonly defaultSelection?: ConnectionSelection;
@@ -27,6 +28,7 @@ export interface ProviderMutationResult {
 
 export interface ProviderConnectionsPort {
   read(): Promise<ProviderConnectionsView | undefined>;
+  beginSignIn?():Promise<string>;
   mutate(revision: number, action: ProviderConnectionAction): Promise<ProviderMutationResult>;
 }
 
@@ -38,6 +40,14 @@ export function createProviderConnectionsPort(onDisconnect: () => void): Provide
     throw new Error(response.status === 409 ? 'Provider settings changed' : 'Provider settings unavailable');
   };
   return {
+    async beginSignIn(){
+      const response=await fetch(endpoint+'/sign-in',{...options,method:'POST'});
+      if(!response.ok)return fail(response);
+      const body=await response.json() as {authorizationUrl?:string};
+      const url=new URL(body.authorizationUrl??'');
+      if(url.origin!=='https://auth.openai.com'||url.pathname!=='/api/accounts/authorize')throw new Error('Provider sign-in unavailable');
+      return url.href;
+    },
     async read() {
       const response = await fetch(endpoint, options);
       if (response.status === 404) return undefined;

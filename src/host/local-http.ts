@@ -9,6 +9,7 @@ import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
 import { drainBrowserReasoning } from './reasoning-browser-bridge.ts';
 import { SettingsError } from '../settings/owner-settings.ts';
 import type { ProviderConnectionsPort } from './provider-connections.ts';
+import type { EnvironmentPlanSignIn } from './environment-plan-sign-in.ts';
 import type { NativeInspectionResult } from './native-inspection.ts';
 
 // Local HTTP JSON transport safety; not a character limit on the turn itself.
@@ -115,6 +116,7 @@ export interface LocalWorkspacePort extends WorkspacePort {
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
   providerConnections?: ProviderConnectionsPort;
+  providerSignIn?: EnvironmentPlanSignIn;
   // Explicit offline qualification evidence; not mounted by the live plan launcher.
   inspectNative?: () => Promise<NativeInspectionResult>;
   createWorkspacePort: (sessionId: string) => LocalWorkspacePort | Promise<LocalWorkspacePort>;
@@ -159,6 +161,19 @@ export async function startLocalWorkspaceServer(options: {
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     if (req.headers.host !== host) { respond(res, 421, { error: 'INVALID_HOST' }); return; }
+    const requestPath=req.url??'';
+    // The signed provider redirect has no Strict session cookie. It can only
+    // complete a previously authenticated outbound attempt with exact OAuth state.
+    if(options.providerSignIn&&req.method==='GET'&&requestPath.startsWith('/auth/callback?')&&requestPath.length<=32000){
+      const ok=await options.providerSignIn.finish(origin+requestPath);
+      res.writeHead(303,{Location:ok?'/auth/provider-result/connected':'/auth/provider-result/not-connected'});
+      res.end();return;
+    }
+    if(options.providerSignIn&&req.method==='GET'&&(requestPath==='/auth/provider-result/connected'||requestPath==='/auth/provider-result/not-connected')){
+      const message='Return to Tori to check the connection and choose a model.';
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+      res.end('<!doctype html><html lang="en"><meta charset="utf-8"><title>Tori sign-in</title><main><h1>'+message+'</h1><a href="/#environment">Return to Tori</a></main></html>');return;
+    }
     if (req.headers.origin && req.headers.origin !== origin) { respond(res, 403, { error: 'INVALID_ORIGIN' }); return; }
     if (req.headers['sec-fetch-site'] === 'cross-site') { respond(res, 403, { error: 'INVALID_ORIGIN' }); return; }
     const raw = req.url ?? '';
@@ -249,9 +264,20 @@ export async function startLocalWorkspaceServer(options: {
       return;
     }
 
+    if(raw==='/api/environment/connections/sign-in'&&options.providerSignIn){
+      if(req.method!=='POST'){res.setHeader('Allow','POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
+      try{
+        const result=await options.providerSignIn.start({origin,
+          isActive:()=>!closed&&session.expires>Date.now()&&[...sessions.values()].includes(session)});
+        respond(res,200,result);
+      }catch{respond(res,503,{error:'TORI_PLAN_CONNECTION_UNAVAILABLE'});}
+      return;
+    }
+
     if(raw==='/api/environment/connections'&&options.providerConnections){
       const settings=options.providerConnections;
-      if(req.method==='GET'){respond(res,200,await settings.view());return;}
+      if(req.method==='GET'){respond(res,200,{...await settings.view(),...(options.providerSignIn?{canSignIn:true}:{})});return;}
       if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
       if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
       if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
@@ -265,7 +291,7 @@ export async function startLocalWorkspaceServer(options: {
       try{
         const result=await settings.mutate(parsed.value);
         port.refreshAfterSettingsChange?.();
-        respond(res,200,result);
+        respond(res,200,options.providerSignIn?{...result,view:{...result.view,canSignIn:true}}:result);
       }
       catch(error){
         if(error instanceof SettingsError){
@@ -425,6 +451,7 @@ export async function startLocalWorkspaceServer(options: {
     origin, bootstrapUrl: issueBootstrapUrl(), issueBootstrapUrl,
     close: async () => {
       closed = true;
+      options.providerSignIn?.close();
       bootstraps.clear();
       sessions.clear();
       await new Promise<void>((resolve, reject) => {

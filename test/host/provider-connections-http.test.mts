@@ -18,6 +18,7 @@ test('owner configures and switches registered providers without changing the in
   const modelCalls:string[]=[];
   const adapters=['tori-test-a','tori-test-b'].map((providerId,index)=>({
     routeId:'test-route-'+index,providerId,models:[{id:'model-one'},{id:'model-two'}],
+    ...(index===0?{authorization:'sign-in' as const}:{}),
     async probe(_modelId:string,value:string){return value===secret?'passed' as const:'invalid-credential' as const;},
     prepare(modelId:string,value:string){
       assert.equal(value,secret);
@@ -96,11 +97,18 @@ test('owner configures and switches registered providers without changing the in
     assert.deepEqual([...new Set(modelCalls)],['tori-test-b/'+modelId]);
     const retained=await (await reopened.get(settings)).json();
     assert.deepEqual(retained.defaultSelection,choice);
+    assert.equal(initial.routes[0].authorization,'sign-in');
     const alternate=await reopened.post(settings,{...add,revision:retained.revision,
       label:'Second authorized synthetic account',routeId:initial.routes[0].id});
-    assert.equal(alternate.status,200);
-    const alternateView=(await alternate.json()).view;
+    assert.equal(alternate.status,400,'browser cannot manufacture a consented connection');
+    assert.equal((await (await reopened.get(settings)).json()).revision,retained.revision);
+    const alternateView=await runtime!.providerConnections!.recordConsentedConnection(retained.revision,{
+      routeId:initial.routes[0].id,label:'Second authorized synthetic account',modelIds,protectedGrant:secret,
+    });
+    assert.doesNotMatch(JSON.stringify(alternateView),/synthetic-fixture-credential|credentialRef/);
     const alternateId=alternateView.connections.find((row:{routeId:string})=>row.routeId===initial.routes[0].id).id;
+    assert.equal((await reopened.post(settings,{action:'rotate',revision:alternateView.revision,connectionId:alternateId,secret})).status,400);
+    assert.equal((await reopened.post(settings,{action:'set-models',revision:alternateView.revision,connectionId:alternateId,modelIds})).status,400);
     const ready=(await (await reopened.post(settings,{action:'set-enabled',revision:alternateView.revision,
       connectionId:alternateId,enabled:true})).json()).view;
     const switched=await reopened.post(settings,{action:'set-default',revision:ready.revision,
