@@ -159,7 +159,7 @@ test('emits only allowlisted diagnostics for HTTP 200 provider failures', async 
     const result = await model.doStream({ prompt });
     await assert.rejects(collect(result.stream), /^Error: TORI_CHATGPT_PLAN_FAILED$/);
     assert.deepEqual(diagnostics, [
-      'TORI_PLAN_DISPATCH',
+      'TORI_PLAN_DISPATCH', 'TORI_PLAN_EVENT_STREAM',
       'TORI_PLAN_PROVIDER_' + category, 'TORI_CHATGPT_PLAN_FAILED',
     ]);
   }
@@ -177,4 +177,25 @@ test('classifies a non-stream HTTP 200 response without reading its contents', a
   assert.deepEqual(diagnostics, [
     'TORI_PLAN_DISPATCH', 'TORI_PLAN_NON_STREAM_JSON', 'TORI_PLAN_HTTP_200', 'TORI_CHATGPT_PLAN_FAILED',
   ]);
+});
+
+
+test('diagnostics distinguish confirmed completion, explicit incomplete and a stream ending early', async () => {
+  const safeText = text('private-text-canary');
+  for (const [events, terminal] of [
+    [[created, safeText, completed], 'TORI_PLAN_RESPONSE_COMPLETED'],
+    [[created, safeText, { type: 'response.incomplete', response: { reason: 'private-body' } }], 'TORI_PLAN_RESPONSE_INCOMPLETE'],
+    [[created, safeText], 'TORI_PLAN_STREAM_ENDED_EARLY'],
+  ] as const) {
+    const diagnostics: string[] = [];
+    const model = createChatGPTPlanModel({ modelId, getAccessToken: async () => testToken,
+      onDiagnostic: code => diagnostics.push(code), fetch: async () => sse(events) });
+    const result = await model.doStream({ prompt });
+    if (terminal === 'TORI_PLAN_RESPONSE_COMPLETED') await collect(result.stream);
+    else await assert.rejects(collect(result.stream), /^Error: TORI_CHATGPT_PLAN_FAILED$/);
+    assert.deepEqual(diagnostics, [
+      'TORI_PLAN_DISPATCH', 'TORI_PLAN_EVENT_STREAM', 'TORI_PLAN_TEXT_STARTED', terminal,
+      ...(terminal === 'TORI_PLAN_RESPONSE_COMPLETED' ? [] : ['TORI_CHATGPT_PLAN_FAILED']),
+    ]);
+  }
 });

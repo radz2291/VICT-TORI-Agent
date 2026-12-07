@@ -181,6 +181,7 @@ export function createChatGPTPlanModel(options: {
       if (response.status === 401 || response.status === 403) throw fail('AUTH_REQUIRED');
       throw fail('FAILED');
     }
+    report('TORI_PLAN_EVENT_STREAM');
     const source = response.body;
 
     async function* project(): AsyncGenerator<Part> {
@@ -204,6 +205,7 @@ export function createChatGPTPlanModel(options: {
           }
           if (event.type === 'response.completed') {
             if (row.status !== 'completed' || !textStarted) throw fail('FAILED');
+            report('TORI_PLAN_RESPONSE_COMPLETED');
             yield { type: 'text-end', id };
             yield { type: 'finish', finishReason: 'stop', usage: usageFor(row) };
             return;
@@ -218,19 +220,25 @@ export function createChatGPTPlanModel(options: {
           report('TORI_PLAN_PROVIDER_' + category);
           throw fail('FAILED');
         }
-        if (event.type === 'response.incomplete' ||
+        if (event.type === 'response.incomplete') {
+          report('TORI_PLAN_RESPONSE_INCOMPLETE');
+          throw fail('FAILED');
+        }
+        if (
             event.type === 'response.refusal.delta' || event.type === 'response.refusal.done') throw fail('FAILED');
         if (event.type === 'response.output_text.delta') {
           if (!hasModel || typeof event.delta !== 'string' || (size += event.delta.length) > maxAnswer) throw fail('FAILED');
           if (!event.delta) continue;
           if (!textStarted) {
             textStarted = true;
+            report('TORI_PLAN_TEXT_STARTED');
             yield { type: 'text-start', id };
           }
           yield { type: 'text-delta', id, delta: event.delta };
         }
         // Reasoning, raw events, opaque metadata and errors are never projected.
       }
+      report('TORI_PLAN_STREAM_ENDED_EARLY');
       throw fail('FAILED');
     }
 
