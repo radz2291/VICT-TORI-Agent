@@ -1,6 +1,8 @@
 export interface InstructionsDraft {
   readonly revision: number;
   readonly instructions: string;
+  readonly canApply?: true;
+  readonly appliedInstructionsRevision?: number;
 }
 
 export type DraftSave = { state: 'saved'; draft: InstructionsDraft } | { state: 'conflict' };
@@ -8,11 +10,12 @@ export type DraftSave = { state: 'saved'; draft: InstructionsDraft } | { state: 
 export interface InstructionsPort {
   read(): Promise<InstructionsDraft>;
   save(draft: InstructionsDraft): Promise<DraftSave>;
+  apply?(revision: number): Promise<DraftSave>;
 }
 
 export function createInstructionsPort(onDisconnect: () => void): InstructionsPort {
-  async function request(draft?: InstructionsDraft): Promise<Response> {
-    const response = await fetch('/api/environment/instructions', {
+  async function request(draft?: {revision:number;instructions?:string}, apply=false): Promise<Response> {
+    const response = await fetch('/api/environment/instructions' + (apply ? '/apply' : ''), {
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
@@ -29,13 +32,25 @@ export function createInstructionsPort(onDisconnect: () => void): InstructionsPo
         data.revision < 0 || typeof data.instructions !== 'string' || data.instructions.length > 32768) {
       throw new Error('Invalid instructions response');
     }
-    return { revision: data.revision, instructions: data.instructions };
+    if (data.appliedInstructionsRevision !== undefined &&
+        (!Number.isSafeInteger(data.appliedInstructionsRevision) || data.appliedInstructionsRevision < 0 || data.canApply !== true)) {
+      throw new Error('Invalid applied instructions response');
+    }
+    return {
+      revision: data.revision, instructions: data.instructions,
+      ...(data.canApply === true ? { canApply: true as const } : {}),
+      ...(data.appliedInstructionsRevision === undefined ? {} : { appliedInstructionsRevision: data.appliedInstructionsRevision }),
+    };
   }
 
   return {
     async read() { return project(await request()); },
     async save(draft) {
-      const response = await request(draft);
+      const response = await request({revision:draft.revision,instructions:draft.instructions});
+      return response.status === 409 ? { state: 'conflict' } : { state: 'saved', draft: await project(response) };
+    },
+    async apply(revision) {
+      const response = await request({revision}, true);
       return response.status === 409 ? { state: 'conflict' } : { state: 'saved', draft: await project(response) };
     },
   };

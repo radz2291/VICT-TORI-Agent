@@ -33,11 +33,14 @@ test('native Conversation uses the authenticated workspace transport without a l
   assert.deepEqual(await dispatch(send), { ok: true });
   nextStatus = 409;
   await assert.rejects(dispatch(stop), /Workspace request rejected/);
+  nextStatus = 413;
+  assert.deepEqual(await dispatch(send),{ok:false,code:'BODY_TOO_LARGE'});
   nextStatus = 401;
   await assert.rejects(dispatch(send), WorkspaceDisconnected);
   assert.deepEqual(posts, [
     { action: 'native-conversation', ...send },
     { action: 'native-conversation', ...stop },
+    { action: 'native-conversation', ...send },
     { action: 'native-conversation', ...send },
   ]);
 });

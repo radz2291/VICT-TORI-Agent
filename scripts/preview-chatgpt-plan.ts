@@ -93,7 +93,16 @@ async function startWorkspace(accessToken: string, expiresAt: number, catalog:re
       })():undefined;
       planSelection=makeToriPlanSelection({catalog,expiresAt,
         createModel:modelId=>factory({modelId,resolveAccessToken,
-          ...(providerSummary?.route.model===modelId?{summarySource:providerSummary.source}:{}),
+          ...(providerSummary?.route.model===modelId?{
+            summarySource:providerSummary.source,
+            onSummaryDiagnostic(report){
+              // Only fixed outcome labels and event counts cross this explicit test boundary.
+              const {request,terminal,identityConfirmed,rawEvents,summaryEvents,summaryEventsBeforeIdentity,
+                summaryTextDoneEvents,matchedDeltas,filter}=report;
+              process.stdout.write('TORI_SUMMARY_DIAGNOSTIC '+JSON.stringify({request,terminal,identityConfirmed,
+                rawEvents,summaryEvents,summaryEventsBeforeIdentity,summaryTextDoneEvents,matchedDeltas,filter})+'\n');
+            },
+          }:{}),
         })});
       runtime=await openNativePlanConversationQualification({directory,vaultKey,planSelection,providerSummary});
       if(!runtime.installedConversation||!runtime.modelSelection) {
@@ -112,7 +121,7 @@ async function startWorkspace(accessToken: string, expiresAt: number, catalog:re
   } catch(error) {planSelection?.revoke();throw error;}
   finally { vaultKey.fill(0); }
   try {
-    const workspace = await startLocalWorkspaceServer({assetsDir,
+    const workspace = await startLocalWorkspaceServer({assetsDir,instructions:runtime.instructions,
       ...(nativeConversation && runtime.inspectNative?{inspectNative:runtime.inspectNative}:{}),
       createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'chatgpt-plan',
         ...(nativeConversation?{installedConversation:runtime.installedConversation,modelSelection:runtime.modelSelection}:{}),

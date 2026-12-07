@@ -18,3 +18,26 @@ test('approved content streams in its segment and is cleared on reconnect or Sto
   assert.equal(parseBrowserReasoning(JSON.stringify({...base,kind:'delta',text:'ok',raw:'secret'})),undefined);
   assert.deepEqual(parseBrowserReasoning(JSON.stringify({...base,kind:'delta',text:'ok'})),{...base,kind:'delta',text:'ok'});
 });
+
+test('preserves a full approved segment through the browser parser and marks interruptions',()=>{
+  const base={turnId:'turn',segmentId:'summary'};
+  let state=acceptReasoning(undefined,'turn',{...base,kind:'start',displayKind:'summary'});
+  const chunks=['A'.repeat(4_096),'β'.repeat(4_096),'🙂'.repeat(2_048),'Z'.repeat(4_090)+' exact'];
+  for(const text of chunks){
+    const frame=parseBrowserReasoning(JSON.stringify({...base,kind:'delta',text}));
+    assert.ok(frame);
+    state=acceptReasoning(state,'turn',frame);
+  }
+  const full=chunks.join('');
+  assert.equal(full.length,16_384);
+  assert.equal(state?.segment?.text,full);
+  const interrupted=acceptReasoning(state,'turn',{...base,kind:'end',outcome:'interrupted'});
+  assert.equal(interrupted?.segment?.running,false);
+  assert.equal(interrupted?.segment?.interrupted,true);
+  assert.equal(interrupted?.segment?.text,full);
+  const complete=acceptReasoning(state,'turn',{...base,kind:'end',outcome:'completed'});
+  assert.equal(complete?.segment?.running,false);
+  assert.equal(complete?.segment?.interrupted,undefined);
+  assert.equal(parseBrowserReasoning(JSON.stringify({...base,kind:'delta',text:'x'.repeat(4_097)})),undefined);
+  assert.equal(acceptReasoning(interrupted,'turn',{...base,kind:'delta',text:'late'}),interrupted);
+});

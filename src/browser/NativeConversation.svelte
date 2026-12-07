@@ -50,11 +50,15 @@
   // scope cannot unlock the current composer.
   const pendingScopes = new SvelteSet<string>();
   let draftText = '';
+  let oversizedAt = $state<string>();
   let resetSignal = $state<symbol>();
   const sendAttempts = new Map<string, string>();
 
   function onStateChange(key: string, value: UiValue) {
-    if (key === 'message' && typeof value === 'string') draftText = value;
+    if (key === 'message' && typeof value === 'string') {
+      draftText = value;
+      if(oversizedAt===scopeKey)oversizedAt=undefined;
+    }
   }
   let stateValues = $derived({
     transcriptData: selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',
@@ -87,7 +91,14 @@
     pendingScopes.add(occurrence);
     try {
       const result = await host(intent);
-      if (result?.ok !== true) return denied;
+      if (result?.ok !== true) {
+        if(attempt!==undefined&&occurrence===scopeKey&&result?.code==='BODY_TOO_LARGE'){
+          // The host rejected the body before admission; don't reset or shorten the draft.
+          sendAttempts.delete(attempt);
+          oversizedAt=occurrence;
+        }
+        return denied;
+      }
       if (attempt !== undefined) {
         sendAttempts.delete(attempt);
         if (intent.actionId === 'tori.conversation.send' && occurrence === scopeKey && intent.text === draftText.trim()) {
@@ -109,6 +120,7 @@
 
 {#if selected}
   {#key scopeKey}
+    {#if oversizedAt===scopeKey}<p role="alert">This message is too large to send. Your draft is unchanged. Split it into smaller messages.</p>{/if}
     <DocumentHost
       plan={selected.document.plan}
       localState={selected.document.localState}

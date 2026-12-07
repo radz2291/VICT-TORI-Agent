@@ -166,6 +166,7 @@
               {#key reasoning.segment.id}
                 <section aria-label={reasoning.segment.title}><Reasoning text={reasoning.segment.text} title={reasoning.segment.title} running={reasoning.segment.running} markdown={false} /></section>
               {/key}
+              {#if reasoning.segment.interrupted}<p role="status">This reasoning was interrupted and is incomplete.</p>{/if}
             {/if}
           {/if}
           {#if view.run.activity.length}

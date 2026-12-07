@@ -117,8 +117,9 @@ export async function startLocalWorkspaceServer(options: {
   createWorkspacePort: (sessionId: string) => LocalWorkspacePort | Promise<LocalWorkspacePort>;
   // Explicit narrow owner port, not the settings repository or credential vault.
   instructions?: {
-    view(): Promise<{revision:number;instructions:string}>;
-    setInstructions(revision:number,instructions:string): Promise<{revision:number;instructions:string}>;
+    view(): Promise<{revision:number;instructions:string;appliedInstructionsRevision?:number}>;
+    setInstructions(revision:number,instructions:string): Promise<{revision:number;instructions:string;appliedInstructionsRevision?:number}>;
+    applyInstructions?(revision:number): Promise<{revision:number;instructions:string;appliedInstructionsRevision?:number}>;
   };
   port?: number;
 }) {
@@ -195,12 +196,20 @@ export async function startLocalWorkspaceServer(options: {
       return;
     }
 
-    if (raw === '/api/environment/instructions' && options.instructions) {
+    if ((raw === '/api/environment/instructions' || raw === '/api/environment/instructions/apply') && options.instructions) {
       const settings = options.instructions;
-      const project = ({revision,instructions}:{revision:number;instructions:string}) => ({revision,instructions});
-      if (req.method === 'GET') { respond(res, 200, project(await settings.view())); return; }
+      const isApply = raw.endsWith('/apply');
+      if (isApply && !settings.applyInstructions) { respond(res, 404, { error: 'NOT_FOUND' }); return; }
+      const project = ({revision,instructions,appliedInstructionsRevision}:Awaited<ReturnType<typeof settings.view>>) => ({
+        revision,instructions,
+        ...(settings.applyInstructions ? {
+          canApply:true,
+          ...(appliedInstructionsRevision === undefined ? {} : { appliedInstructionsRevision }),
+        } : {}),
+      });
+      if (!isApply && req.method === 'GET') { respond(res, 200, project(await settings.view())); return; }
       if (req.method !== 'POST') {
-        res.setHeader('Allow', 'GET, POST'); respond(res, 405, { error: 'INVALID_METHOD' }); return;
+        res.setHeader('Allow', isApply ? 'POST' : 'GET, POST'); respond(res, 405, { error: 'INVALID_METHOD' }); return;
       }
       if (req.headers.origin !== origin) { respond(res, 403, { error: 'INVALID_ORIGIN' }); return; }
       if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) {
@@ -216,11 +225,18 @@ export async function startLocalWorkspaceServer(options: {
         res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_SETTINGS' }); return;
       }
       const {revision,instructions} = body as Record<string,unknown>;
-      if (Object.keys(body).length !== 2 || typeof revision !== 'number' || !Number.isSafeInteger(revision) ||
-          revision < 0 || typeof instructions !== 'string' || instructions.length > 32768 || instructions.includes('\0')) {
+      if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 ||
+          (isApply ? Object.keys(body).length !== 1 : Object.keys(body).length !== 2 ||
+            typeof instructions !== 'string' || instructions.length > 32768 || instructions.includes('\0'))) {
         res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_SETTINGS' }); return;
       }
-      try { respond(res, 200, project(await settings.setInstructions(revision,instructions))); }
+      try {
+        if (isApply && settings.applyInstructions) {
+          respond(res, 200, project(await settings.applyInstructions(revision)));
+        } else if (!isApply && typeof instructions === 'string') {
+          respond(res, 200, project(await settings.setInstructions(revision,instructions)));
+        } else respond(res, 404, { error: 'NOT_FOUND' });
+      }
       catch (error) {
         if (error instanceof SettingsError && error.code === 'TORI_SETTINGS_STALE') {
           respond(res, 409, { error: 'SETTINGS_CHANGED' }); return;

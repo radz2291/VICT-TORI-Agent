@@ -12,6 +12,8 @@ export class WorkspaceDisconnected extends Error {
 }
 
 /** Same-origin local host transport. Session credentials stay in the host's HttpOnly cookie. */
+class WorkspaceRequestTooLarge extends Error {}
+
 export function createHttpWorkspacePort(): WorkspacePort {
   const listeners = new Set<(view: WorkspaceView) => void>();
   const disconnected = new Set<() => void>();
@@ -34,6 +36,7 @@ export function createHttpWorkspacePort(): WorkspacePort {
       ...(action ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) } : {}),
     });
     if (response.status === 401) { disconnect(); throw new WorkspaceDisconnected(); }
+    if (response.status===413) throw new WorkspaceRequestTooLarge();
     if (!response.ok) throw new Error('Workspace request rejected');
     return await response.json() as WorkspaceView;
   };
@@ -83,8 +86,13 @@ export function createHttpWorkspacePort(): WorkspacePort {
     send: (text,request) => mutate({ action: 'send', text, ...request }),
     stop: () => mutate({ action: 'stop' }),
     async dispatchNativeConversation(request) {
-      await mutate({ action: 'native-conversation', ...request });
-      return { ok: true };
+      try {
+        await mutate({ action: 'native-conversation', ...request });
+        return { ok: true };
+      } catch(error) {
+        if(error instanceof WorkspaceRequestTooLarge)return {ok:false,code:'BODY_TOO_LARGE'};
+        throw error;
+      }
     },
   };
 }

@@ -3,7 +3,8 @@ import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts'
 export type ReasoningView = {
   readonly turnId:string;
   readonly unavailable:boolean;
-  readonly segment?:{readonly id:string;readonly title:string;readonly text:string;readonly running:boolean};
+  readonly segment?:{readonly id:string;readonly title:string;readonly text:string;readonly running:boolean;
+    readonly interrupted?:true};
 };
 
 export function acceptReasoning(current:ReasoningView|undefined, turnId:string, frame:BrowserReasoningFrame):ReasoningView|undefined {
@@ -19,8 +20,11 @@ export function acceptReasoning(current:ReasoningView|undefined, turnId:string, 
   const segment=same?.segment;
   if(!segment?.running||segment.id!==frame.segmentId)return same;
   if(frame.kind==='end')return frame.outcome==='cancelled'?undefined:
-    {turnId,unavailable,segment:{...segment,running:false}};
-  return {turnId,unavailable,segment:{...segment,text:(segment.text+frame.text).slice(0,16000)}};
+    {turnId,unavailable,segment:{...segment,running:false,
+      ...(frame.outcome==='interrupted'?{interrupted:true as const}:{})}};
+  // The authorized upstream producer already applies its explicit segment safety bound.
+  // Preserve all approved deltas exactly instead of clipping a second time in the browser.
+  return {turnId,unavailable,segment:{...segment,text:segment.text+frame.text}};
 }
 
 /** Same-origin event parser. Do not cast arbitrary parsed JSON to a display frame. */

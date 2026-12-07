@@ -34,6 +34,7 @@
   let saved = $state.raw<InstructionsDraft>();
   let draft = $state('');
   let busy = $state(false);
+  let applying = $state(false);
   let conflict = $state(false);
   let notice = $state('');
   let error = $state('');
@@ -61,6 +62,31 @@
       if (mounted) error = 'Could not load the saved draft. Try again.';
     } finally {
       if (mounted) busy = false;
+    }
+  }
+
+  async function apply() {
+    if (!port?.apply || !saved?.canApply || busy || conflict || dirty) return;
+    const revision = saved.revision;
+    busy = true;
+    applying = true;
+    notice = '';
+    error = '';
+    try {
+      const result = await port.apply(revision);
+      if (!mounted) return;
+      if (result.state === 'conflict') {
+        conflict = true;
+        error = 'The saved draft changed elsewhere. Reload it before applying.';
+      } else {
+        saved = result.draft;
+        draft = result.draft.instructions;
+        notice = 'Saved instructions applied. The next turn uses them.';
+      }
+    } catch {
+      if (mounted) error = 'Could not apply the saved instructions. Try again.';
+    } finally {
+      if (mounted) { applying = false; busy = false; }
     }
   }
 
@@ -114,13 +140,21 @@
       </div>
     {/if}
     {#if port}
-    <p id="draft-scope">Instructions are saved locally as a draft. They aren’t applied to a live model yet.</p>
+    <p id="draft-scope">
+      {saved?.canApply ? 'Save edits as a draft. Apply the saved draft to use it on the next turn.' :
+        "Instructions are saved locally as a draft. They aren't applied to a live model yet."}
+    </p>
     {#if saved}
       <form onsubmit={save}>
         <label for="agent-instructions">Tori instructions</label>
         <textarea id="agent-instructions" aria-describedby="draft-scope" bind:value={draft} maxlength={32768} rows="9" readonly={busy}></textarea>
         <div class="actions">
           <Button.Root type="submit" disabled={busy || conflict || !dirty}>{busy && !conflict ? 'Saving…' : 'Save draft'}</Button.Root>
+          {#if saved.canApply && port.apply}
+            <Button.Root type="button" onclick={apply} disabled={busy || conflict || dirty}>
+              {applying ? 'Applying.' : 'Apply saved instructions'}
+            </Button.Root>
+          {/if}
           {#if conflict}
             <Button.Root type="button" onclick={reload} disabled={busy}>Discard edits and load saved draft</Button.Root>
           {/if}

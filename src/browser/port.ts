@@ -41,7 +41,7 @@ export type NativeConversationRequest = (
   readonly projectionRevision: number;
 };
 
-export type NativeConversationDispatch = (request: NativeConversationRequest) => Promise<{ readonly ok: boolean }>;
+export type NativeConversationDispatch = (request: NativeConversationRequest) => Promise<{ readonly ok: boolean; readonly code?: 'BODY_TOO_LARGE' }>;
 
 export interface ModelSelectionView {
   readonly revision: number;
