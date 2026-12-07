@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdtempSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createInMemoryApplicationData, createNativeApplicationHost, prepareNativeAgentApplicationAssembly,
   type ApplicationRenderer, type NativeApplicationMount,
@@ -17,6 +18,7 @@ import { checked, scaffold } from '@victframework/scaffolder/composite';
 import { AGENT_PROFILE_SCHEMA, APPLICATION_RELEASE_SCHEMA } from '@victframework/sdk';
 import { createSqliteAgentControlStores } from '@victframework/store-sqlite';
 import { createToriAdmissionResolver } from './admission.ts';
+import { inspectNativeQualification } from './native-inspection.ts';
 import { openToriProductState } from './product-state.ts';
 
 const OFFLINE_AGENTS = Object.freeze([
@@ -37,25 +39,61 @@ type Route = {
   readonly createModel?: NativeModelFactory;
 };
 
-async function prepareMount(directory:string, context:{
-  appId:string; alias:string; name:string; agents:readonly {id:string; title:string}[];
-  route:Route; instructions:string;
-}) {
-  const {appId,alias,name,agents,route,instructions}=context;
-  const modules = agents.map((_agent,i) => i===0?'declarations/tori.yaml':'declarations/reviewer.yaml');
-  const refs = agents.map(({id})=>({id,revision:'1'}));
+const offlineDeclarationDirectory = fileURLToPath(new URL('../../declaration/', import.meta.url));
+
+function offlineSourceCapture(evidence:ReturnType<typeof checked>['sourceEvidence']){
+  const root=realpathSync(offlineDeclarationDirectory);
+  const permitted=new Set(evidence.files.map(source=>source.file));
+  return {
+    state:'saved' as const,evidence,
+    readFile(file:string){
+      if(!permitted.has(file)) return;
+      const path=join(root,file);
+      if(realpathSync(path)!==path) return;
+      const stat=lstatSync(path);
+      if(!stat.isFile() || stat.isSymbolicLink() || stat.size>512*1024) return;
+      return readFileSync(path,'utf8');
+    },
+  };
+}
+
+/**
+ * The temporary ChatGPT-plan probe is not the checked-in offline release.
+ * Its exact route can only be known after the launcher verifies model consent.
+ * Give the probe its own application identity and compile a separate declaration.
+ */
+function compilePlanQualification(directory:string, context:{appId:string; route:Route}) {
+  const {appId,route}=context;
+  const module='declarations/qualification.yaml';
   scaffold(directory,{
-    app:{format:'vict-composite@1',app:{id:appId,name,revision:'1',composition:{}},modules},
-    fragments:refs.map((ref,i)=>[modules[i]!,{
-      id:i===0?'tori':'reviewer',
-      ...(i===0?{routes:[{id:'home',path:'/',screenId:'fixture'}],
-        screens:[{id:'fixture',title:'Tori qualification fixture',layout:[]}]}:{}),
-      agents:[{schema:AGENT_PROFILE_SCHEMA,...ref,...common,
-        modelProfile:{id:route.createModel?'qualification-model':'fixture-model',revision:'1',provider:route.provider,routerModel:route.provider+'/'+route.modelId},
+    app:{format:'vict-composite@1',app:{id:appId,name:'Tori ChatGPT plan qualification',revision:'1',composition:{}},modules:[module]},
+    fragments:[[module,{
+      id:'qualification',
+      routes:[{id:'home',path:'/',screenId:'fixture'}],
+      screens:[{id:'fixture',title:'Tori qualification fixture',layout:[]}],
+      agents:[{schema:AGENT_PROFILE_SCHEMA,id:'tori',revision:'1',...common,
+        modelProfile:{id:'qualification-model',revision:'1',provider:route.provider,routerModel:route.provider+'/'+route.modelId},
         generation:{},turnPolicy:{maxSteps:1,maxToolCalls:0,onLimit:'fail-closed'},adapter:MASTRA_ADAPTER_COMPATIBILITY}],
-    }]),
+    }]],
   },{});
-  const {candidate,plan}=checked(directory,{});
+  return checked(directory,{});
+}
+
+async function prepareMount(context:{
+  appId:string; alias:string; agents:readonly {id:string; title:string}[];
+  route:Route; instructions:string; build:ReturnType<typeof checked>;
+}) {
+  const {appId,alias,agents,build,instructions,route}=context;
+  const {candidate,plan}=build;
+  if(candidate.declaration.id!==appId || candidate.assembly.agents.length!==agents.length ||
+    candidate.assembly.agents.some((profile,index)=>profile.id!==agents[index]?.id ||
+      profile.modelProfile.provider!==route.provider || profile.modelProfile.routerModel!==route.provider+'/'+route.modelId ||
+      profile.modelProfile.providerCredentialVar!==undefined) ||
+    candidate.assembly.workflows.length || candidate.assembly.triggers.length ||
+    candidate.assembly.contractRefs.length || candidate.assembly.capabilityRefs.length) {
+    throw new Error('TORI_FIXTURE_DECLARATION_MISMATCH');
+  }
+  const refs=candidate.assembly.agents.map(({id,revision})=>({id,revision}));
   const registry=new AgentProfileRegistry();
   registry.installArtifacts([
     {kind:'instructions',...common.instructions,text:instructions},
@@ -72,7 +110,7 @@ async function prepareMount(directory:string, context:{
   const noWorkflow=async()=>{throw new Error('TORI_FIXTURE_WORKFLOW_DENIED');};
   const mount:NativeApplicationMount={
     deploymentRef:alias,plan,renderer,dataAdapter,contracts:[],workflows:[],
-    releaseManifest:{schema:APPLICATION_RELEASE_SCHEMA,applicationId:appId,applicationRevision:'1',
+    releaseManifest:{schema:APPLICATION_RELEASE_SCHEMA,applicationId:appId,applicationRevision:candidate.declaration.revision,
       applicationVersion:plan.applicationVersion,renderer:{id:renderer.id,revision:renderer.revision},
       dataAdapter:{id:dataAdapter.id,revision:dataAdapter.revision},victCompatibility:'^0.1.0',
       activation:{kind:'policy',selection:'latest'}},
@@ -133,9 +171,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route){
   let control:ReturnType<typeof createSqliteAgentControlStores>|undefined;
   let memory:Awaited<ReturnType<typeof createDedicatedMastraStore>>|undefined;
   try {
-    const native=await prepareMount(mkdtempSync(join(options.directory,'native-release-')),{
-      appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',name:plan?'Tori ChatGPT plan qualification':'Tori local qualification fixture',
-      agents,route,instructions:plan?'You are Tori. Respond concisely to the owner. No external tools are enabled.':
+    const build=plan
+      ?compilePlanQualification(mkdtempSync(join(options.directory,'native-release-')),{appId,route})
+      :checked(offlineDeclarationDirectory,{});
+    const source=plan?undefined:offlineSourceCapture(build.sourceEvidence);
+    const native=await prepareMount({
+      appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
+      agents,route,build,instructions:plan?'You are Tori. Respond concisely to the owner. No external tools are enabled.':
         'Synthetic qualification only. No live provider or external tools.',
     });
     const controlPath=join(options.directory,database);
@@ -244,6 +286,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route){
     }
     return Object.freeze({
       agents, hub,
+      // Offline proof only: the temporary live qualification has its own generated release.
+      inspectNative:source===undefined?undefined:()=>inspectNativeQualification({
+        host:native.host,
+        expected:{appId,appVersion:build.plan.applicationVersion,
+          generation:native.selection.generation,releaseVersion:native.selection.releaseVersion},
+        source,isOpen:()=>!closed,
+      }),
       instructions:Object.freeze({
         view:()=>owner.settings.view(),
         setInstructions:(revision:number,instructions:string)=>owner.settings.setInstructions(revision,instructions),

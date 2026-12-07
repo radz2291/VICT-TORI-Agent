@@ -30,7 +30,9 @@ try{
 finally{vaultKey.fill(0);}
 try{
   const server=await startLocalWorkspaceServer({
-    assetsDir:join(varDir,'browser-build'),instructions:runtime.instructions,createWorkspacePort:createWorkspacePorts(reasoningPreview?withSyntheticBrowserReasoning(runtime):runtime,{qualificationMode:'synthetic'}),
+    assetsDir:join(varDir,'browser-build'),instructions:runtime.instructions,
+    ...(runtime.inspectNative ? { inspectNative: runtime.inspectNative } : {}),
+    createWorkspacePort:createWorkspacePorts(reasoningPreview?withSyntheticBrowserReasoning(runtime):runtime,{qualificationMode:'synthetic'}),
   });
   let closing=false;
   async function close(){

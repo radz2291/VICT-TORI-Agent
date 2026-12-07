@@ -1,0 +1,32 @@
+id: reviewer
+agents:
+  - schema: vict.agent-profile@1
+    id: tori.reviewer
+    revision: "1"
+    instructions:
+      id: tori.fixture.instructions
+      revision: "1"
+    memoryPolicy:
+      id: tori.fixture.memory
+      revision: "1"
+    modelProfile:
+      id: fixture-model
+      revision: "1"
+      provider: offline-fixture
+      routerModel: offline-fixture/deterministic-1
+    generation: {}
+    turnPolicy:
+      maxSteps: 1
+      maxToolCalls: 0
+      onLimit: fail-closed
+    adapter:
+      id: "@victframework/mastra"
+      revision: "6"
+      runtimePackages:
+        "@mastra/core": 1.64.0
+        "@mastra/memory": 1.28.2
+        "@mastra/libsql": 1.22.3
+        "@mastra/observability": 1.17.5
+purposes:
+  agent:tori.reviewer@1: Run an independent local Tori qualification turn so
+    isolation and selective Stop can be checked under the same VICT release.
