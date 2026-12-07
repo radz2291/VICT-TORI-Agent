@@ -17,6 +17,7 @@
   let pending = $state(false);
   let reasoning = $state.raw<ReasoningView>();
   let stoppedReasoningTurn: string|undefined;
+  let pendingSend: {sessionId:string;requestId:string;text:string}|undefined;
   let showEnvironment = $state(false);
   let openedEnvironment = $state(false);
   function openEnvironment() {
@@ -40,7 +41,7 @@
     let unsubscribe: (() => void) | undefined;
     try {
       unsubscribe = port.subscribe(accept, () => {
-        disconnected = true; view = undefined; draft = ''; error = ''; reasoning=undefined;
+        disconnected = true; view = undefined; draft = ''; error = ''; reasoning=undefined; pendingSend=undefined;
       }, frame=>{
         const run=view?.run;
         if(!mounted||disconnected||run?.phase!=='running'||run.id===stoppedReasoningTurn)return;
@@ -69,10 +70,14 @@
     const host = port;
     if (!host || !session || !agent || running) return;
     const sessionId = session.id;
+    const attempt = pendingSend?.sessionId===sessionId && pendingSend.text===text
+      ? pendingSend : {sessionId,requestId:crypto.randomUUID(),text};
+    pendingSend = attempt;
     void request(async () => {
-      await host.send(text);
+      await host.send(text,{sessionId,requestId:attempt.requestId});
+      if(pendingSend===attempt)pendingSend=undefined;
       if (view?.sessionId === sessionId && draft.trim() === text) draft = '';
-    }, 'Could not send the message. Your draft is still here.');
+    }, 'I couldn’t confirm your message was sent. Retry to check without sending it twice.');
   }
   function stop() {
     const host = port;

@@ -16,6 +16,11 @@ export interface WorkspaceView {
     tools: readonly { id: string; label: string; state: 'pending' | 'running' | 'completed' | 'error' | 'denied' }[];
   } | null;
 }
+export interface TurnSendRequest {
+  readonly sessionId:string;
+  readonly requestId:string;
+}
+
 export interface WorkspacePort {
   readonly instructions?: InstructionsPort;
   read(): Promise<WorkspaceView>;
@@ -24,6 +29,6 @@ export interface WorkspacePort {
   selectSession(id: string): Promise<void>;
   selectAgent(id: string): Promise<void>;
   /** Resolves on admission, not after the response. */
-  send(text: string): Promise<void>;
+  send(text: string, request?:TurnSendRequest): Promise<void>;
   stop(): Promise<void>;
 }

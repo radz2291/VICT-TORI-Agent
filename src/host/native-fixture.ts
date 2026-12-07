@@ -249,10 +249,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route){
         setInstructions:(revision:number,instructions:string)=>owner.settings.setInstructions(revision,instructions),
       }),
       sessions:()=>selectedSessions.map(({id,profileId,title})=>({id,profileId,title})),
-      async start(sessionId:string,text:string){
+      async start(sessionId:string,text:string,request?:{idempotencyKey:string}){
         const session=requireSession(sessionId);
         if(typeof text!=='string'||!text.trim()||text.length>8_000) throw new Error('TORI_FIXTURE_INPUT_INVALID');
-        return track(service.startTurn(actor,{threadId:session.threadId,input:text,idempotencyKey:randomUUID()}).then(result=>{
+        return track(service.startTurn(actor,{threadId:session.threadId,input:text,idempotencyKey:request?.idempotencyKey??randomUUID()}).then(result=>{
           track(result.outcomePromise);
           return result;
         }));

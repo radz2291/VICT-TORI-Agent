@@ -3,7 +3,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
-import type { WorkspacePort, WorkspaceView } from '../browser/port.ts';
+import type { TurnSendRequest, WorkspacePort, WorkspaceView } from '../browser/port.ts';
 import type { AgentReasoningScope } from '@victframework/contracts';
 import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
 import { drainBrowserReasoning } from './reasoning-browser-bridge.ts';
@@ -19,13 +19,19 @@ const TYPES: Record<string, string> = {
 const nonce = () => randomBytes(32).toString('base64url');
 
 type Action = { action: 'select-session' | 'select-agent'; id: string }
-  | { action: 'send'; text: string } | { action: 'stop' };
+  | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' };
 
 function actionFrom(input: unknown): Action | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const obj = input as Record<string, unknown>;
   const keys = Object.keys(obj);
   if (obj.action === 'stop' && keys.length === 1) return { action: 'stop' };
+  if (obj.action==='send' && keys.length===4 &&
+      typeof obj.text==='string' && obj.text.trim() && obj.text.length<=8000 &&
+      typeof obj.sessionId==='string' && /^[a-zA-Z0-9._:-]{1,128}$/.test(obj.sessionId) &&
+      typeof obj.requestId==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(obj.requestId)) {
+    return {action:'send',text:obj.text,request:{sessionId:obj.sessionId,requestId:obj.requestId}};
+  }
   if (keys.length !== 2) return;
   if ((obj.action === 'select-session' || obj.action === 'select-agent')
       && typeof obj.id === 'string' && obj.id.length <= 128 && /^[a-zA-Z0-9_.:-]+$/.test(obj.id)) {
@@ -181,7 +187,7 @@ export async function startLocalWorkspaceServer(options: {
         switch (action.action) {
           case 'select-session': await port.selectSession(action.id); break;
           case 'select-agent': await port.selectAgent(action.id); break;
-          case 'send': await port.send(action.text); break;
+          case 'send': await port.send(action.text,action.request); break;
           case 'stop': await port.stop(); break;
         }
         respond(res, 200, await port.read());

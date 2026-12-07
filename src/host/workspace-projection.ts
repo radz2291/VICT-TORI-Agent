@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { AgentTurnStartResult } from '@victframework/control';
 import type { AgentStreamHub, AgentTurnRecord } from '@victframework/runtime';
 import type { WorkspaceView } from '../browser/port.ts';
@@ -15,7 +15,7 @@ export interface WorkspaceRuntime {
   readonly agents:readonly {id:string;title:string}[];
   readonly hub:AgentStreamHub;
   history(sessionId:string):Promise<readonly Message[]>;
-  start(sessionId:string,text:string):Promise<AgentTurnStartResult>;
+  start(sessionId:string,text:string,request?:{idempotencyKey:string}):Promise<AgentTurnStartResult>;
   stop(sessionId:string,turnId:string):Promise<unknown>;
   subscribeReasoning?(turn:AgentTurnRecord,signal:AbortSignal):
     Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
@@ -33,6 +33,7 @@ interface Run {
   phase:RunView['phase'];
   tools:Map<string,Tool>;
   subscriberId:string;
+  request?:{id:string;digest:string};
 }
 const MAX_TEXT=48_000;
 
@@ -117,16 +118,29 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         if(!session)throw new Error('TORI_AGENT_UNAVAILABLE');
         selected=session.id;changed();
       },
-      async send(text){
+      async send(text,request){
         const id=selected;
-        if(id===null||!text.trim()||text.length>MAX_TEXT||starting.has(id)||runs.get(id)?.phase==='running')
-          throw new Error('TORI_TURN_UNAVAILABLE');
+        if(id===null||!text.trim()||text.length>MAX_TEXT||starting.has(id)||
+           (request!==undefined&&request.sessionId!==id)) throw new Error('TORI_TURN_UNAVAILABLE');
+        const previous=runs.get(id);
+        const digest=request?createHash('sha256').update(text).digest('hex'):undefined;
+        if(request&&previous?.request?.id===request.requestId){
+          if(previous.request.digest!==digest)throw new Error('TORI_TURN_UNAVAILABLE');
+          return;
+        }
+        if(previous?.phase==='running')throw new Error('TORI_TURN_UNAVAILABLE');
         starting.add(id);
         try{
           const baseline=await runtime.history(id);
-          const {turn,outcomePromise}=await runtime.start(id,text);
+          const {turn,outcomePromise}=await runtime.start(id,text,request?{idempotencyKey:request.requestId}:undefined);
+          if(turn.status==='completed'||turn.status==='failed'||turn.status==='cancelled'||turn.status==='blocked'){
+            // The durable retry was already settled. Do not replace a newer visible run.
+            changed();
+            return;
+          }
           const run:Run={turn,baseline,user:{id:turn.turnId+':user',role:'user',text},
-            answer:'',phase:'running',tools:new Map(),subscriberId:randomUUID()};
+            answer:'',phase:'running',tools:new Map(),subscriberId:randomUUID(),
+            ...(request&&digest?{request:{id:request.requestId,digest}}:{})};
           runs.set(id,run);changed();
           async function settle(settled:AgentTurnRecord|undefined){
             if(runs.get(id)!==run)return;

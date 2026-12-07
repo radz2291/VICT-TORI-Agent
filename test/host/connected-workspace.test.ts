@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -51,8 +51,14 @@ test('same-origin browser contract sends a real VICT fixture turn and persists h
       const original=await read();
       assert.doesNotMatch(JSON.stringify(original),/Private instruction/);
       assert.equal(original.qualificationMode,'synthetic');
-      const sent=await post({action:'send',text:'Verify the native connected workspace.'});
+      assert.ok(original.sessionId);
+      const attempted={action:'send',text:'Verify the native connected workspace.',
+        sessionId:original.sessionId,requestId:randomUUID()};
+      const sent=await post(attempted);
       assert.equal(sent.status,200);
+      // Discard the original body, as if its acknowledgement was lost.
+      await sent.body?.cancel();
+      assert.equal((await post(attempted)).status,200);
       let completed:WorkspaceView|undefined;
       const deadline=Date.now()+20_000;
       while(Date.now()<deadline){
@@ -63,9 +69,12 @@ test('same-origin browser contract sends a real VICT fixture turn and persists h
       assert.equal(completed?.run?.phase,'completed');
       assert.deepEqual(completed?.messages.map(m=>m.role),['user','assistant']);
       assert.match(completed?.messages[1]?.text??'',/offline qualification fixture/);
+      assert.equal((await post(attempted)).status,200);
+      assert.deepEqual((await read()).messages.map(m=>m.role),['user','assistant']);
       const other=original.sessions.find(s=>s.id!==original.sessionId);
       assert.ok(other);
       assert.equal((await post({action:'select-session',id:other.id})).status,200);
+      assert.notEqual((await post(attempted)).status,200);
       const isolated=await read();
       assert.equal(isolated.sessionId,other.id);
       assert.deepEqual(isolated.messages,[]);

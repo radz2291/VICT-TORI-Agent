@@ -21,8 +21,8 @@ export function withSyntheticBrowserReasoning(runtime:WorkspaceRuntime):Workspac
   return {
     agents:runtime.agents,hub:runtime.hub,
     sessions:()=>runtime.sessions(),history:id=>runtime.history(id),
-    async start(sessionId,text){
-      const result=await runtime.start(sessionId,text);
+    async start(sessionId,text,request){
+      const result=await runtime.start(sessionId,text,request);
       const {turn}=result;
       const scope={actorId:turn.actorId,threadId:turn.threadId,turnId:turn.turnId,streamId:turn.streamId,
         workspaceId:'tori.synthetic.qualification'};
