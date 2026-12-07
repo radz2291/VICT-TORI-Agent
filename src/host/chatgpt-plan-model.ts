@@ -38,6 +38,54 @@ const fail = (code: 'UNSUPPORTED' | 'AUTH_REQUIRED' | 'FAILED' | 'CANCELLED' | '
   new Error('TORI_CHATGPT_PLAN_' + code);
 const abortIfNeeded = (signal: AbortSignal) => { if (signal.aborted) throw fail('CANCELLED'); };
 
+
+const providerCategories = new Map([
+  ['rate_limit_exceeded', 'RATE_LIMIT'], ['server_error', 'SERVER_ERROR'],
+  ['invalid_prompt', 'INVALID_PROMPT'],
+  ['subscription_sharing_user_not_eligible', 'PLAN_INELIGIBLE'],
+  ['subscription_sharing_usage_limit_exceeded', 'PLAN_LIMIT'],
+  ['subscription_sharing_usage_unavailable', 'PLAN_USAGE_UNAVAILABLE'],
+  ['subscription_sharing_unsupported_capability', 'PLAN_UNSUPPORTED_INPUT'],
+  ['subscription_sharing_route_not_supported', 'PLAN_UNSUPPORTED_ROUTE'],
+  ['subscription_sharing_invalid_user', 'PLAN_INVALID_USER'],
+  ['subscription_sharing_user_unavailable', 'PLAN_USER_UNAVAILABLE'],
+  ['chatpass_v2_scope_not_authorized', 'PLAN_PERMISSION'],
+  ['chatpass_v2_invalid_authorization_context', 'PLAN_PERMISSION'],
+]);
+const classify = (code: unknown) =>
+  typeof code === 'string' ? providerCategories.get(code) ?? 'UNCLASSIFIED' : 'UNCLASSIFIED';
+
+/** Inspect only small JSON error responses, with a fixed read deadline.
+ * Never return body text, arbitrary fields, or exceptions from the provider. */
+async function readPlanFailure(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
+  const reader = body.getReader();
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(1_000)]);
+  const stop = () => { void reader.cancel().catch(() => {}); };
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let buffer = '';
+  let size = 0;
+  deadline.addEventListener('abort', stop, { once: true });
+  try {
+    while (!deadline.aborted) {
+      const next = await reader.read();
+      if (deadline.aborted) return undefined;
+      if (next.done) {
+        const parsed = obj(JSON.parse(buffer + decoder.decode()));
+        const error = obj(parsed?.error);
+        return error ? classify(error.code) : undefined;
+      }
+      size += next.value.byteLength;
+      if (size > 16_384) return undefined;
+      buffer += decoder.decode(next.value, { stream: true });
+    }
+  } catch {
+    return undefined;
+  } finally {
+    deadline.removeEventListener('abort', stop);
+    stop();
+    reader.releaseLock();
+  }
+}
 function textInput(call: Call): Array<{ role: Role; content: string }> {
   if (call.tools?.length || (call.toolChoice && !['auto', 'none'].includes(call.toolChoice.type)) ||
       (call.responseFormat && call.responseFormat.type !== 'text') ||
@@ -177,7 +225,14 @@ export function createChatGPTPlanModel(options: {
         report('TORI_PLAN_NON_STREAM_' + category);
       }
       report("TORI_PLAN_HTTP_" + response.status);
-      void response.body?.cancel().catch(() => {});
+
+      if (response.body && /^application\/(?:json|problem\+json)(?:\s*;|$)/i.test(contentType)) {
+        const category = await readPlanFailure(response.body, signal);
+        if (category) report('TORI_PLAN_PROVIDER_' + category);
+      } else {
+        void response.body?.cancel().catch(() => {});
+      }
+      abortIfNeeded(signal);
       if (response.status === 401 || response.status === 403) throw fail('AUTH_REQUIRED');
       throw fail('FAILED');
     }
@@ -213,10 +268,7 @@ export function createChatGPTPlanModel(options: {
         }
         if (event.type === 'response.failed' || event.type === 'error') {
           const error = obj(obj(event.response)?.error) ?? obj(event.error) ?? event;
-          const category = error.code === 'rate_limit_exceeded' ? 'RATE_LIMIT'
-            : error.code === 'server_error' ? 'SERVER_ERROR'
-            : error.code === 'invalid_prompt' ? 'INVALID_PROMPT'
-            : 'UNCLASSIFIED';
+          const category = classify(error.code);
           report('TORI_PLAN_PROVIDER_' + category);
           throw fail('FAILED');
         }

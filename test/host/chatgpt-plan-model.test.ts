@@ -145,6 +145,7 @@ test('emits only allowlisted diagnostics for HTTP 200 provider failures', async 
   for (const [code, category] of [
     ['rate_limit_exceeded', 'RATE_LIMIT'],
     ['server_error', 'SERVER_ERROR'],
+    ['subscription_sharing_usage_unavailable', 'PLAN_USAGE_UNAVAILABLE'],
     ['invalid_prompt', 'INVALID_PROMPT'],
     ['private-provider-canary', 'UNCLASSIFIED'],
   ]) {
@@ -166,7 +167,7 @@ test('emits only allowlisted diagnostics for HTTP 200 provider failures', async 
 });
 
 
-test('classifies a non-stream HTTP 200 response without reading its contents', async () => {
+test('classifies a malformed non-stream HTTP 200 response without exposing its contents', async () => {
   const diagnostics: string[] = [];
   const model = createChatGPTPlanModel({
     modelId, getAccessToken: async () => testToken,
@@ -196,6 +197,44 @@ test('diagnostics distinguish confirmed completion, explicit incomplete and a st
     assert.deepEqual(diagnostics, [
       'TORI_PLAN_DISPATCH', 'TORI_PLAN_EVENT_STREAM', 'TORI_PLAN_TEXT_STARTED', terminal,
       ...(terminal === 'TORI_PLAN_RESPONSE_COMPLETED' ? [] : ['TORI_CHATGPT_PLAN_FAILED']),
+    ]);
+  }
+});
+
+test('recognizes a documented plan denial in bounded JSON but never treats it as a reply', async () => {
+  const diagnostics: string[] = [];
+  const model = createChatGPTPlanModel({
+    modelId, getAccessToken: async () => testToken,
+    onDiagnostic: code => diagnostics.push(code),
+    fetch: async () => new Response(JSON.stringify({ error: {
+      code: 'subscription_sharing_usage_limit_exceeded', message: 'private message canary',
+      param: 'private parameter canary',
+    } }), { headers: { 'Content-Type': 'application/json' } }),
+  });
+  await assert.rejects(model.doStream({ prompt }), /^Error: TORI_CHATGPT_PLAN_FAILED$/);
+  assert.deepEqual(diagnostics, [
+    'TORI_PLAN_DISPATCH', 'TORI_PLAN_NON_STREAM_JSON', 'TORI_PLAN_HTTP_200',
+    'TORI_PLAN_PROVIDER_PLAN_LIMIT', 'TORI_CHATGPT_PLAN_FAILED',
+  ]);
+});
+
+test('does not expose an oversized, ambiguous or unrecognized JSON error envelope', async () => {
+  for (const [payload, category] of [
+    [{ error: { code: 'private-code-canary' } }, 'TORI_PLAN_PROVIDER_UNCLASSIFIED'],
+    [{ detail: 'private-detail-canary' }, undefined],
+    [{ error: { code: 'subscription_sharing_invalid_user', message: 'a'.repeat(17_000) } }, undefined],
+  ] as const) {
+    const diagnostics: string[] = [];
+    const model = createChatGPTPlanModel({
+      modelId, getAccessToken: async () => testToken, onDiagnostic: code => diagnostics.push(code),
+      fetch: async () => new Response(JSON.stringify(payload), {
+        status: 403, headers: { 'Content-Type': 'application/problem+json' },
+      }),
+    });
+    await assert.rejects(model.doStream({ prompt }), /^Error: TORI_CHATGPT_PLAN_AUTH_REQUIRED$/);
+    assert.deepEqual(diagnostics, [
+      'TORI_PLAN_DISPATCH', 'TORI_PLAN_HTTP_403', ...(category ? [category] : []),
+      'TORI_CHATGPT_PLAN_AUTH_REQUIRED',
     ]);
   }
 });
