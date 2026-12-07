@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import SettingsNotice from './SettingsNotice.svelte';
   import { Dialog } from '@victframework/ui-svelte/catalog/dialog';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import KeyRound from '@lucide/svelte/icons/key-round';
@@ -6,7 +8,7 @@
   import Plus from '@lucide/svelte/icons/plus';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import X from '@lucide/svelte/icons/x';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import { Select } from '@victframework/ui-svelte/catalog/select';
   import { Checkbox } from '@victframework/ui-svelte/catalog/checkbox';
@@ -16,6 +18,9 @@
   let view = $state.raw<ProviderConnectionsView>();
   let available = $state<boolean>();
   let busy = $state(false);
+  let detailHeading: HTMLHeadingElement | undefined = $state();
+  let listRoot: HTMLUListElement | undefined = $state();
+  let noticeKind = $state<'success'|'warning'>('success');
   let notice = $state('');
   let error = $state('');
   let addOpen = $state(false);
@@ -56,7 +61,22 @@
     confirmRemove = '';
   }
 
-  async function load() {
+  async function openConnection(id:string) {
+    selectConnection(id);
+    error = '';
+    await tick();
+    detailHeading?.focus();
+  }
+
+  async function backToConnections() {
+    const id=selectedId;
+    selectConnection('');
+    error = '';
+    await tick();
+    listRoot?.querySelector<HTMLElement>('[data-connection="'+CSS.escape(id)+'"]')?.focus();
+  }
+
+  async function load(showNotice = false) {
     if (busy) return;
     busy = true;
     error = '';
@@ -64,7 +84,8 @@
       const next = await port.read();
       view = next;
       available = !!next;
-      if (next) selectConnection(selectedId || next.defaultSelection?.connectionId || '', next);
+      if (next) selectConnection(selectedId, next);
+      if (next && showNotice) { noticeKind = 'success'; notice = 'Connections refreshed.'; }
     } catch {
       error = 'Could not load provider settings.';
     } finally { busy = false; }
@@ -79,24 +100,36 @@
   async function mutate(action: ProviderConnectionAction) {
     if (!view || busy) return;
     const revision = view.revision;
-    const viewBefore = new Set(view.connections.map(item=>item.id));
+
     busy = true;
     notice = '';
+    noticeKind = 'success';
     error = '';
     try {
       const result = await port.mutate(revision, action);
       view = result.view;
-      const added = action.action==='add' ? result.view.connections.find(item=>!viewBefore.has(item.id)) : undefined;
-      selectConnection(added?.id ?? selectedId, result.view);
+
+      selectConnection(selectedId, result.view);
       if (action.action === 'add') { addOpen = false; addLabel = ''; addRouteId = ''; addModels = []; }
+      if (result.check && result.check !== 'passed') {
+        noticeKind = 'warning';
+      } else if (result.cleanup === 'pending') {
+        noticeKind = 'warning';
+      }
       notice = result.check ? ({
         passed: 'Connection test passed.',
-        'invalid-credential': 'The provider did not accept this credential.',
-        unsupported: 'This connection does not support a test for that model.',
-        unavailable: 'The provider could not be reached for testing.',
-      })[result.check] : result.cleanup === 'pending'
-        ? 'Connection removed. Credential cleanup is pending.'
-        : 'Provider settings updated.';
+        'invalid-credential': 'The provider rejected this credential.',
+        unsupported: 'The selected model could not be verified.',
+        unavailable: 'The provider could not be reached.',
+      })[result.check] : {
+        add: 'Connection added.',
+        test: 'Connection test did not return a result.',
+        'set-enabled': action.action==='set-enabled' && action.enabled ? 'Connection enabled.' : 'Connection disabled.',
+        'set-models': 'Allowed models saved.',
+        rotate: 'Credential replaced.',
+        remove: result.cleanup==='pending' ? 'Connection removed. Credential cleanup is pending.' : 'Connection removed.',
+        'set-default': 'Default model updated.',
+      }[action.action];
     } catch {
       error = 'Could not update provider settings. Reload before trying again.';
     } finally { busy = false; }
@@ -135,11 +168,13 @@
 </script>
 
 {#if active && view}
-  <section class="providers" aria-labelledby="provider-connections-title">
+  <section class="providers" aria-label="Provider connections">
+    <SettingsNotice message={notice} kind={noticeKind} dismiss={() => notice = ''} />
+    {#if !connection}
     <div class="provider-header">
-      <div><h2 id="provider-connections-title">Provider connections</h2><p>Connect a provider and choose a model for new messages.</p></div>
+      <div><h2 id="provider-connections-title">Provider connections</h2></div>
       <div class="header-actions">
-        <Button.Root type="button" class="provider-icon" aria-label="Refresh provider connections" title="Refresh connections" onclick={load} disabled={busy}><RefreshCw size={16} aria-hidden="true" /></Button.Root>
+        <Button.Root type="button" class="provider-icon" aria-label="Refresh provider connections" title="Refresh connections" onclick={() => load(true)} disabled={busy}><RefreshCw size={16} aria-hidden="true" /></Button.Root>
         {#if manualRoutes.length}
           <Dialog.Root bind:open={addOpen}>
             <Dialog.Trigger class="provider-primary" disabled={busy}><Plus size={16} aria-hidden="true" /> Add connection</Dialog.Trigger>
@@ -179,7 +214,7 @@
         {/if}
       </div>
     </div>
-    {#if notice}<p class="provider-feedback" role="status">{notice}</p>{/if}
+
     {#if error && !addOpen}<p class="provider-feedback" role="alert">{error}</p>{/if}
     {#if view.canSignIn && port.beginSignIn}
       <div class="provider-method">
@@ -190,19 +225,22 @@
     {#if !view.connections.length}
       <div class="provider-empty"><Plug size={22} aria-hidden="true" /><div><strong>No connections yet</strong><p>Add a connection to start chatting.</p></div></div>
     {:else}
-      <ul class="provider-list" aria-label="Saved connections">
+      <ul class="provider-list" aria-label="Saved connections" bind:this={listRoot}>
         {#each view.connections as item (item.id)}
           <li>
-            <Button.Root type="button" class="provider-row" aria-pressed={item.id===selectedId} onclick={() => selectConnection(item.id)} disabled={busy}>
-              <span class="method-title"><Plug size={16} aria-hidden="true" /><span><strong>{item.label}</strong><small>{providerLabel(item.routeId)}</small></span></span>
+            <Button.Root type="button" class="provider-row" data-connection={item.id} onclick={() => openConnection(item.id)} disabled={busy}>
+              <span class="method-title"><Plug size={16} aria-hidden="true" /><span><span class="connection-label">{item.label}</span><small>{providerLabel(item.routeId)}</small></span></span>
               <span class="row-trailing"><span class="provider-badge" class:enabled={item.enabled}>{view.defaultSelection?.connectionId===item.id ? 'Default' : item.enabled ? 'Enabled' : 'Disabled'}</span><ChevronRight size={16} aria-hidden="true" /></span>
             </Button.Root>
           </li>
         {/each}
       </ul>
-      {#if connection}
+    {/if}
+    {:else}
+        <Button.Root type="button" class="provider-back" onclick={backToConnections} disabled={busy}><ArrowLeft size={15} aria-hidden="true" /> All connections</Button.Root>
+        {#if error}<p class="provider-feedback" role="alert">{error}</p>{/if}
         <div class="connection-panel">
-          <div class="connection-heading"><h3>{connection.label}</h3>{#if view.defaultSelection?.connectionId===connection.id}<p>Default model: <strong>{view.defaultSelection.modelId}</strong></p>{/if}</div>
+          <div class="connection-heading"><h2 tabindex="-1" bind:this={detailHeading}>{connection.label}</h2>{#if view.defaultSelection?.connectionId===connection.id}<p>Default model: <strong>{view.defaultSelection.modelId}</strong></p>{/if}</div>
         <div class="row">
           <Button.Root type="button" disabled={busy} onclick={() => connection && mutate({action:'set-enabled',connectionId:connection.id,enabled:!connection.enabled})}>
             {connection.enabled ? 'Disable connection' : 'Enable connection'}
@@ -214,8 +252,8 @@
             <Button.Root type="button" disabled={busy} onclick={() => confirmRemove=connection?.id ?? ''}>Remove connection</Button.Root>
           {/if}
         </div>
-        <details>
-          <summary>Models, credential and test</summary>
+        <section class="connection-section" aria-label="Models and credentials">
+          <h3>Models and credentials</h3>
           {#if connectionRoute && connectionRoute.authorization !== 'sign-in'}
             <label for="provider-edit-models">Allowed models</label>
             <Select.Root type="multiple" bind:value={editModels} disabled={busy}>
@@ -243,10 +281,10 @@
           </Select.Root>
           <Button.Root type="button" disabled={busy || !connection.enabled || !connection.modelIds.includes(testModel)} onclick={() => connection?.enabled && connection.modelIds.includes(testModel) &&
             mutate({action:'test',connectionId:connection.id,modelId:testModel})}>Test connection</Button.Root>
-        </details>
+        </section>
         {#if connection.enabled && view.modes.length}
-          <details>
-            <summary>Default for new turns</summary>
+          <section class="connection-section" aria-label="Default for new messages">
+            <h3>Default for new messages</h3>
             <label for="provider-default-model">Model</label>
             <Select.Root type="single" value={defaultModel} onValueChange={(id) => { defaultModel=id; thinking=''; }} disabled={busy}>
               <Select.Trigger id="provider-default-model" aria-label="Default model">{defaultModel || 'Choose a model'}</Select.Trigger>
@@ -285,21 +323,20 @@
               </fieldset>
             {/if}
             <Button.Root type="button" disabled={busy || !mode || !defaultModelSpec} onclick={setDefault} aria-label="Use as default">Use as default</Button.Root>
-          </details>
+          </section>
         {/if}
         </div>
-      {/if}
     {/if}
   </section>
 {:else if active && available !== false && error}
   <p role="alert">{error}</p>
-  <Button.Root type="button" onclick={load} disabled={busy}>Retry provider settings</Button.Root>
+  <Button.Root type="button" onclick={() => load(true)} disabled={busy}>Retry provider settings</Button.Root>
 {/if}
 
 <style>
   section.providers{display:grid;gap:.9rem;min-width:0;border:1px solid #e3e6de;border-radius:.9rem;background:#fff;padding:clamp(.85rem,3vw,1.25rem)}
   h2,h3,p{margin:0}
-  h2{font-size:1.05rem;letter-spacing:-.02em}h3{font-size:.95rem}
+  h2{font-size:1rem;font-weight:600}h3{font-size:.9rem;font-weight:580}
   .provider-header,.provider-method,.method-title,.row-trailing,.row,.header-actions{display:flex;align-items:center;gap:.65rem}
   .provider-header,.provider-method{justify-content:space-between;flex-wrap:wrap}
   .provider-header p,.provider-method p,.provider-empty p,.connection-heading p{font-size:.83rem;color:#646a61;margin-top:.2rem;line-height:1.45}
@@ -308,22 +345,17 @@
   .provider-list{list-style:none;padding:0;margin:0;display:grid;border:1px solid #e4e8e0;border-radius:.7rem;overflow:hidden}
   .provider-list li+li{border-top:1px solid #e4e8e0}
   .providers :global(.provider-row){display:flex;justify-content:space-between;gap:.6rem;min-height:3.5rem;width:100%;padding:.6rem .75rem;box-shadow:none;border:0;border-radius:0;background:#fff;color:#252b25;text-align:left}
-  .providers :global(.provider-row[aria-pressed=true]){background:#f2f6ef}
   .providers :global(.provider-row:focus-visible){outline-offset:-3px}
   .method-title{min-width:0}.method-title small{display:block;font-size:.73rem;color:#646a61}
-  .method-title strong,.connection-heading h3{overflow-wrap:anywhere}
+  .connection-label,.connection-heading h2{overflow-wrap:anywhere}.connection-label{font-weight:550}
   .row-trailing{flex:none}
   .provider-badge{display:inline-flex;font-weight:600;font-size:.68rem;padding:.15rem .45rem;border-radius:1rem;background:#eff0ec;color:#535a51}
   .provider-badge.enabled{background:#e6efe4;color:#2d593a}
-  .connection-panel{display:grid;gap:.6rem;padding:.85rem;border:1px solid #e4e8e0;border-radius:.7rem;min-width:0}
+  .connection-panel{display:grid;gap:.85rem;min-width:0}.connection-section{display:grid;gap:.5rem;border-top:1px solid #e8ebe5;padding-top:.85rem}.providers :global(.provider-back){width:fit-content;display:inline-flex;gap:.4rem;align-items:center;background:transparent;color:#425044;border:0;box-shadow:none;padding:0 .25rem}
   .connection-heading{padding-bottom:.25rem}
   .provider-feedback{border-radius:.55rem;background:#f1f5ef;padding:.55rem .65rem;font-size:.85rem}
   .row{flex-wrap:wrap}
-  details,form,fieldset{display:grid;gap:.6rem;min-width:0}
-  details{border-top:1px solid #edf0ea;padding-top:.25rem}
-  summary{cursor:pointer;width:fit-content;font-weight:610;font-size:.87rem;padding-block:.45rem}
-  details[open] > summary{margin-block-end:.4rem}
-  details > :global(:not(summary)){margin-block-end:.3rem}
+  form,fieldset{display:grid;gap:.6rem;min-width:0}
   label{font-size:.83rem;font-weight:580}
   input{box-sizing:border-box;width:100%;padding:.55rem .65rem;border:1px solid #c3cac0;border-radius:.5rem;font:inherit}
   [role="alert"]{color:#8a250c}

@@ -2,6 +2,7 @@
   import { Tabs } from '@victframework/ui-svelte/catalog/tabs';
   import Bot from '@lucide/svelte/icons/bot';
   import Plug from '@lucide/svelte/icons/plug';
+  import SettingsNotice from './SettingsNotice.svelte';
   import ProviderConnections from './ProviderConnections.svelte';
   import type { ProviderConnectionsPort } from './provider-connections-port';
   import { onMount } from 'svelte';
@@ -126,10 +127,7 @@
 
 <ControlScope>
   <section class="settings" aria-label="Workspace settings">
-    <div class="settings-intro">
-      <h2>Workspace settings</h2>
-      <p>Choose the models Tori can use and how it should work with you.</p>
-    </div>
+
     <Tabs.Root bind:value={section}>
       <Tabs.List aria-label="Settings sections" class="settings-tabs">
         {#if providerConnections || modelSelection}
@@ -194,7 +192,7 @@
       <Button.Root type="button" onclick={reload}>Try again</Button.Root>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
-    {#if notice}<p role="status">{notice}</p>{/if}
+    <SettingsNotice message={notice} dismiss={() => notice = ''} />
     </section>
         </Tabs.Content>
       {/if}
@@ -204,13 +202,11 @@
 
 <style>
     .settings{display:grid;gap:1.15rem}
-  .settings-intro h2{font-size:clamp(1.55rem,4vw,2rem);letter-spacing:-.05em;font-weight:650}
-  .settings-intro p{margin:.35rem 0 0;color:#62675f;font-size:.9rem;line-height:1.45}
   .settings :global(.settings-tabs){display:flex;gap:.35rem;border-bottom:1px solid #e2e5dd;margin-bottom:1rem;overflow-x:auto;background:transparent;padding:0}
   .settings :global(.settings-tabs [data-tabs-trigger]){display:inline-flex;gap:.45rem;align-items:center;justify-content:center;min-height:2.6rem;width:auto;flex:none;padding:.55rem .75rem;border:0;border-radius:.45rem .45rem 0 0;background:transparent;box-shadow:none;color:#646961;font-size:.84rem;white-space:nowrap}
   .settings :global(.settings-tabs [data-state="active"]){box-shadow:inset 0 -2px #34483a;color:#243127;font-weight:650}
   .settings :global(.settings-panel:not([hidden])){display:grid;gap:.8rem;min-width:0}
-  @media(max-width:420px){.settings-intro p{max-width:34ch}.settings :global(.settings-tabs [data-tabs-trigger]){font-size:.8rem;padding-inline:.55rem}}
+  @media(max-width:420px){.settings :global(.settings-tabs [data-tabs-trigger]){font-size:.8rem;padding-inline:.55rem}}
   .instructions-card,.model-setting{box-sizing:border-box;border:1px solid #e4e5df;border-radius:.85rem;background:#fff;padding:1rem 1.15rem;min-width:0}
   h2{margin:0;font-size:1rem;letter-spacing:-.015em}
   #draft-scope{color:#4b5753;margin:.45rem 0 1.3rem}
