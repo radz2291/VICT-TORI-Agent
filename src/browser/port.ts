@@ -1,7 +1,50 @@
+import type { UiLocalStateDecl, UiRenderPlan } from '@victframework/ui';
 import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
 import type { InstructionsPort } from './instructions-port';
 
+export interface NativeConversationRelease {
+  readonly applicationVersion: string;
+  readonly selectionOccurrence: string;
+  readonly conversationSourceDigest: string;
+}
+
+export interface NativeConversationDocument {
+  readonly release: NativeConversationRelease;
+  readonly plan: UiRenderPlan;
+  readonly localState: Readonly<Record<string, UiLocalStateDecl>>;
+}
+
+export interface NativeConversationProjection {
+  readonly release: NativeConversationRelease;
+  readonly sessionId: string;
+  readonly revision: number;
+  readonly activeRunId: string | null;
+  /** Authorized public transcript, not raw provider events. */
+  readonly transcriptData: string;
+  readonly canSend: boolean;
+  readonly canStop: boolean;
+}
+
+export interface NativeConversationView {
+  readonly mode: 'required';
+  readonly release?: NativeConversationRelease;
+  readonly document?: NativeConversationDocument;
+  readonly projection?: NativeConversationProjection;
+}
+
+export type NativeConversationRequest = (
+  | { readonly actionId: 'tori.conversation.send'; readonly text: string; readonly requestId: string }
+  | { readonly actionId: 'tori.conversation.stop'; readonly runId: string }
+) & {
+  readonly release: NativeConversationRelease;
+  readonly sessionId: string;
+  readonly projectionRevision: number;
+};
+
+export type NativeConversationDispatch = (request: NativeConversationRequest) => Promise<{ readonly ok: boolean }>;
+
 export interface WorkspaceView {
+  readonly nativeConversation?: NativeConversationView;
   revision: number;
   qualificationMode?: 'synthetic' | 'chatgpt-plan';
   sessions: readonly { id: string; title: string }[];
@@ -23,6 +66,7 @@ export interface TurnSendRequest {
 
 export interface WorkspacePort {
   readonly instructions?: InstructionsPort;
+  readonly dispatchNativeConversation?: NativeConversationDispatch;
   read(): Promise<WorkspaceView>;
   subscribe(onView: (view: WorkspaceView) => void, onDisconnected?: () => void,
     onReasoning?: (frame:BrowserReasoningFrame|null)=>void): () => void;

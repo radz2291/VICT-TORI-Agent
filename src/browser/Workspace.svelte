@@ -5,6 +5,7 @@
   import { ControlScope } from '@victframework/ui-svelte';
   import { Select } from '@victframework/ui-svelte/catalog/select';
   import { Button } from '@victframework/ui-svelte/catalog/button';
+  import NativeConversation from './NativeConversation.svelte';
   import Environment from './Environment.svelte';
   import { acceptReasoning, type ReasoningView } from './reasoning-view';
   import type { WorkspacePort, WorkspaceView } from './port';
@@ -12,6 +13,7 @@
   let { port }: { port?: WorkspacePort } = $props();
   let view = $state.raw<WorkspaceView>();
   let error = $state('');
+  let nativeConversationRequired = $state(false);
   let disconnected = $state(false);
   let draft = $state('');
   let pending = $state(false);
@@ -35,6 +37,7 @@
       if (!mounted || disconnected || (view && next.revision <= view.revision)) return;
       if (view?.sessionId !== next.sessionId) draft = '';
       if(next.run?.id!==view?.run?.id||next.run?.phase!=='running')reasoning=undefined;
+      if (next.nativeConversation !== undefined) nativeConversationRequired = true;
       view = next;
     };
     const fail = () => { if (mounted && !disconnected && !view) error = 'Could not open your private workspace.'; };
@@ -128,6 +131,21 @@
     {/if}
     <div class="desk" class:surfaceHidden={showEnvironment}>
       <div class="thread">
+        {#if nativeConversationRequired}
+          {@const native = view.nativeConversation}
+          {@const projection = native?.mode === 'required' &&
+            native.projection?.revision === view.revision &&
+            native.projection.sessionId === view.sessionId &&
+            native.projection.activeRunId === (running ? view.run?.id : null)
+            ? native.projection : undefined}
+          <NativeConversation
+            release={native?.release}
+            document={native?.document}
+            {projection}
+            agentId={view.agentId}
+            hostDispatch={port.dispatchNativeConversation}
+          />
+        {:else}
         <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'Start with a message.' : 'Choose a conversation to begin.'}>
           {#snippet composer()}
             {#if session && agent}
@@ -137,6 +155,7 @@
             {/if}
           {/snippet}
         </Conversation>
+        {/if}
       </div>
       {#if view.run}
         <aside class="run vict-ai" aria-label="Current response details">

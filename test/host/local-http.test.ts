@@ -8,9 +8,10 @@ import { renderPlanReadyPage } from '../../src/host/chatgpt-plan-return.ts';
 import { startLocalWorkspaceServer } from '../../src/host/local-http.ts';
 import { AgentReasoningLiveHub } from '@victframework/runtime';
 import { AGENT_REASONING_SCHEMA } from '@victframework/contracts';
-import type { WorkspaceView } from '../../src/browser/port.ts';
+import type { NativeConversationRequest, WorkspaceView } from '../../src/browser/port.ts';
 
-async function setup(t: TestContext, inspectNative?: Parameters<typeof startLocalWorkspaceServer>[0]["inspectNative"]) {
+async function setup(t: TestContext, inspectNative?: Parameters<typeof startLocalWorkspaceServer>[0]["inspectNative"],
+  dispatchInstalledConversation?: (request: NativeConversationRequest) => Promise<boolean>) {
   const root = mkdtempSync(join(tmpdir(), 'tori-local-http-test-'));
   mkdirSync(join(root, 'assets'));
   writeFileSync(join(root, 'index.html'), '<title>Synthetic Tori test</title>');
@@ -27,6 +28,7 @@ async function setup(t: TestContext, inspectNative?: Parameters<typeof startLoca
       for (const listen of listeners) listen(view);
     };
     return {
+      ...(dispatchInstalledConversation ? { dispatchInstalledConversation } : {}),
       read: async () => view,
       subscribe: (receive) => { listeners.add(receive); return () => { listeners.delete(receive); unsubscribeCount++; }; },
       selectSession: async (id) => publish({sessionId: id}),
@@ -309,4 +311,33 @@ test('native inspection is opt-in, authenticated, read-only and rejects stale ev
   const ordinary = await setup(t);
   const ordinaryCookie = await ordinary.authorize(ordinary.host.bootstrapUrl);
   assert.equal((await ordinary.get(ordinaryCookie, path)).status, 404);
+});
+
+test('native required transport refuses legacy shortcuts and accepts only the exact authenticated envelope', async (t) => {
+  const accepted: NativeConversationRequest[] = [];
+  const { host, authorize, post } = await setup(t, undefined, async request => {
+    if (request.sessionId !== 'private-session') return false;
+    accepted.push(request);
+    return true;
+  });
+  const cookie = await authorize(host.bootstrapUrl);
+  const base = { action:'native-conversation', sessionId:'private-session', projectionRevision:8,
+    release:{applicationVersion:'v1_abcd',selectionOccurrence:'selection-1',conversationSourceDigest:'v1_source'} };
+  const send = { ...base, actionId:'tori.conversation.send', text:'exact text',
+    requestId:'0c31a454-dda9-4cf4-b624-8c1096c4ff35' };
+  const stop = { ...base, actionId:'tori.conversation.stop', runId:'run-1' };
+  const status = (value:unknown) => post(cookie,value,host.origin).then(response=>response.status);
+  assert.equal(await post(undefined,send,host.origin).then(response=>response.status),401);
+  assert.equal(await post(cookie,send,'http://unrelated.invalid').then(response=>response.status),403);
+  assert.equal(await status({action:'send',text:'legacy'}),409);
+  assert.equal(await status({action:'stop'}),409);
+  assert.equal(await status({...send,actorId:'browser-claim'}),400);
+  assert.equal(await status({...send,release:{...base.release,actorId:'browser-claim'}}),400);
+  assert.equal(await status({...send,requestId:'invalid'}),400);
+  assert.equal(await status({...stop,projectionRevision:-1}),400);
+  assert.equal(await status({...stop,sessionId:'wrong-session'}),409);
+  assert.deepEqual(accepted,[]);
+  assert.equal(await status(send),200);
+  assert.equal(await status(stop),200);
+  assert.deepEqual(accepted.map(({actionId})=>actionId),[send.actionId,stop.actionId]);
 });

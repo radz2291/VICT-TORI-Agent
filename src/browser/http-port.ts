@@ -1,11 +1,11 @@
-import type { TurnSendRequest, WorkspacePort, WorkspaceView } from './port';
-import { createInstructionsPort } from './instructions-port';
-import { parseBrowserReasoning } from './reasoning-view';
+import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from './port';
+import { createInstructionsPort } from './instructions-port.ts';
+import { parseBrowserReasoning } from './reasoning-view.ts';
 import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
 
 const endpoint = '/api/workspace';
 type Action = { action: 'select-session' | 'select-agent'; id: string } |
-  ({ action: 'send'; text: string } & Partial<TurnSendRequest>) | { action: 'stop' };
+  ({ action: 'send'; text: string } & Partial<TurnSendRequest>) | { action: 'stop' } | ({ action: 'native-conversation' } & NativeConversationRequest);
 export class WorkspaceDisconnected extends Error {
   constructor() { super('Workspace not connected'); this.name = 'WorkspaceDisconnected'; }
 }
@@ -80,5 +80,9 @@ export function createHttpWorkspacePort(): WorkspacePort {
     selectAgent: id => mutate({ action: 'select-agent', id }),
     send: (text,request) => mutate({ action: 'send', text, ...request }),
     stop: () => mutate({ action: 'stop' }),
+    async dispatchNativeConversation(request) {
+      await mutate({ action: 'native-conversation', ...request });
+      return { ok: true };
+    },
   };
 }

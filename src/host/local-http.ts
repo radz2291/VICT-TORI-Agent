@@ -3,7 +3,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
-import type { TurnSendRequest, WorkspacePort, WorkspaceView } from '../browser/port.ts';
+import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from '../browser/port.ts';
 import type { AgentReasoningScope } from '@victframework/contracts';
 import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
 import { drainBrowserReasoning } from './reasoning-browser-bridge.ts';
@@ -21,12 +21,17 @@ const TYPES: Record<string, string> = {
 const nonce = () => randomBytes(32).toString('base64url');
 
 type Action = { action: 'select-session' | 'select-agent'; id: string }
-  | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' };
+  | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' }
+  | { action: 'native-conversation'; request: NativeConversationRequest };
 
 function actionFrom(input: unknown): Action | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const obj = input as Record<string, unknown>;
   const keys = Object.keys(obj);
+  if (obj.action === 'native-conversation') {
+    const request = nativeConversationAction(obj);
+    return request ? { action: 'native-conversation', request } : undefined;
+  }
   if (obj.action === 'stop' && keys.length === 1) return { action: 'stop' };
   if (obj.action==='send' && keys.length===4 &&
       typeof obj.text==='string' && obj.text.trim() &&
@@ -41,6 +46,31 @@ function actionFrom(input: unknown): Action | undefined {
   }
   if (obj.action === 'send' && typeof obj.text === 'string' && obj.text.trim()) {
     return { action: 'send', text: obj.text };
+  }
+}
+
+const localId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-zA-Z0-9._:-]{1,128}$/.test(value);
+const requestId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+
+function nativeConversationAction(obj: Record<string, unknown>): NativeConversationRequest | undefined {
+  if (typeof obj.projectionRevision !== 'number' || !Number.isSafeInteger(obj.projectionRevision) ||
+      obj.projectionRevision < 0 || !localId(obj.sessionId) || !obj.release ||
+      typeof obj.release !== 'object' || Array.isArray(obj.release)) return;
+  const ref = obj.release as Record<string, unknown>;
+  if (Object.keys(ref).length !== 3 || !localId(ref.applicationVersion) ||
+      !localId(ref.selectionOccurrence) || !localId(ref.conversationSourceDigest)) return;
+  const release = { applicationVersion: ref.applicationVersion, selectionOccurrence: ref.selectionOccurrence,
+    conversationSourceDigest: ref.conversationSourceDigest };
+  const binding = { release, sessionId: obj.sessionId, projectionRevision: obj.projectionRevision };
+  const count = Object.keys(obj).length;
+  if (obj.actionId === 'tori.conversation.send' && count === 7 && requestId(obj.requestId) &&
+      typeof obj.text === 'string' && obj.text.trim()) {
+    return { ...binding, actionId: obj.actionId, text: obj.text, requestId: obj.requestId };
+  }
+  if (obj.actionId === 'tori.conversation.stop' && count === 6 && localId(obj.runId)) {
+    return { ...binding, actionId: obj.actionId, runId: obj.runId };
   }
 }
 
@@ -67,6 +97,8 @@ function readJson(req: IncomingMessage, limit: number): Promise<JsonBody> {
 }
 
 export interface LocalWorkspacePort extends WorkspacePort {
+  /** Presence makes native Send/Stop the only permitted HTTP turn path. */
+  dispatchInstalledConversation?(request: NativeConversationRequest): Promise<boolean>;
   /** Resolves the exact current turn using the already-authenticated browser port. */
   openReasoning?(turnId:string,signal:AbortSignal):
     Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
@@ -209,8 +241,19 @@ export async function startLocalWorkspaceServer(options: {
         switch (action.action) {
           case 'select-session': await port.selectSession(action.id); break;
           case 'select-agent': await port.selectAgent(action.id); break;
-          case 'send': await port.send(action.text,action.request); break;
-          case 'stop': await port.stop(); break;
+          case 'send':
+          case 'stop':
+            if (port.dispatchInstalledConversation) {
+              respond(res, 409, { error: 'NATIVE_CONVERSATION_REQUIRED' }); return;
+            }
+            if (action.action === 'send') await port.send(action.text, action.request);
+            else await port.stop();
+            break;
+          case 'native-conversation':
+            if (!port.dispatchInstalledConversation || !await port.dispatchInstalledConversation(action.request)) {
+              respond(res, 409, { error: 'CONVERSATION_ACTION_UNAVAILABLE' }); return;
+            }
+            break;
         }
         respond(res, 200, await port.read());
         return;

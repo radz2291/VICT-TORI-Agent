@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { createWorkspacePorts, type WorkspaceRuntime } from '../../src/host/workspace-projection.ts';
+import type { NativeConversationDocument, NativeConversationRequest } from '../../src/browser/port.ts';
 import type { AgentStreamEvent } from '@victframework/contracts';
 import type { AgentTurnRecord } from '@victframework/runtime';
 
-test('connected projection keeps selected-run answer and Stop scoped across overlapping sessions',async()=>{
+for(const native of [false,true]) test((native?'native':'legacy')+' projection keeps the selected run and exact Stop scoped across overlapping sessions',async()=>{
   const sessions=[{id:'a',profileId:'tori',title:'A'},{id:'b',profileId:'reviewer',title:'B'}] as const;
   const agents=[{id:'tori',title:'Tori'},{id:'reviewer',title:'Reviewer'}];
   const questionA='x'.repeat(49_000)+'終';
@@ -29,10 +30,37 @@ test('connected projection keeps selected-run answer and Stop scoped across over
     },
     async stop(id,turn){assert.equal(turn,id);stops.push(id);outcomes.get(id)!(running(id,'cancelled'));},
   };
-  const port=createWorkspacePorts(runtime,{qualificationMode:'synthetic'})('browser-test');
-  await port.send(questionA);
+  const release={applicationVersion:'v1_compiled',selectionOccurrence:'selection-1',conversationSourceDigest:'v1_digest'};
+  const document={release,plan:{sourceDigest:release.conversationSourceDigest},localState:{}} as NativeConversationDocument;
+  let mounted=true;
+  let claims=0;
+  const port=createWorkspacePorts(runtime,{qualificationMode:'synthetic',
+    ...(native?{installedConversation:{current:()=>mounted?document:undefined,
+      async dispatch(_request,admit){claims++; await admit();return true;},
+    }}:{})})('browser-test');
+  const scope = async () => {
+    const view=await port.read();
+    return {release,projectionRevision:view.revision,sessionId:view.sessionId!};
+  };
+  const send = async (text:string,requestId:string) => {
+    if(!native){await port.send(text);return;}
+    const request:NativeConversationRequest={...await scope(),actionId:'tori.conversation.send',text,requestId};
+    assert.equal(await port.dispatchInstalledConversation!({...request,release:{...release,selectionOccurrence:'old'}}),false);
+    assert.equal(await port.dispatchInstalledConversation!({...request,sessionId:'different'}),false);
+    assert.equal(await port.dispatchInstalledConversation!(request),true);
+    assert.equal(await port.dispatchInstalledConversation!(request),true,'same request must not create a second turn');
+  };
+  if(native){
+    assert.equal((await port.read()).nativeConversation?.mode,'required');
+    assert.equal((await port.read()).nativeConversation?.projection?.canSend,true);
+    await assert.rejects(port.send(questionA),/TORI_NATIVE_CONVERSATION_REQUIRED/);
+    mounted=false;
+    assert.deepEqual((await port.read()).nativeConversation,{mode:'required'});
+    mounted=true;
+  }
+  await send(questionA,'0c31a454-dda9-4cf4-b624-8c1096c4ff35');
   await port.selectSession('b');
-  await port.send('Question B');
+  await send('Question B','8a9a865c-5321-4cc5-8d99-949dc23f0cd9');
   const delta=(id:string,text:string)=>({kind:'text.delta',streamId:'s-'+id,threadId:'t-'+id,turnId:id,actorId:'owner',delta:text}) as AgentStreamEvent;
   for(const piece of answerPieces)delivered.get('s-a')!(delta('a',piece));
   delivered.get('s-b')!(delta('a','FORGED'));
@@ -40,7 +68,17 @@ test('connected projection keeps selected-run answer and Stop scoped across over
   const second=await port.read();
   assert.equal(second.qualificationMode,'synthetic');
   assert.deepEqual(second.messages.map(m=>m.text),['Question B','answer B']);
-  await port.stop();
+  if(native){
+    const projection=second.nativeConversation?.projection;
+    assert.equal(projection?.activeRunId,'b');
+    assert.deepEqual(JSON.parse(projection!.transcriptData).messages,second.messages);
+    const stop:NativeConversationRequest={...await scope(),actionId:'tori.conversation.stop',runId:'b'};
+    await assert.rejects(port.stop(),/TORI_NATIVE_CONVERSATION_REQUIRED/);
+    await assert.rejects(port.dispatchInstalledConversation!({...stop,runId:'a'}),/TORI_TURN_UNAVAILABLE/);
+    assert.deepEqual(stops,[]);
+    assert.equal(await port.dispatchInstalledConversation!(stop),true);
+    assert.equal(claims,6);
+  }else await port.stop();
   await tick();
   assert.equal((await port.read()).run?.phase,'cancelled');
   await port.selectAgent('tori');
