@@ -16,7 +16,7 @@ import {
 } from '@victframework/runtime';
 import { AGENT_PROFILE_SCHEMA, defineCapability } from '@victframework/sdk';
 
-test('a governed native read leaves one attributed receipt; an ungranted read cannot run', async () => {
+test('governed native reads leave exact receipts, refuse ungranted reads, and complete 66 calls without a fixed ceiling', async () => {
   const scratch=join(process.cwd(),'.local-vict');
   mkdirSync(scratch,{recursive:true});
   const directory=mkdtempSync(join(scratch,'tori-stage01-tool-'));
@@ -52,16 +52,21 @@ test('a governed native read leaves one attributed receipt; an ungranted read ca
     ]);
     registry.registerProfile({schema:AGENT_PROFILE_SCHEMA,id:'tori.tool-fixture',revision:'1',instructions,memoryPolicy,
       modelProfile:{id:'fixture-model',revision:'1',provider:OFFLINE_MODEL_PROVIDER,routerModel:OFFLINE_MODEL_PROVIDER+'/'+OFFLINE_MODEL_ID},
-      generation:{},turnPolicy:{maxSteps:3,maxToolCalls:2,onLimit:'fail-closed'},
+      generation:{},turnPolicy:{schema:'vict.agent-turn-policy@2',mode:'until-completion-or-cancel'},
       adapter:MASTRA_ADAPTER_COMPATIBILITY,capabilities:[primary,withheld]});
     const activation=registry.activateAgentProfile({id:'tori.tool-fixture',revision:'1'});
     const grant=[{capabilityId:primary.id,capabilityRevision:primary.revision}];
     const allowPrompt='Read the synthetic fixture.';
     const denyPrompt='Ask for the withheld fixture.';
+    const longPrompt='Read 66 synthetic records consecutively.';
+    const longResult='All 66 governed reads completed.';
     const canary='synthetic-argument-not-for-receipts';
     const model=createDeterministicOfflineModel({script:{
       [allowPrompt]:{kind:'tool-call',toolName:sanitizeCapabilityToolName(primary.id),args:{key:canary},thenText:'Fixture read completed.'},
       [denyPrompt]:{kind:'tool-call',toolName:sanitizeCapabilityToolName(withheld.id),args:{key:canary},thenText:'Fixture rejected.'},
+      [longPrompt]:{kind:'tool-chain',calls:Array.from({length:66},(_,i)=>({
+        toolName:sanitizeCapabilityToolName(primary.id), args:{key:'fixture-'+i},
+      })),thenText:longResult},
     }});
     const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:memory.store,actorId});
     const hub=new AgentStreamHub({ledger:stores.streamLedger});
@@ -75,8 +80,8 @@ test('a governed native read leaves one attributed receipt; an ungranted read ca
       async invoke(cap,arg,ctx){
         invocationAttempts.push(cap.id);
         const records=await stores.invocations.listInvocationsForTurn(allowTurnId!);
-        assert.equal(records.length,1,'claim exists before real tool invocation');
-        assert.equal(records[0]?.status,'running');
+        assert.equal(records.filter(record=>record.status==='running').length,1,'exactly one claim is running before the invocation');
+        assert.ok(records.every(record=>record.status==='running'||record.status==='completed'));
         return cap.invoke(arg,ctx as Parameters<typeof cap.invoke>[1]);
       },
       recordInvocationIntent:args=>service.recordToolInvocationIntent(args),
@@ -132,6 +137,19 @@ test('a governed native read leaves one attributed receipt; an ungranted read ca
     assert.equal(withheldInvocations,0);
     assert.deepEqual(invocationAttempts,[primary.id]);
     assert.deepEqual(await stores.invocations.listInvocationsForTurn(denied.turn.turnId),[]);
+
+    const long=await service.startTurn(actor,{threadId:'fixture.long',input:longPrompt,idempotencyKey:'fixture-long'});
+    assert.equal((await long.outcomePromise).status,'completed');
+    const chain=await stores.invocations.listInvocationsForTurn(long.turn.turnId);
+    assert.equal(chain.length,66);
+    assert.equal(new Set(chain.map(occurrence=>occurrence.invocationId)).size,66);
+    assert.ok(chain.every(occurrence=>occurrence.status==='completed' && occurrence.capabilityId===primary.id && occurrence.actorId===actorId));
+    assert.equal(confirmedInvocations,67);
+    assert.equal(withheldInvocations,0);
+    const chainEvents=await stores.streamLedger.listEventsFrom(long.turn.streamId,0);
+    assert.equal(chainEvents.filter(event=>event.kind==='tool.completed').length,66);
+    assert.equal(chainEvents.filter(event=>event.kind==='tool.failed').length,0);
+    assert.ok(chainEvents.some(event=>event.kind==='response.completed'));
   } finally {
     await memory.close();
   }

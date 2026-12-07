@@ -196,3 +196,7 @@ Do not initiate another standalone sign-in test. Finish the native view and real
 ### 2026-12-07: owner-configured provider proof
 
 - In the MyTingkap browser, a clean synthetic workspace had no default with Send disabled. Using Environment only, the test added a masked fixture credential, enabled and tested the connection, selected its second model and eligible mode as the default, and received a completed reply from that exact model through VICT/Mastra. This was offline; no live provider request was made. Focused host/package tests and browser transport tests verified stale-write rejection, sanitized responses and reopening the stored default. The browser bundle compiled. Ordinary live adapter configuration and sign-in through the same Environment remain unverified.
+
+### 2026-12-07: installed-package completion policy
+
+- Tori's native governance harness, using the pinned VICT/Mastra package overlay, completed a deterministic 66-call chain under the ordinary until-completion-or-cancel policy. All 66 occurrences had distinct, correctly attributed in-turn receipts in the test control store and 66 successful stream events; none failed. The same test denied an ungranted read. This is offline and does not establish independent Stop on this long sequence, clean installation, or owner-configured finite budget exhaustion. It ran via Node 24.22.3, --test test/host/native-governed-tool.test.ts, with the exact candidate --import package selector.
