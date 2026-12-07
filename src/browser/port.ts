@@ -1,3 +1,4 @@
+import type { ProviderConnectionsPort } from './provider-connections-port';
 import type { UiLocalStateDecl, UiRenderPlan } from '@victframework/ui';
 import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
 import type { InstructionsPort } from './instructions-port';
@@ -73,6 +74,7 @@ export interface TurnSendRequest {
 
 export interface WorkspacePort {
   readonly instructions?: InstructionsPort;
+  readonly providerConnections?: ProviderConnectionsPort;
   readonly dispatchNativeConversation?: NativeConversationDispatch;
   read(): Promise<WorkspaceView>;
   subscribe(onView: (view: WorkspaceView) => void, onDisconnected?: () => void,

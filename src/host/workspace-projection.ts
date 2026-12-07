@@ -14,6 +14,7 @@ export interface WorkspaceRuntime {
   sessions(): readonly {id:string;title:string;profileId:string}[];
   readonly agents:readonly {id:string;title:string}[];
   readonly hub:AgentStreamHub;
+  turnAvailable?(sessionId:string):Promise<boolean>;
   history(sessionId:string):Promise<readonly Message[]>;
   start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string}):Promise<AgentTurnStartResult>;
   stop(sessionId:string,turnId:string):Promise<unknown>;
@@ -77,6 +78,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const running=run?.phase==='running';
       const history=id===null?[]:running?run.baseline:await runtime.history(id);
       const draft = running && run.answer !== '' ? [{id:run.turn.turnId+':assistant',role:'assistant' as const,text:run.answer}] : [];
+      const turnAvailable=id!==null&&(!runtime.turnAvailable||await runtime.turnAvailable(id));
       const messages=running?[...history,run.user,...draft]:history;
       const document=opts.installedConversation?.current();
       return {
@@ -87,7 +89,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           ...(document&&id!==null?{release:document.release,document,projection:{
             release:document.release,sessionId:id,revision:rev,activeRunId:running?run.turn.turnId:null,
             transcriptData:JSON.stringify({version:1,messages}),
-            canSend:!running&&!starting.has(id)&&(!modelSelection||modelSelection.selectedModelId!==null),canStop:running,
+            canSend:turnAvailable&&!running&&!starting.has(id)&&(!modelSelection||modelSelection.selectedModelId!==null),canStop:running,
           }}:{}),
         }}:{}),
         ...(opts.qualificationMode===undefined?{}:{qualificationMode:opts.qualificationMode}),
@@ -165,6 +167,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       }
     return {
       read,
+      refreshAfterSettingsChange:changed,
       ...(opts.modelSelection?{async selectModel(id:string,expectedRevision:number){
         await opts.modelSelection!.select(id,expectedRevision);
         changed();

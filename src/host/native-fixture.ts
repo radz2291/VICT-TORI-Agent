@@ -21,6 +21,7 @@ import { createToriAdmissionResolver, type ToriAdmissionInputs } from './admissi
 import { prepareExecutionVariant } from './execution-variant.ts';
 import { inspectNativeQualification } from './native-inspection.ts';
 import { openToriProductState } from './product-state.ts';
+import { createProviderConnectionsPort } from './provider-connections.ts';
 import { conversationCompilerCatalog, conversationContracts, prepareInstalledConversation } from './installed-conversation.ts';
 import { parse, stringify } from 'yaml';
 import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-selection.ts';
@@ -257,7 +258,15 @@ export function makeToriPlanSelection(options:Omit<Parameters<typeof createPlanM
   return createPlanModelSelection({...options,scope:planScope});
 }
 
+/** Local-only fixture: configured settings drive a real VICT run with no provider network access. */
+export function openNativeProviderConfigurationQualification(options:RuntimeOptions){
+  return openQualificationRuntime(options,{
+    provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
+  },{ownerConfig:true},true);
+}
+
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
+  readonly ownerConfig?:boolean;
   readonly observeDispatch?: (modelId:string)=>void;
 },nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary){
   const plan=route.createModel!==undefined;
@@ -266,11 +275,16 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const appId=liveSelection?planCandidateAppId:plan?'tori.stage01-plan-qualification':nativeConversation?candidateAppId:'tori.stage01-fixture';
   const ownerId=plan?'tori.qualification.owner':nativeConversation?'tori.native.owner':'tori.fixture.owner';
   const database=plan?'plan-control.sqlite':switchProof?'switch-control.sqlite':'fixture-control.sqlite';
-  const product=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
+  const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
     ownerActorId:ownerId,catalog:switchProof?{
       routes:[{id:switchRouteId,models:switchModels.map(id=>({id}))}],
       modes:[{id:switchMode,capabilities:[]}],
-    }:{routes:[],modes:[]}});
+    }:{routes:[],modes:[]},
+    ...(switchProof?.ownerConfig?{async probe({credentialRef}){
+      // No network in this fixture. Only the test's fictional secret is recognized by the probe.
+      return (await product.credentials.get(credentialRef))==='synthetic-fixture-credential'?'passed':'invalid-credential';
+    }}:{}),
+  });
   let control:ReturnType<typeof createSqliteAgentControlStores>|undefined;
   let memory:Awaited<ReturnType<typeof createDedicatedMastraStore>>|undefined;
   try {
@@ -305,7 +319,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     if(!existingActor) await stores.actors.upsert(actorRecord);
     const actor=authenticatedActorContext(await stores.actors.get(ownerId),ownerId);
     const owner=product.forOwner(actor);
-    if(switchProof){
+    if(switchProof&&!switchProof.ownerConfig){
       let settings=await owner.settings.view();
       if(settings.connections.length===0){
         // Literal test sentinel, never fetched or submitted as a credential.
@@ -544,6 +558,14 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     }:undefined;
     return Object.freeze({
       agents, hub,installedConversation:native.installedConversation,modelSelection,
+      ...(switchProof?.ownerConfig?{
+        providerConnections:createProviderConnectionsPort(owner.settings),
+        async turnAvailable(sessionId:string){
+          requireSession(sessionId);
+          const state=await owner.settings.view();
+          return !!await resolveOfflineSettings(state.revision);
+        },
+      }:{}),
       ...(planSummary?{subscribeReasoning:planSummary.subscribe}:{}),
       // Inspect only the exact source capture of this mounted release.
       inspectNative:source===undefined?undefined:()=>inspectNativeQualification({
@@ -555,7 +577,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       instructions:Object.freeze({
         view:()=>owner.settings.view(),
         setInstructions:(revision:number,instructions:string)=>owner.settings.setInstructions(revision,instructions),
-        ...(liveSelection?{applyInstructions:(revision:number)=>owner.settings.applyInstructions(revision)}:{}),
+        ...(liveSelection||switchProof?.ownerConfig?{applyInstructions:(revision:number)=>owner.settings.applyInstructions(revision)}:{}),
       }),
       sessions:()=>selectedSessions.map(({id,profileId,title})=>({id,profileId,title})),
       modelSwitch:switchProof?Object.freeze({

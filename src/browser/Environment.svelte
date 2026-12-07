@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ProviderConnections from './ProviderConnections.svelte';
+  import type { ProviderConnectionsPort } from './provider-connections-port';
   import { onMount } from 'svelte';
   import { ControlScope } from '@victframework/ui-svelte';
   import { Button } from '@victframework/ui-svelte/catalog/button';
@@ -8,10 +10,12 @@
 
   interface Props {
     readonly port?: InstructionsPort;
+    readonly providerConnections?: ProviderConnectionsPort;
+    readonly active?: boolean;
     readonly modelSelection?: ModelSelectionView;
     readonly selectModel?: (id: string, revision: number) => Promise<void>;
   }
-  let { port, modelSelection, selectModel }: Props = $props();
+  let { port, modelSelection, selectModel, providerConnections, active }: Props = $props();
   let savingModel = $state(false);
   let modelError = $state('');
   let currentModel = $derived(modelSelection?.models.find(model => model.id === modelSelection.selectedModelId));
@@ -118,6 +122,7 @@
 <ControlScope>
   <section class="settings" aria-labelledby="environment-title">
     <h2 id="environment-title">Environment</h2>
+    {#if providerConnections}<ProviderConnections port={providerConnections} {active} />{/if}
     {#if modelSelection}
       <div class="model-setting">
         <label for="environment-model">Model</label>

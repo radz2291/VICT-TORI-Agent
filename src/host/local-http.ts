@@ -8,6 +8,7 @@ import type { AgentReasoningScope } from '@victframework/contracts';
 import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
 import { drainBrowserReasoning } from './reasoning-browser-bridge.ts';
 import { SettingsError } from '../settings/owner-settings.ts';
+import type { ProviderConnectionsPort } from './provider-connections.ts';
 import type { NativeInspectionResult } from './native-inspection.ts';
 
 // Local HTTP JSON transport safety; not a character limit on the turn itself.
@@ -102,6 +103,7 @@ function readJson(req: IncomingMessage, limit: number): Promise<JsonBody> {
 }
 
 export interface LocalWorkspacePort extends WorkspacePort {
+  refreshAfterSettingsChange?():void;
   /** Presence makes native Send/Stop the only permitted HTTP turn path. */
   dispatchInstalledConversation?(request: NativeConversationRequest): Promise<boolean>;
   /** Resolves the exact current turn using the already-authenticated browser port. */
@@ -112,6 +114,7 @@ export interface LocalWorkspacePort extends WorkspacePort {
 /** Trusted local launcher: never publish the returned bootstrap URL. */
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
+  providerConnections?: ProviderConnectionsPort;
   // Explicit offline qualification evidence; not mounted by the live plan launcher.
   inspectNative?: () => Promise<NativeInspectionResult>;
   createWorkspacePort: (sessionId: string) => LocalWorkspacePort | Promise<LocalWorkspacePort>;
@@ -242,6 +245,35 @@ export async function startLocalWorkspaceServer(options: {
           respond(res, 409, { error: 'SETTINGS_CHANGED' }); return;
         }
         throw error;
+      }
+      return;
+    }
+
+    if(raw==='/api/environment/connections'&&options.providerConnections){
+      const settings=options.providerConnections;
+      if(req.method==='GET'){respond(res,200,await settings.view());return;}
+      if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
+      if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+        respond(res,415,{error:'JSON_REQUIRED'});return;
+      }
+      const parsed=await readJson(req,200*1024);
+      if(parsed.kind==='too-large'){
+        res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;
+      }
+      if(parsed.kind!=='valid'){respond(res,400,{error:'INVALID_SETTINGS'});return;}
+      try{
+        const result=await settings.mutate(parsed.value);
+        port.refreshAfterSettingsChange?.();
+        respond(res,200,result);
+      }
+      catch(error){
+        if(error instanceof SettingsError){
+          if(error.code==='TORI_SETTINGS_STALE'){respond(res,409,{error:'SETTINGS_CHANGED'});return;}
+          if(error.code==='TORI_SETTINGS_INVALID'){respond(res,400,{error:'INVALID_SETTINGS'});return;}
+          if(error.code==='TORI_SELECTION_UNAVAILABLE'){respond(res,409,{error:'SELECTION_UNAVAILABLE'});return;}
+        }
+        respond(res,503,{error:'CONNECTION_SETTINGS_UNAVAILABLE'});
       }
       return;
     }

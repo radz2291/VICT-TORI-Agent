@@ -1,3 +1,4 @@
+import { createProviderConnectionsPort } from './provider-connections-port.ts';
 import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from './port';
 import { createInstructionsPort } from './instructions-port.ts';
 import { parseBrowserReasoning } from './reasoning-view.ts';
@@ -67,6 +68,7 @@ export function createHttpWorkspacePort(): WorkspacePort {
   };
   return {
     instructions: createInstructionsPort(disconnect),
+    providerConnections: createProviderConnectionsPort(disconnect),
     read: () => read(),
     subscribe(onView, onDisconnected, onReasoning) {
       listeners.add(onView);
