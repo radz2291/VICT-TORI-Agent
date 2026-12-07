@@ -210,3 +210,5 @@ Do not initiate another standalone sign-in test. Finish the native view and real
 
 - MyTingkap Ubuntu 24.04 / Linux x64, Node v24.22.3 verified against its official SHA-256 manifest and npm 11.19.1. Fresh tracked source at 0202337 was installed using exactly the candidate lock described above, 14 pinned archives, a fresh npm cache, and normal postinstall; 421 packages installed. npm reported a non-blocking install-script allowlist advisory for esbuild and executed the pinned esbuild postinstall. The candidate used no loader and no shared node_modules.
 - All nine targeted tests passed (native Conversation Send/Stop, owner-configured synthetic connections, restart and history, governed receipts, and browser transport). The Vite build compiled 1,479 modules with the same non-blocking bundle-size advisory as Windows. This clears the clean-install check for this exact candidate, not independent review, live provider setup or Stage 01 closure.
+
+- The full committed offline suite also passed on the same unmodified canonical install: 84/84 with zero skipped, using Node's test runner with concurrency 2. No live provider was called.
