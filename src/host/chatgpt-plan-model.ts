@@ -125,12 +125,18 @@ function usageFor(response: JsonObject): Usage {
 }
 
 /** Separate SSE framing from provider projection; never return an upstream event object. */
-async function* frames(body: ReadableStream<Uint8Array>, signal: AbortSignal): AsyncGenerator<JsonObject> {
+async function* frames(body: ReadableStream<Uint8Array>, signal: AbortSignal, onUntypedInvalid?: (category: 'EMPTY' | 'HTML_LIKE' | 'JSON_LIKE' | 'OTHER') => void): AsyncGenerator<JsonObject> {
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let pending = '';
   let data = '';
   let events = 0;
+  let sawBytes = false;
+  const invalid = (value: string) => {
+    const prefix = value.trimStart().slice(0, 1);
+    onUntypedInvalid?.(!sawBytes ? 'EMPTY'
+      : prefix === '<' ? 'HTML_LIKE' : prefix === '{' || prefix === '[' ? 'JSON_LIKE' : 'OTHER');
+  };
   const stop = () => { void reader.cancel().catch(() => {}); };
   signal.addEventListener('abort', stop, { once: true });
   try {
@@ -138,13 +144,21 @@ async function* frames(body: ReadableStream<Uint8Array>, signal: AbortSignal): A
       abortIfNeeded(signal);
       const read = await reader.read();
       abortIfNeeded(signal);
-      if (read.done) break;
+      if (read.done) {
+        if (events === 0) invalid(pending);
+        break;
+      }
+      sawBytes ||= read.value.byteLength > 0;
       pending += decoder.decode(read.value, { stream: true });
       let newline: number;
       while ((newline = pending.indexOf('\n')) !== -1) {
         const line = pending.slice(0, newline).replace(/\r$/, '');
         pending = pending.slice(newline + 1);
-        if (line.length > maxFrame) throw fail('FAILED');
+        if (line.length > maxFrame || (onUntypedInvalid && line !== '' &&
+            !/^(?::|(?:data|event|id|retry)(?::|$))/.test(line))) {
+          invalid(line);
+          throw fail('FAILED');
+        }
         if (line === '') {
           if (!data) continue;
           const value = data.slice(0, -1);
@@ -215,8 +229,12 @@ export function createChatGPTPlanModel(options: {
     } finally {
       token = '';
     }
-    if (!response.ok || !response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
-      const contentType = response.headers.get('content-type') ?? '';
+    const contentType = response.headers.get('content-type') ?? '';
+    const declaredSse = /^text\/event-stream(?:\s*;|$)/i.test(contentType);
+    // Some transports omit a response's Content-Type. Only this fixed HTTPS
+    // route can qualify by protocol, and a declared non-SSE type still fails.
+    const undeclaredSse = contentType === '';
+    if (!response.ok || !response.body || (!declaredSse && !undeclaredSse)) {
       if (response.ok) {
         const category = !response.body ? 'NO_BODY'
           : /^application\/(?:json|problem\+json)(?:\s*;|$)/i.test(contentType) ? 'JSON'
@@ -236,7 +254,7 @@ export function createChatGPTPlanModel(options: {
       if (response.status === 401 || response.status === 403) throw fail('AUTH_REQUIRED');
       throw fail('FAILED');
     }
-    report('TORI_PLAN_EVENT_STREAM');
+    report(undeclaredSse ? 'TORI_PLAN_UNTYPED_STREAM' : 'TORI_PLAN_EVENT_STREAM');
     const source = response.body;
 
     async function* project(): AsyncGenerator<Part> {
@@ -245,7 +263,9 @@ export function createChatGPTPlanModel(options: {
       let textStarted = false;
       let size = 0;
       const id = 'reply';
-      for await (const event of frames(source, signal)) {
+      for await (const event of frames(source, signal, undeclaredSse ? category => report('TORI_PLAN_UNTYPED_BODY_' + category) : undefined)) {
+        if (undeclaredSse && !hasModel && event.type !== 'response.created' &&
+            event.type !== 'response.failed' && event.type !== 'error') throw fail('FAILED');
         abortIfNeeded(signal);
         const item = obj(event.item);
         if (event.type === 'response.output_item.added' && item?.type !== 'message' && item?.type !== 'reasoning') {
@@ -256,6 +276,7 @@ export function createChatGPTPlanModel(options: {
           if (!row || row.model !== modelId) throw fail('MODEL_MISMATCH');
           if (!hasModel) {
             hasModel = true;
+            if (undeclaredSse) report('TORI_PLAN_UNTYPED_STREAM_VERIFIED');
             yield { type: 'response-metadata', modelId };
           }
           if (event.type === 'response.completed') {

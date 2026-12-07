@@ -238,3 +238,41 @@ test('does not expose an oversized, ambiguous or unrecognized JSON error envelop
     ]);
   }
 });
+
+test('accepts untyped bodies only when the approved endpoint supplies a validated event stream', async () => {
+  const diagnostics: string[] = [];
+  const model = createChatGPTPlanModel({
+    modelId, getAccessToken: async () => testToken,
+    onDiagnostic: code => diagnostics.push(code),
+    fetch: async () => new Response(sse([created, text('Live text'), completed]).body),
+  });
+  const result = await model.doGenerate({ prompt });
+  assert.deepEqual(result.content, [{ type: 'text', text: 'Live text' }]);
+  assert.deepEqual(diagnostics, [
+    'TORI_PLAN_DISPATCH', 'TORI_PLAN_UNTYPED_STREAM', 'TORI_PLAN_UNTYPED_STREAM_VERIFIED',
+    'TORI_PLAN_TEXT_STARTED', 'TORI_PLAN_RESPONSE_COMPLETED',
+  ]);
+});
+
+test('rejects untyped HTML, JSON, an unframed prefix and an unverified model before text', async () => {
+  const encoder = new TextEncoder();
+  for (const [body, category] of [
+    [encoder.encode('<html>Private-canary</html>'), 'HTML_LIKE'],
+    [encoder.encode(JSON.stringify({ answer: 'Private-canary' })), 'JSON_LIKE'],
+    [encoder.encode('unframed\n\ndata: ' + JSON.stringify(created) + '\n\n'), 'OTHER'],
+    [new Uint8Array(), 'EMPTY'],
+    [sse([completed]).body!, undefined],
+    [sse([{ type: 'response.created', response: { model: 'unapproved' } }, text('Private-canary')]).body!, undefined],
+  ] as const) {
+    const diagnostics: string[] = [];
+    const model = createChatGPTPlanModel({
+      modelId, getAccessToken: async () => testToken, onDiagnostic: code => diagnostics.push(code),
+      fetch: async () => new Response(body),
+    });
+    await assert.rejects(model.doGenerate({ prompt }), /^Error: TORI_CHATGPT_PLAN_(FAILED|MODEL_MISMATCH)$/);
+    assert.ok(!diagnostics.includes('TORI_PLAN_TEXT_STARTED'));
+    assert.ok(!diagnostics.includes('TORI_PLAN_UNTYPED_STREAM_VERIFIED'));
+    if (category) assert.ok(diagnostics.includes('TORI_PLAN_UNTYPED_BODY_' + category));
+    assert.doesNotMatch(diagnostics.join('\n'), /Private-canary/);
+  }
+});
