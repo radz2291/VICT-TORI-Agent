@@ -7,3 +7,5 @@ The in-app browser verified two simulated models, Tori and Reviewer replying in 
 ## Settings references for a separate pass
 
 Radzi supplied two references: a flat plugin management list with quiet icon/name/description rows, dividers, tabs and a right-aligned control; and Personalization with a page title, grouped sections and controls aligned opposite the setting description. Adapt the hierarchy and spacing to Forest light, not the reference palette. Retain dedicated agent and connection pages and only show controls Tori actually supports. The Settings visual pass is not part of this change.
+
+Approved follow-up: Models & providers and Agents now use flat dividers instead of nested cards. Provider detail keeps descriptions on the left and controls on the right, stacking at narrow widths. Forest colors, separate detail navigation, and all actions are unchanged. Production build passed; in-app browser checked lists and detail pages, the simulated connection test control, the 390 CSS px agent editor, and keeping/discarding an unsaved draft.

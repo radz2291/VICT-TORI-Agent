@@ -306,13 +306,13 @@
 
 <style>
     .settings{display:grid;gap:1.15rem}
-  .settings :global(.settings-tabs){display:flex;gap:.35rem;border-bottom:1px solid var(--tori-border);margin-bottom:1rem;overflow-x:auto;background:transparent;padding:0}
+  .settings :global(.settings-tabs){display:flex;gap:.35rem;border-bottom:1px solid var(--tori-border);margin-bottom:1.4rem;overflow-x:auto;background:transparent;padding:0}
   .settings :global(.settings-tabs [data-tabs-trigger]){display:inline-flex;gap:.45rem;align-items:center;justify-content:center;min-height:2.6rem;width:auto;flex:none;padding:.55rem .75rem;border:0;border-radius:.45rem .45rem 0 0;background:transparent;box-shadow:none;color:var(--tori-muted-ink);font-size:.84rem;white-space:nowrap}
-  .settings :global(.settings-tabs [data-state="active"]){box-shadow:inset 0 -2px var(--tori-primary);color:#243127;font-weight:600}
+  .settings :global(.settings-tabs [data-state="active"]){box-shadow:inset 0 -2px var(--tori-primary);color:var(--tori-selected-ink);font-weight:600}
   .settings :global(.settings-panel:not([hidden])){display:grid;gap:.8rem;min-width:0}
   @media(max-width:420px){.settings :global(.settings-tabs [data-tabs-trigger]){font-size:.8rem;padding-inline:.55rem}}
   .legacy-draft{white-space:pre-wrap;overflow-wrap:anywhere;}
-  .instructions-card,.model-setting{box-sizing:border-box;border:1px solid var(--tori-border);border-radius:var(--tori-radius);background:var(--tori-surface);padding:1rem 1.15rem;min-width:0}
+  .instructions-card,.model-setting{box-sizing:border-box;min-width:0;padding:.5rem 0;background:transparent}
   h2{margin:0;font-size:1rem;letter-spacing:-.015em}
   .instruction-header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:.55rem 1rem;margin-bottom:.95rem}
   .instructions-card.managed{padding:0;border:0;border-radius:0}
@@ -323,7 +323,7 @@
   .instruction-footer p{margin:0;color:var(--tori-muted-ink);font-size:.8rem;line-height:1.4}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .actions :global(.instruction-primary){min-height:2.25rem;background:var(--tori-primary);border-color:var(--tori-primary);color:var(--tori-on-primary);padding-inline:.85rem;font-size:.83rem}
-  .model-setting{display:grid;justify-items:start;gap:.5rem;padding-block:.85rem}
+  .model-setting{display:grid;justify-items:start;gap:.5rem;padding-block:.85rem;border-top:1px solid var(--tori-border)}
   .model-setting p{margin:0;color:var(--tori-muted-ink)}
   form{display:grid;gap:.65rem}
   textarea{box-sizing:border-box;width:100%;min-height:9rem;resize:vertical;padding:.8rem;border:1px solid var(--tori-field-border);border-radius:var(--tori-radius);background:var(--tori-muted);color:var(--tori-ink);font:inherit}

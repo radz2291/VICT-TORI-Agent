@@ -270,13 +270,13 @@
 </AlertDialog.Root>
 
 <style>
-  .agent-settings{border:1px solid var(--tori-border);border-radius:var(--tori-radius);background:var(--tori-surface);padding:1rem 1.15rem;min-width:0}
-  .list-header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:.7rem;margin-bottom:.85rem}
+  .agent-settings{min-width:0;background:transparent}
+  .list-header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:.7rem;margin-bottom:1rem}
   h2,h3,p{margin:0}
-  h2{font-size:1.05rem;letter-spacing:-.025em}
+  h2{font-size:1.125rem;font-weight:600;letter-spacing:-.02em}
   .list-header p,.archived p{margin-top:.3rem;color:var(--tori-muted-ink);font-size:.82rem;line-height:1.4}
   h3{display:flex;align-items:center;gap:.4rem;font-size:.9rem}
-  .agent-list{list-style:none;padding:0;margin:.65rem 0 0;border:1px solid var(--tori-border);border-radius:var(--tori-radius);overflow:hidden}
+  .agent-list{list-style:none;padding:0;margin:.85rem 0 0;border-block:1px solid var(--tori-border)}
   li+li{border-top:1px solid var(--tori-border)}
   .agent-label,.row-trailing,.actions,.dialog-actions{display:flex;align-items:center;gap:.4rem}
   .agent-label{min-width:0;color:var(--tori-selected-ink);font-size:.88rem;overflow-wrap:anywhere}
@@ -285,7 +285,7 @@
   .actions{flex-wrap:wrap}
   .actions :global(button){min-height:2.2rem;font-size:.76rem;padding-inline:.55rem}
   .actions :global([aria-pressed="true"]){background:var(--tori-selected);color:var(--tori-primary)}
-  .agent-settings :global(.agent-row){display:flex;justify-content:space-between;gap:.6rem;min-height:3.5rem;width:100%;padding:.6rem .75rem;box-shadow:none;border:0;border-radius:0;background:var(--tori-surface);color:var(--tori-ink);text-align:left}
+  .agent-settings :global(.agent-row){display:flex;justify-content:space-between;gap:.6rem;min-height:3.5rem;width:100%;padding:.6rem .75rem;box-shadow:none;border:0;border-radius:0;background:transparent;color:var(--tori-ink);text-align:left}
   .agent-settings :global(.agent-row:hover){background:var(--tori-muted)}
   .agent-settings :global(.agent-row:focus-visible){outline-offset:-3px}
   .row-trailing{flex:none;color:var(--tori-muted-ink)}
@@ -293,11 +293,11 @@
   .agent-badge.enabled{background:var(--tori-selected);color:var(--tori-selected-ink)}
   .agent-detail{display:grid;gap:.9rem}
   .agent-detail :global(.agent-back){justify-self:start;gap:.45rem;font-size:.82rem}
-  .detail-header{display:flex;align-items:flex-start;justify-content:space-between;gap:.65rem;flex-wrap:wrap;padding-block:.25rem .85rem;border-bottom:1px solid var(--tori-border)}
+  .detail-header{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;flex-wrap:wrap;padding-block:.25rem 1rem;border-bottom:1px solid var(--tori-border)}
   .detail-header h2{font-size:1.25rem;overflow-wrap:anywhere}
   .detail-header p{margin-top:.2rem;font-size:.8rem;color:var(--tori-muted-ink)}
   #agents-title:focus,.detail-header h2:focus{outline:none}
-  .archived{margin-top:1rem;padding-top:.85rem;border-top:1px solid var(--tori-border)}
+  .archived{margin-top:1.5rem}
   :global(.agent-primary){background:var(--tori-primary)!important;border-color:var(--tori-primary)!important;color:var(--tori-on-primary)!important}
   :global(.agent-danger){color:var(--tori-danger-ink)!important}
   :global(.agent-danger-solid){background:var(--tori-danger)!important;border-color:var(--tori-danger)!important;color:var(--tori-on-primary)!important}
@@ -310,7 +310,6 @@
   .dialog-actions{margin-top:.45rem;justify-content:flex-end;flex-wrap:wrap}
   [role="alert"]{color:var(--tori-danger-ink);font-size:.84rem;margin-top:.5rem}
   @media (hover:hover) and (pointer:fine) and (min-width:701px) {
-    .agent-settings{padding:.9rem 1rem}
-    .agent-settings :global(.agent-row){min-height:3rem;padding-block:.45rem}
+    .agent-settings :global(.agent-row){min-height:3.1rem;padding-block:.55rem}
   }
 </style>
