@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, lstatSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -454,12 +454,34 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         // This fixture publishes exactly once; the opaque generation is verified above.
         releaseSelectionRevision:1,agentActivations:assembly.agentActivations};
     }
-    async function resolveOfflineSettings(revision:number){
-      try { return await owner.settings.resolveAppliedSelection(revision); }
+    const onceId=(connectionId:string,modelId:string)=>'once.'+
+      createHash('sha256').update(JSON.stringify([connectionId,modelId])).digest('hex');
+    type SettingsView=Awaited<ReturnType<typeof owner.settings.view>>;
+    function eligibleOneMessageModels(state:SettingsView){
+      return state.connections.filter(connection=>connection.enabled).flatMap(connection=>
+        connection.modelIds.filter(modelId=>{
+          const adapter=adapters.get(connection.routeId);
+          return adapter && (adapter.normalizeEndpoint ? !!connection.endpoint : adapter.models.some(model=>model.id===modelId));
+        }).map(modelId=>({id:onceId(connection.id,modelId),title:`${modelId} · ${connection.label}`,
+          connectionId:connection.id,modelId})));
+    }
+    async function resolveOfflineSettings(revision:number,selectionId?:string){
+      try {
+        if(!selectionId?.startsWith('once.'))return await owner.settings.resolveAppliedSelection(revision);
+        if(!ownerConfig)return;
+        const state=await owner.settings.view();
+        if(state.revision!==revision)return;
+        const chosen=eligibleOneMessageModels(state).find(option=>option.id===selectionId);
+        if(!chosen)return;
+        return await owner.settings.resolveAppliedSelection(revision,{
+          connectionId:chosen.connectionId,modelId:chosen.modelId,
+          modeId:state.defaultSelection?.modeId ?? modeId,tools:state.defaultSelection?.tools ?? [],
+        });
+      }
       catch { return undefined; }
     }
-    async function ownerRoute(revision:number){
-      const effective=await resolveOfflineSettings(revision);
+    async function ownerRoute(revision:number,selectionId?:string){
+      const effective=await resolveOfflineSettings(revision,selectionId);
       if(!effective) return;
       const adapter=adapters.get(effective.routeId);
       if(ownerConfig?(!adapter||(adapter.normalizeEndpoint?!effective.endpoint:!adapter.models.some(model=>model.id===effective.selection.modelId))):effective.routeId!==switchRouteId) return;
@@ -490,7 +512,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           appliedInstructions,createRegistry:()=>createFixtureRegistry(planInstructions),
         })?.activation;
       }
-      const configured=await ownerRoute(Number(input.choice.settingsRevision));
+      const configured=await ownerRoute(Number(input.choice.settingsRevision),input.choice.selectionId);
       if(!configured) return;
       const {effective,route:appliedRoute}=configured;
       const activation=native.activations.find(entry=>
@@ -505,7 +527,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       })?.activation;
     }
     async function readSelection(requester:Parameters<ToriAdmissionInputs['readSelection']>[0],
-      session:Parameters<ToriAdmissionInputs['readSelection']>[1]){
+      session:Parameters<ToriAdmissionInputs['readSelection']>[1],selectionId?:string){
       if(requester.actorId!==actor.actorId) return;
       const activation=readMount()?.agentActivations.find(a=>a.id===session.profileId);
       if(!activation) return;
@@ -523,10 +545,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           requestedTools:[],permittedTools:[]};
       }
       if(switchProof){
-        const configured=await ownerRoute((await owner.settings.view()).revision);
+        const configured=await ownerRoute((await owner.settings.view()).revision,selectionId);
         if(!configured) return;
         const {effective,route:appliedRoute}=configured;
-        return {selectionId:'switch.'+session.id,settingsRevision:String(effective.settingsRevision),policyRevision:'1',
+        return {selectionId:selectionId?.startsWith('once.')?selectionId:'switch.'+session.id,settingsRevision:String(effective.settingsRevision),policyRevision:'1',
           profileId:session.profileId,targetActivationVersion:activation.activationVersion,executionVariant:true as const,
           providerConnectionId:appliedRoute.providerConnectionId,providerId:appliedRoute.providerId,
           modelId:appliedRoute.modelId,behaviorMode:effective.selection.modeId,requestedTools:[],permittedTools:[]};
@@ -568,14 +590,14 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         }
         if(switchProof){
           const mount=readMount();
-          const choice=await readSelection(actor,session);
+          const choice=await readSelection(actor,session,binding.selectionId);
           const parent=mount?.agentActivations.find(entry=>entry.id===session.profileId);
           if(!mount || !parent || !choice || choice.settingsRevision!==binding.settingsRevision) return;
           const derived=await derive({session,mount,parent,choice});
           if(!derived || derived.activationVersion!==binding.activationVersion ||
             derived.agentProfileVersion!==binding.agentProfileVersion || binding.allowedTools.length) return;
           if(ownerConfig){
-            const configured=await ownerRoute(Number(binding.settingsRevision));
+            const configured=await ownerRoute(Number(binding.settingsRevision),binding.selectionId);
             const adapter=configured?.adapter;
             if(!configured||!adapter||configured.route.providerId!==binding.providerId||
               configured.route.providerConnectionId!==binding.providerConnectionId||configured.route.modelId!==binding.modelId) return;
@@ -591,7 +613,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             catch{return; /* Do not expose a provider credential or upstream error. */}
             if(!model||typeof model!=='object'||!('provider' in model)||model.provider!==binding.providerId||
               !('modelId' in model)||model.modelId!==binding.modelId)return;
-            const latest=await ownerRoute(Number(binding.settingsRevision));
+            const latest=await ownerRoute(Number(binding.settingsRevision),binding.selectionId);
             if(!latest||latest.effective.endpoint!==configured.effective.endpoint||latest.route.credentialRef!==configured.route.credentialRef||
               latest.route.connectionRevision!==configured.route.connectionRevision||
               latest.route.modelId!==configured.route.modelId||
@@ -659,6 +681,12 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         providerConnections:createProviderConnectionsPort(owner.settings,{
           consentRouteIds:ownerConfig!.adapters.filter(adapter=>adapter.authorization==='sign-in').map(adapter=>adapter.routeId),
         }),
+        async oneMessageModels(){
+          const state=await owner.settings.view();
+          const models=eligibleOneMessageModels(state).map(({id,title})=>({id,title}));
+          const saved=state.defaultSelection;
+          return {revision:state.revision,models,selectedModelId:saved?onceId(saved.connectionId,saved.modelId):null};
+        },
         async turnAvailable(sessionId:string){
           requireSession(sessionId);
           const state=await owner.settings.view();
@@ -694,10 +722,11 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           return {id:turn.turnId,threadId:turn.threadId,status:turn.status,admission:turn.admission};
         },
       }):undefined,
-      async start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string}){
+      async start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string;selectionId?:string}){
         const session=requireSession(sessionId);
         if(typeof text!=='string'||!text.trim()) throw new Error('TORI_FIXTURE_INPUT_INVALID');
         return track(service.startTurn(actor,{threadId:session.threadId,input:text,idempotencyKey:request?.idempotencyKey??randomUUID(),
+          ...(request?.selectionId?{selectionId:request.selectionId}:{}),
           ...((switchProof||liveSelection) && request?.expectedSettingsRevision!==undefined?
             {expectedSettingsRevision:request.expectedSettingsRevision}:{})}).then(result=>{
           track(result.outcomePromise);

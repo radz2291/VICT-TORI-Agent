@@ -14,6 +14,7 @@ export class WorkspaceDisconnected extends Error {
 
 /** Same-origin local host transport. Session credentials stay in the host's HttpOnly cookie. */
 class WorkspaceRequestTooLarge extends Error {}
+class WorkspaceModelChoiceUnavailable extends Error {}
 
 export function createHttpWorkspacePort(): WorkspacePort {
   const listeners = new Set<(view: WorkspaceView) => void>();
@@ -38,6 +39,10 @@ export function createHttpWorkspacePort(): WorkspacePort {
     });
     if (response.status === 401) { disconnect(); throw new WorkspaceDisconnected(); }
     if (response.status===413) throw new WorkspaceRequestTooLarge();
+    if (response.status===409 && action?.action==='native-conversation' && action.actionId==='tori.conversation.send' && action.modelChoice) {
+      const rejected = await response.json() as {error?:string};
+      if(rejected.error==='MODEL_CHOICE_UNAVAILABLE') throw new WorkspaceModelChoiceUnavailable();
+    }
     if (!response.ok) throw new Error('Workspace request rejected');
     return await response.json() as WorkspaceView;
   };
@@ -93,6 +98,7 @@ export function createHttpWorkspacePort(): WorkspacePort {
         return { ok: true };
       } catch(error) {
         if(error instanceof WorkspaceRequestTooLarge)return {ok:false,code:'BODY_TOO_LARGE'};
+        if(error instanceof WorkspaceModelChoiceUnavailable)return {ok:false,code:'MODEL_CHOICE_UNAVAILABLE'};
         throw error;
       }
     },

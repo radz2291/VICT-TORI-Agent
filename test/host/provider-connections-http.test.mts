@@ -111,10 +111,34 @@ test('owner configures and switches registered providers without changing the in
     assert.equal((await reopened.post(settings,{action:'set-models',revision:alternateView.revision,connectionId:alternateId,modelIds})).status,400);
     const ready=(await (await reopened.post(settings,{action:'set-enabled',revision:alternateView.revision,
       connectionId:alternateId,enabled:true})).json()).view;
+    const withOptions=await (await reopened.get(workspace)).json();
+    const options=withOptions.oneMessageModels;
+    assert.equal(options.models.length,4);
+    assert.equal(options.revision,ready.revision);
+    const selectedOnce=options.models.find((option:{title:string})=>option.title===modelIds[0]+' · Second authorized synthetic account');
+    assert.ok(selectedOnce, 'the one-message picker identifies a model and its saved connection');
+    const modelChoice={id:selectedOnce.id,settingsRevision:options.revision};
+    const projectionOnce=withOptions.nativeConversation.projection;
+    const oneSend={action:'native-conversation',actionId:'tori.conversation.send',
+      release:projectionOnce.release,sessionId:projectionOnce.sessionId,projectionRevision:projectionOnce.revision,
+      requestId:randomUUID(),text:'Use the alternative once.',modelChoice};
+    assert.equal((await reopened.post(workspace,oneSend)).status,200);
+    assert.equal((await reopened.post(workspace,oneSend)).status,200,'replaying an acknowledged turn is idempotent');
+    const projectedOnce=await (await reopened.get(workspace)).json();
+    assert.equal(projectedOnce.messages.at(-1).text,'tori-test-a reply from '+modelIds[0]);
+    assert.deepEqual((await (await reopened.get(settings)).json()).defaultSelection,choice);
+    assert.equal((await reopened.post(workspace,{...oneSend,requestId:randomUUID(),modelChoice:undefined,
+      text:'Return to the saved default without changing Settings.'})).status,200);
+    assert.equal((await (await reopened.get(workspace)).json()).messages.at(-1).text,'tori-test-b reply from '+modelId);
     const switched=await reopened.post(settings,{action:'set-default',revision:ready.revision,
       selection:{...choice,connectionId:alternateId}});
     assert.equal(switched.status,200);
     const nextSelection=(await switched.json()).view;
+    const callsBeforeStale=modelCalls.length;
+    const stale=await reopened.post(workspace,{...oneSend,requestId:randomUUID(),text:'A stale choice must never dispatch.'});
+    assert.equal(stale.status,409);
+    assert.deepEqual(await stale.json(),{error:'MODEL_CHOICE_UNAVAILABLE'});
+    assert.equal(modelCalls.length,callsBeforeStale);
     const alternateWorkspace=await (await reopened.get(workspace)).json();
     const nextProjection=alternateWorkspace.nativeConversation.projection;
     assert.deepEqual(nextProjection.release,after.nativeConversation.projection.release);
@@ -124,8 +148,8 @@ test('owner configures and switches registered providers without changing the in
       requestId:randomUUID(),text:'Use the other provider for this next turn.'})).status,200);
     const switchedHistory=(await (await reopened.get(workspace)).json()).messages;
     assert.deepEqual(switchedHistory.filter((item:{role:string})=>item.role==='assistant').map((item:{text:string})=>item.text),
-      ['tori-test-b reply from '+modelId,'tori-test-a reply from '+modelId]);
-    assert.deepEqual([...new Set(modelCalls)],['tori-test-b/'+modelId,'tori-test-a/'+modelId]);
+      ['tori-test-b reply from '+modelId,'tori-test-a reply from '+modelIds[0],'tori-test-b reply from '+modelId,'tori-test-a reply from '+modelId]);
+    assert.deepEqual([...new Set(modelCalls)],['tori-test-b/'+modelId,'tori-test-a/'+modelIds[0],'tori-test-a/'+modelId]);
 
     const restored=await reopened.post(settings,{action:'set-default',revision:nextSelection.revision,selection:choice});
     assert.equal(restored.status,200);

@@ -23,6 +23,7 @@ export interface NativeConversationProjection {
   /** Authorized public transcript, not raw provider events. */
   readonly transcriptData: string;
   readonly canSend: boolean;
+  readonly canChooseModel?: boolean;
   readonly canStop: boolean;
 }
 
@@ -33,8 +34,13 @@ export interface NativeConversationView {
   readonly projection?: NativeConversationProjection;
 }
 
+export interface OneMessageModelChoice {
+  readonly id: string;
+  readonly settingsRevision: number;
+}
+
 export type NativeConversationRequest = (
-  | { readonly actionId: 'tori.conversation.send'; readonly text: string; readonly requestId: string }
+  | { readonly actionId: 'tori.conversation.send'; readonly text: string; readonly requestId: string; readonly modelChoice?: OneMessageModelChoice }
   | { readonly actionId: 'tori.conversation.stop'; readonly runId: string }
 ) & {
   readonly release: NativeConversationRelease;
@@ -42,7 +48,7 @@ export type NativeConversationRequest = (
   readonly projectionRevision: number;
 };
 
-export type NativeConversationDispatch = (request: NativeConversationRequest) => Promise<{ readonly ok: boolean; readonly code?: 'BODY_TOO_LARGE' }>;
+export type NativeConversationDispatch = (request: NativeConversationRequest) => Promise<{ readonly ok: boolean; readonly code?: 'BODY_TOO_LARGE' | 'MODEL_CHOICE_UNAVAILABLE' }>;
 
 export interface ModelSelectionView {
   readonly revision: number;
@@ -52,6 +58,7 @@ export interface ModelSelectionView {
 
 export interface WorkspaceView {
   readonly modelSelection?: ModelSelectionView;
+  readonly oneMessageModels?: ModelSelectionView;
   readonly nativeConversation?: NativeConversationView;
   revision: number;
   qualificationMode?: 'synthetic' | 'chatgpt-plan';

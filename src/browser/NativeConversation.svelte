@@ -9,6 +9,7 @@
     NativeConversationProjection,
     NativeConversationRelease,
     NativeConversationRequest,
+    OneMessageModelChoice,
   } from './port';
 
   interface Props {
@@ -16,10 +17,12 @@
     readonly document?: NativeConversationDocument;
     readonly projection?: NativeConversationProjection;
     readonly agentId?: string | null;
+    readonly modelChoice?: OneMessageModelChoice;
+    readonly onModelUsed?: (choice:OneMessageModelChoice)=>void;
     readonly hostDispatch?: NativeConversationDispatch;
   }
 
-  let { release, document, projection, agentId, hostDispatch }: Props = $props();
+  let { release, document, projection, agentId, hostDispatch, modelChoice, onModelUsed }: Props = $props();
 
   const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3']);
   const descriptors = aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision));
@@ -50,6 +53,7 @@
   // scope cannot unlock the current composer.
   const pendingScopes = new SvelteSet<string>();
   let draftText = '';
+  let modelUnavailableAt = $state<string>();
   let oversizedAt = $state<string>();
   let resetSignal = $state<symbol>();
   const sendAttempts = new Map<string, string>();
@@ -64,7 +68,7 @@
     transcriptData: selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',
     running: typeof selected?.projection.activeRunId === 'string' && selected.projection.activeRunId.length > 0,
     sendEnabled: !!(hostDispatch && agentId && selected?.projection.sessionId && !selected.projection.activeRunId &&
-      selected.projection.canSend && !pendingScopes.has(scopeKey)),
+      (selected.projection.canSend || (modelChoice && selected.projection.canChooseModel)) && !pendingScopes.has(scopeKey)),
     stopEnabled: !!(hostDispatch && agentId && selected?.projection.sessionId && selected.projection.activeRunId &&
       selected.projection.canStop && !pendingScopes.has(scopeKey)),
   });
@@ -80,15 +84,16 @@
     if (actionId === 'tori.conversation.send' && stateValues.sendEnabled &&
         input && typeof input === 'object' && Object.keys(input).length === 1 &&
         'text' in input && typeof input.text === 'string' && input.text.trim().length > 0) {
-      attempt = JSON.stringify([occurrence, input.text]);
+      attempt = JSON.stringify([occurrence, input.text, modelChoice ?? null]);
       const requestId = sendAttempts.get(attempt) ?? crypto.randomUUID();
       sendAttempts.set(attempt, requestId);
-      intent = { ...binding, actionId, text: input.text, requestId };
+      intent = { ...binding, actionId, text: input.text, requestId, ...(modelChoice ? {modelChoice} : {}) };
     } else if (actionId === 'tori.conversation.stop' && stateValues.stopEnabled && snapshot.activeRunId &&
         (input === undefined || (input !== null && typeof input === 'object' && Object.keys(input).length === 0))) {
       intent = { ...binding, actionId, runId: snapshot.activeRunId };
     } else return denied;
     pendingScopes.add(occurrence);
+    modelUnavailableAt=undefined;
     try {
       const result = await host(intent);
       if (result?.ok !== true) {
@@ -96,6 +101,10 @@
           // The host rejected the body before admission; don't reset or shorten the draft.
           sendAttempts.delete(attempt);
           oversizedAt=occurrence;
+        }
+        if(attempt!==undefined&&occurrence===scopeKey&&result?.code==='MODEL_CHOICE_UNAVAILABLE'){
+          sendAttempts.delete(attempt);
+          modelUnavailableAt=occurrence;
         }
         return denied;
       }
@@ -105,6 +114,7 @@
           resetSignal = Symbol('send-admitted');
         }
       }
+      if(intent.actionId==='tori.conversation.send' && occurrence===scopeKey && intent.modelChoice)onModelUsed?.(intent.modelChoice);
       return { ok: true };
     } catch {
       return denied;
@@ -120,6 +130,7 @@
 
 {#if selected}
   {#key scopeKey}
+    {#if modelUnavailableAt===scopeKey}<p role="alert">That model is no longer available for this message. Your draft is still here. Choose a model again, or use your default.</p>{/if}
     {#if oversizedAt===scopeKey}<p role="alert">This message is too large to send. Your draft is unchanged. Split it into smaller messages.</p>{/if}
     <DocumentHost
       plan={selected.document.plan}

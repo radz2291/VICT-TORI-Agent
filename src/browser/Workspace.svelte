@@ -10,7 +10,7 @@
   import NativeConversation from './NativeConversation.svelte';
   import Environment from './Environment.svelte';
   import { acceptReasoning, type ReasoningView } from './reasoning-view';
-  import type { WorkspacePort, WorkspaceView } from './port';
+  import type { OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
 
   let { port }: { port?: WorkspacePort } = $props();
   let view = $state.raw<WorkspaceView>();
@@ -18,6 +18,7 @@
   let nativeConversationRequired = $state(false);
   let disconnected = $state(false);
   let draft = $state('');
+  let oneMessageChoice = $state<OneMessageModelChoice>();
   let pending = $state(false);
   let reasoning = $state.raw<ReasoningView>();
   let stoppedReasoningTurn: string|undefined;
@@ -37,7 +38,7 @@
     let mounted = true;
     const accept = (next: WorkspaceView) => {
       if (!mounted || disconnected || (view && next.revision <= view.revision)) return;
-      if (view?.sessionId !== next.sessionId) draft = '';
+      if (view?.sessionId !== next.sessionId) { draft = ''; oneMessageChoice=undefined; }
       if(next.run?.id!==view?.run?.id||next.run?.phase!=='running')reasoning=undefined;
       if (next.nativeConversation !== undefined) nativeConversationRequired = true;
       view = next;
@@ -153,7 +154,7 @@
           </div>
         {/if}
         <div class="chat-page" hidden={showEnvironment}>
-          {#if view.agents.length > 1 || view.modelSelection}
+          {#if view.agents.length > 1 || view.modelSelection || view.oneMessageModels?.models.length}
             <div class="chat-controls">
               {#if view.agents.length > 1}
                 <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending}>
@@ -161,10 +162,30 @@
                   <Select.Portal><Select.Content>{#each view.agents as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
                 </Select.Root>
               {/if}
+              {#if view.oneMessageModels?.models.length || oneMessageChoice}
+                <Select.Root type="single" value={oneMessageChoice ? (oneMessageChoice.settingsRevision===view.oneMessageModels?.revision ? oneMessageChoice.id : '') : 'default'} disabled={running}
+                  onValueChange={id=>{const models=view?.oneMessageModels;
+                    oneMessageChoice=id&&id!=='default'&&models?.models.some(option=>option.id===id)
+                      ? {id,settingsRevision:models.revision}:undefined;}}>
+                  <Select.Trigger aria-label="Model for this message">{oneMessageChoice
+                    ? (oneMessageChoice.settingsRevision===view.oneMessageModels?.revision
+                      ? (view.oneMessageModels?.models.find(item=>item.id===oneMessageChoice?.id)?.title ?? 'Choose model again')
+                      : 'Choose model again')
+                    : (view.oneMessageModels?.models.find(item=>item.id===view.oneMessageModels?.selectedModelId)?.title
+                      ? 'Default: '+view.oneMessageModels?.models.find(item=>item.id===view.oneMessageModels?.selectedModelId)?.title
+                      : 'Model for this message')}</Select.Trigger>
+                  <Select.Portal><Select.Content>
+                    <Select.Item value="default" label="Use workspace default">Use workspace default</Select.Item>
+                    {#each view.oneMessageModels?.models ?? [] as item (item.id)}
+                      <Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>
+                    {/each}
+                  </Select.Content></Select.Portal>
+                </Select.Root>
+              {/if}
               {#if view.modelSelection}<Button.Root type="button" class="model-link" onclick={openEnvironment}>{view.modelSelection.models.find(item=>item.id===view?.modelSelection?.selectedModelId)?.title ?? 'Choose model'}</Button.Root>{/if}
             </div>
           {/if}
-          {#if nativeConversationRequired && hasSettings && !running && !view.run && !view.messages.length && view.nativeConversation?.projection && !view.nativeConversation.projection.canSend}
+          {#if nativeConversationRequired && hasSettings && !running && !view.run && !view.messages.length && view.nativeConversation?.projection && !view.nativeConversation.projection.canSend && !view.nativeConversation.projection.canChooseModel}
             <div class="first-use">
               <p>Set up a model to send your first message.</p>
               <Button.Root type="button" onclick={openEnvironment}>Set up a model</Button.Root>
@@ -179,7 +200,8 @@
                 native.projection.activeRunId === (running ? view.run?.id : null)
                 ? native.projection : undefined}
               <NativeConversation release={native?.release} document={native?.document} {projection}
-                agentId={view.agentId} hostDispatch={port.dispatchNativeConversation} />
+                agentId={view.agentId} hostDispatch={port.dispatchNativeConversation} modelChoice={oneMessageChoice}
+                onModelUsed={choice=>{if(oneMessageChoice?.id===choice.id&&oneMessageChoice.settingsRevision===choice.settingsRevision)oneMessageChoice=undefined;}} />
             {:else}
               <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'How can I help?' : 'Choose a conversation to begin.'}>
                 {#snippet composer()}

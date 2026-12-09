@@ -72,9 +72,17 @@ function nativeConversationAction(obj: Record<string, unknown>): NativeConversat
     conversationSourceDigest: ref.conversationSourceDigest };
   const binding = { release, sessionId: obj.sessionId, projectionRevision: obj.projectionRevision };
   const count = Object.keys(obj).length;
-  if (obj.actionId === 'tori.conversation.send' && count === 7 && requestId(obj.requestId) &&
+  if (obj.actionId === 'tori.conversation.send' && (count === 7 || count === 8) && requestId(obj.requestId) &&
       typeof obj.text === 'string' && obj.text.trim()) {
-    return { ...binding, actionId: obj.actionId, text: obj.text, requestId: obj.requestId };
+    const modelChoice = obj.modelChoice;
+    if (count === 7 && modelChoice === undefined)
+      return { ...binding, actionId: obj.actionId, text: obj.text, requestId: obj.requestId };
+    if (count !== 8 || !modelChoice || typeof modelChoice !== 'object' || Array.isArray(modelChoice)) return;
+    const choice = modelChoice as Record<string, unknown>;
+    if(Object.keys(choice).length !== 2 || typeof choice.id !== 'string' || !/^once\.[0-9a-f]{64}$/.test(choice.id) ||
+      typeof choice.settingsRevision !== 'number' || !Number.isSafeInteger(choice.settingsRevision) || choice.settingsRevision < 0) return;
+    return { ...binding, actionId: obj.actionId, text: obj.text, requestId: obj.requestId,
+      modelChoice: {id:choice.id,settingsRevision:choice.settingsRevision} };
   }
   if (obj.actionId === 'tori.conversation.stop' && count === 6 && localId(obj.runId)) {
     return { ...binding, actionId: obj.actionId, runId: obj.runId };
@@ -335,7 +343,8 @@ export async function startLocalWorkspaceServer(options: {
             break;
           case 'native-conversation':
             if (!port.dispatchInstalledConversation || !await port.dispatchInstalledConversation(action.request)) {
-              respond(res, 409, { error: 'CONVERSATION_ACTION_UNAVAILABLE' }); return;
+              respond(res, 409, { error: action.request.actionId==='tori.conversation.send'&&action.request.modelChoice ?
+                'MODEL_CHOICE_UNAVAILABLE' : 'CONVERSATION_ACTION_UNAVAILABLE' }); return;
             }
             break;
         }

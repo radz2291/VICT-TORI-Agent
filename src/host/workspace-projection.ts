@@ -16,7 +16,8 @@ export interface WorkspaceRuntime {
   readonly hub:AgentStreamHub;
   turnAvailable?(sessionId:string):Promise<boolean>;
   history(sessionId:string):Promise<readonly Message[]>;
-  start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string}):Promise<AgentTurnStartResult>;
+  oneMessageModels?(): Promise<NonNullable<WorkspaceView['oneMessageModels']>>;
+  start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string;selectionId?:string}):Promise<AgentTurnStartResult>;
   stop(sessionId:string,turnId:string):Promise<unknown>;
   subscribeReasoning?(turn:AgentTurnRecord,signal:AbortSignal):
     Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
@@ -70,6 +71,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
     async function read():Promise<WorkspaceView>{
       const rev=revision;
       const modelSelection=opts.modelSelection?.view();
+      const oneMessageModels=await runtime.oneMessageModels?.();
       const sessions=runtime.sessions();
       const session=sessions.find(s=>s.id===selected);
       // Capture selection and active run before awaiting durable history.
@@ -84,11 +86,13 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       return {
         revision:rev,
         ...(modelSelection?{modelSelection}:{}),
+        ...(oneMessageModels?{oneMessageModels}:{}),
         ...(opts.installedConversation?{nativeConversation:{
           mode:'required' as const,
           ...(document&&id!==null?{release:document.release,document,projection:{
             release:document.release,sessionId:id,revision:rev,activeRunId:running?run.turn.turnId:null,
             transcriptData:JSON.stringify({version:1,messages}),
+            canChooseModel:!!oneMessageModels?.models.length&&!running&&!starting.has(id),
             canSend:turnAvailable&&!running&&!starting.has(id)&&(!modelSelection||modelSelection.selectedModelId!==null),canStop:running,
           }}:{}),
         }}:{}),
@@ -102,11 +106,11 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         ],tools:[...run.tools.values()]}:null,
       };
     }
-    async function sendTurn(id:string|null,text:string,request?:TurnSendRequest){
+    async function sendTurn(id:string|null,text:string,request?:TurnSendRequest & Pick<Extract<NativeConversationRequest,{actionId:'tori.conversation.send'}>,'modelChoice'>){
         if(id===null||!text.trim()||starting.has(id)||
            (request!==undefined&&request.sessionId!==id)) throw new Error('TORI_TURN_UNAVAILABLE');
         const previous=runs.get(id);
-        const digest=request?createHash('sha256').update(text).digest('hex'):undefined;
+        const digest=request?createHash('sha256').update(JSON.stringify([text, request.modelChoice ?? null])).digest('hex'):undefined;
         if(request&&previous?.request?.id===request.requestId){
           if(previous.request.digest!==digest)throw new Error('TORI_TURN_UNAVAILABLE');
           return previous.turn.turnId;
@@ -116,9 +120,10 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         try{
           // The next turn is admitted against the settings that existed at Send,
           // not a later selection racing the durable history read.
-          const settingsRevision=opts.modelSelection?.view().revision;
+          const settingsRevision=request?.modelChoice?.settingsRevision??opts.modelSelection?.view().revision;
           const baseline=await runtime.history(id);
           const {turn,outcomePromise}=await runtime.start(id,text,request?{idempotencyKey:request.requestId,
+            ...(request.modelChoice?{selectionId:request.modelChoice.id}:{}),
             ...(settingsRevision===undefined?{}:{expectedSettingsRevision:String(settingsRevision)}),
           }:undefined);
           if(turn.status==='completed'||turn.status==='failed'||turn.status==='cancelled'||turn.status==='blocked'){
@@ -186,7 +191,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           invoked=true;
           // A newer stream delta does not invalidate Stop; the exact active run must still match.
           return request.actionId==='tori.conversation.send' ?
-            sendTurn(id,request.text,{sessionId:id,requestId:request.requestId}) :
+            sendTurn(id,request.text,{sessionId:id,requestId:request.requestId,modelChoice:request.modelChoice}) :
             stopTurn(id,request.runId);
         });
         return invoked&&accepted;
