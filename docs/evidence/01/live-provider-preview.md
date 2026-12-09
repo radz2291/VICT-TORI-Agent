@@ -46,3 +46,9 @@ The owner renewed the rejected ChatGPT-plan authorization through the isolated p
 - Live observations after the fix varied by turn: zero, one, and two matched deltas across completed calls. The actual browser displayed the Approved reasoning summary disclosure before completion. One browser text-length sample was recorded with no summary content. This proves one active browser rendering, not two separately observed increments. The attempted Stop did not settle before the run completed; Stop while an approved summary is active remains unverified. The diagnostic owner-host wiring is local-only and not production enabled.
 
 A separate live run subsequently passed Stop while the Approved reasoning summary region was visible. The browser showed Response stopped, removed the transient region, and VICT recorded the exact stopped ChatGPT turn as cancelled. Two distinct browser-rendered updates on one run and the final clean-candidate qualification still remain to be verified.
+
+### Follow-up: keep the summary path Mastra-owned
+
+The approved architecture: Mastra owns the provider request and stream decoder; VICT–Mastra only gates and publishes approved, run-scoped summary events; Tori renders the existing VICT disclosure and routes Stop. Do not add a separate provider parser, summary generator, or alternate transport in Tori.
+
+The installed JS, declaration, and source map for the patched adapter matched the recorded archive byte-for-byte. A follow-up browser run showed the active summary area, but sampling did not verify two distinct rendered text updates. This does not close the gate. The current send request preserves exact session and settings-revision bindings but exposes no owner-mode per-turn route override; the previous live switch used the workspace default. Reuse the existing VICT admission/variant seam for the one-message choice rather than rewriting defaults or bypassing VICT.
