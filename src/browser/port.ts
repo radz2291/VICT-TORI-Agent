@@ -17,6 +17,7 @@ export interface NativeConversationDocument {
 }
 
 export interface NativeConversationProjection {
+  readonly inlineVersions?:import('./inline-version-port').InlineVersionView;
   readonly release: NativeConversationRelease;
   readonly sessionId: string;
   readonly revision: number;
@@ -85,6 +86,7 @@ export interface TurnSendRequest {
 }
 
 export interface WorkspacePort {
+  inlineVersion?(input:import('./inline-version-port').InlineVersionCommand):Promise<void>;
   readonly agentManagement?:import('./agent-management-port').AgentManagementPort;
   readonly instructions?: InstructionsPort;
   readonly agentInstructions?: (profileId:string)=>InstructionsPort;

@@ -3,6 +3,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
+import type { InlineVersionCommand } from '../browser/inline-version-port.ts';
 import type { ChatMetadataMutation } from '../workspace/store.ts';
 import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from '../browser/port.ts';
 import type { AgentReasoningScope } from '@victframework/contracts';
@@ -28,6 +29,7 @@ type Action = { action: 'select-session'; id: string } |
   {action:'select-agent';id:string;context?:{sessionId:string;responderRevision:number}}
   | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' }
   | { action: 'native-conversation'; request: NativeConversationRequest }
+  | { action: 'inline-version';input:InlineVersionCommand }
   | { action: 'create-conversation' }
   | { action:'manage-conversation';command:ChatMetadataMutation }
   | { action: 'select-model'; modelId:string;settingsRevision:number }
@@ -37,6 +39,12 @@ function actionFrom(input: unknown): Action | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const obj = input as Record<string, unknown>;
   const keys = Object.keys(obj);
+  if(obj.action==='inline-version'&&localId(obj.sessionId)&&localId(obj.messageId)&&typeof obj.projectionRevision==='number'&&Number.isSafeInteger(obj.projectionRevision)&&obj.projectionRevision>=0){
+    const {sessionId,messageId,projectionRevision,operation}=obj;
+    if((operation==='previous'||operation==='next')&&keys.length===5)return {action:'inline-version',input:{sessionId,messageId,projectionRevision,operation}};
+    if(operation==='save'&&keys.length===7&&requestId(obj.requestId)&&typeof obj.text==='string'&&obj.text.trim())return {action:'inline-version',input:{sessionId,messageId,projectionRevision,operation,requestId:obj.requestId,text:obj.text}};
+    return;
+  }
   if(obj.action==='manage-conversation'&&localId(obj.sessionId)&&
      typeof obj.expectedRevision==='number'&&Number.isSafeInteger(obj.expectedRevision)&&obj.expectedRevision>=0){
     const {sessionId,expectedRevision,operation}=obj;
@@ -459,6 +467,11 @@ export async function startLocalWorkspaceServer(options: {
             }
             if (action.action === 'send') await port.send(action.text, action.request);
             else await port.stop();
+            break;
+          case 'inline-version':
+            if(!port.inlineVersion){respond(res,409,{error:'CONVERSATION_ACTION_UNAVAILABLE'});return;}
+            try{await port.inlineVersion(action.input);}
+            catch{respond(res,409,{error:'INLINE_VERSION_REJECTED'});return;}
             break;
           case 'native-conversation':
             if (!port.dispatchInstalledConversation || !await port.dispatchInstalledConversation(action.request)) {

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { AgentTurnStartResult } from '@victframework/control';
 import type { AgentStreamHub, AgentTurnRecord } from '@victframework/runtime';
 import type { NativeConversationDocument, NativeConversationRelease, NativeConversationRequest, TurnSendRequest, WorkspaceView } from '../browser/port.ts';
+import type { InlineVersionCommand,InlineVersionView } from '../browser/inline-version-port.ts';
 import type { LocalWorkspacePort } from './local-http.ts';
 import type { AgentReasoningScope } from '@victframework/contracts';
 import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
@@ -12,6 +13,12 @@ type RunView = NonNullable<WorkspaceView['run']>;
 type Tool = RunView['tools'][number];
 
 export interface WorkspaceRuntime {
+  inlineVersions?: {
+    active(id:string):string;
+    project(id:string, history:readonly Message[]):Promise<{view:InlineVersionView;moves:ReadonlyMap<string,{previous?:string;next?:string}>}>;
+    select(id:string,target:string):Promise<void>;
+    save(id:string,input:{requestId:string;sourceId:string;anchorId:string;text:string}):Promise<AgentTurnStartResult>;
+  };
   sessions(): readonly {id:string;title:string;profileId:string;responderRevision?:number;modelPreferenceId?:string|null}[];
   selectConversationModel?(sessionId:string,id:string|null,revision:number,stillCurrent:()=>boolean):Promise<void>;
   createConversation?():Promise<string>;
@@ -96,6 +103,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const turnAvailable=id!==null&&(!runtime.turnAvailable||await runtime.turnAvailable(id));
       const messages=running?[...history,run.user,...draft]:history;
       const document=opts.installedConversation?.current();
+      const inline=id!==null&&!busyChat(id)&&runtime.inlineVersions?await runtime.inlineVersions.project(id,history):undefined;
       return {
         revision:rev,
         ...(modelSelection?{modelSelection}:{}),
@@ -111,6 +119,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
                 {id:id+':cutoff',kind:'summary',text:completion==='provider-stream-dropped'?'Partial reply · Provider connection interrupted':'Partial reply · Provider output limit'},
               ]}:{}),
             }))}),
+            ...(inline?{inlineVersions:inline.view}:{}),
             canChooseModel:!!oneMessageModels?.models.length&&!running&&!starting.has(id),
             canSend:turnAvailable&&!running&&!starting.has(id)&&(!modelSelection||modelSelection.selectedModelId!==null),canStop:running,
           }}:{}),
@@ -127,7 +136,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         ],tools:[...run.tools.values()]}:null,
       };
     }
-    async function sendTurn(id:string|null,text:string,request?:TurnSendRequest & Pick<Extract<NativeConversationRequest,{actionId:'tori.conversation.send'}>,'modelChoice'>){
+    async function sendTurn(id:string|null,text:string,request?:TurnSendRequest & Pick<Extract<NativeConversationRequest,{actionId:'tori.conversation.send'}>,'modelChoice'>,version?:{anchorId:string;sourceId:string}){
         if(id===null||!text.trim()||starting.has(id)||managing.has(id)||
            (request!==undefined&&request.sessionId!==id)) throw new Error('TORI_TURN_UNAVAILABLE');
         const previous=runs.get(id);
@@ -145,8 +154,11 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           const author=runtime.selectResponder
             ? runtime.agents.find(agent=>agent.id===runtime.sessions().find(session=>session.id===id)?.profileId)?.title
             : undefined;
-          const baseline=await runtime.history(id);
-          const {turn,outcomePromise}=await runtime.start(id,text,request?{idempotencyKey:request.requestId,
+          const history=await runtime.history(id);
+          const index=version?history.findIndex(row=>row.id===version.anchorId&&row.role==='user'):-1;
+          if(version&&(index<0||!request||!runtime.inlineVersions))throw new Error('TORI_VERSION_SCOPE_DENIED');
+          const baseline=version?history.slice(0,index):history;
+          const {turn,outcomePromise}=version?await runtime.inlineVersions!.save(id,{requestId:request!.requestId,sourceId:version.sourceId,anchorId:version.anchorId,text}):await runtime.start(id,text,request?{idempotencyKey:request.requestId,
             ...(request.modelChoice?{selectionId:request.modelChoice.id}:{}),
             ...(settingsRevision===undefined?{}:{expectedSettingsRevision:String(settingsRevision)}),
           }:undefined);
@@ -197,6 +209,21 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
     return {
       read,
       refreshAfterSettingsChange:changed,
+      ...(runtime.inlineVersions?{async inlineVersion(input:InlineVersionCommand){
+        const id=selected;
+        if(!id||id!==input.sessionId||input.projectionRevision!==revision||busyChat(id)||!opts.installedConversation?.current())throw new Error('TORI_VERSION_SCOPE_DENIED');
+        const port=runtime.inlineVersions!;
+        if(input.operation==='save'){
+          await sendTurn(id,input.text,{sessionId:id,requestId:input.requestId},{anchorId:input.messageId,sourceId:port.active(id)});
+        }else{
+          managing.add(id);
+          try{
+            const target=(await port.project(id,await runtime.history(id))).moves.get(input.messageId)?.[input.operation];
+            if(!target||id!==selected||input.projectionRevision!==revision)throw new Error('TORI_VERSION_SCOPE_DENIED');
+            await port.select(id,target);runs.delete(id);changed();
+          }finally{managing.delete(id);}
+        }
+      }}:{}),
       ...(runtime.selectConversationModel?{async selectConversationModel(input:{
         sessionId:string;id:string|null;settingsRevision:number;projectionRevision:number;
       }){

@@ -9,7 +9,7 @@ import {
 import { defineContract } from '@victframework/contracts';
 import { AgentTurnService } from '@victframework/control';
 import {
-  conversationIdForThreadId, createDedicatedMastraStore, createDeterministicOfflineModel,
+  conversationIdForThreadId, mastraThreadIdForConversation, createMastraConversationBranchPort, createDedicatedMastraStore, createDeterministicOfflineModel,
   createGovernedMemoryDeletionPort, MastraConversationExportPort, MASTRA_ADAPTER_COMPATIBILITY,
   OFFLINE_MODEL_ID, OFFLINE_MODEL_PROVIDER, prepareMastraTurnExecutor, sanitizeCapabilityToolName,
   type MastraProductAgentConfig, type MastraTurnExecutorDeps, type PreparedMastraTurnExecutor,
@@ -24,6 +24,8 @@ import { draftResource,makeNativeDraftAdapter,nativeDraftContracts,nativeDraftCo
 import { composerOptionsDescriptor } from './composer-options-authoring.ts';
 import { modelSelectorAuthoringDescriptor } from './model-selector-authoring.ts';
 import { prepareExecutionVariant } from './execution-variant.ts';
+import { openInlinePaths } from './inline-path-review.ts';
+import { projectInlineVersions } from './inline-version-projection.ts';
 import { inspectNativeQualification } from './native-inspection.ts';
 import { openToriProductState } from './product-state.ts';
 import { createProviderConnectionsPort } from './provider-connections.ts';
@@ -361,6 +363,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
   modeId:string;
   providerApprovedSummary?:PlanSummary;
   sharedConversation?:boolean;
+  experimentalInlineVersionReview?:true|'approved-development-glm';
 }){
   const seen=new Set<string>();
   for(const adapter of options.adapters){
@@ -373,7 +376,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
     provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
   },{ownerConfig:{adapters:Object.freeze(options.adapters.map(adapter=>Object.freeze({...adapter,
     models:Object.freeze(adapter.models.map(model=>Object.freeze({id:model.id}))),
-  }))),modeId:options.modeId,sharedConversation:options.sharedConversation}},true,undefined,options.providerApprovedSummary);
+  }))),modeId:options.modeId,sharedConversation:options.sharedConversation,experimentalInlineVersionReview:options.experimentalInlineVersionReview}},true,undefined,options.providerApprovedSummary);
 }
 
 /** No provider network access; exercises the same host registry as the ordinary route. */
@@ -391,7 +394,7 @@ export function openNativeProviderConfigurationQualification(options:RuntimeOpti
 }
 
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
-  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean}>;
+  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;experimentalInlineVersionReview?:true|'approved-development-glm'}>;
   readonly observeDispatch?: (modelId:string)=>void;
 },nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary,toolQualification=false){
   const plan=route.createModel!==undefined;
@@ -402,6 +405,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const database=plan?'plan-control.sqlite':switchProof?'switch-control.sqlite':'fixture-control.sqlite';
   const ownerConfig=switchProof?.ownerConfig;
   const shared=ownerConfig?.sharedConversation===true;
+  const inlineReview=ownerConfig?.experimentalInlineVersionReview!==undefined;
+  const glmReview=ownerConfig?.experimentalInlineVersionReview==='approved-development-glm';
+  if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>glmReview?(!adapter.models.length||adapter.models.some(model=>!/^glm[-.]/i.test(model.id))):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
+    throw new Error('TORI_INLINE_REVIEW_OFFLINE_ONLY');
   const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));
   const modeId=ownerConfig?.modeId??switchMode;
   const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
@@ -430,6 +437,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   let writeDraft:Parameters<typeof makeNativeDraftAdapter>[0]['write']|undefined;
   const sessionUses=new Set<string>();
   let mutateOwnerChat:((input:import('../workspace/store.ts').ChatMetadataMutation)=>boolean)|undefined;
+  let branchPaths:ReturnType<typeof openInlinePaths>|undefined;
   try {
     const generated=nativeConversation?await compileNativeConversation(options.directory,liveSelection?route:undefined,toolQualification,shared):undefined;
     const build=generated?.build??(plan
@@ -456,7 +464,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     const stores=control=createSqliteAgentControlStores({path:controlPath});
     const week=7*24*60*60*1000;
     const dedicated=memory=await createDedicatedMastraStore({
-      dataDir:options.directory,retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
+      dataDir:options.directory,...(inlineReview?{experimentalConversationBranches:true as const}:{}),retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
     });
     const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:dedicated.store,actorId:ownerId});
     const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:ownerId,threadCoordinator,includeCompletionState:true,includeSharedConversationIdentity:shared});
@@ -494,6 +502,17 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           return matches[0]??owner.createSession(agent.id,agent.title+' workspace');
         });
     const sessionById=new Map(selectedSessions.map(session=>[session.id,session]));
+    const paths=branchPaths=inlineReview?openInlinePaths(options.directory):undefined;
+    const versionBusy=new Set<string>();
+    const versionSend=Symbol('internal version save');
+    function registerRoot(session:typeof selectedSessions[number]){
+      if(paths)paths.root(session.id,conversationIdForThreadId(session.threadId)!);
+    }
+    selectedSessions.forEach(registerRoot);
+    const versions=paths?createMastraConversationBranchPort({store:dedicated.store,threadCoordinator,actorId:ownerId,
+      authorizeConversation(id){const session=paths.sessionFor(id);return !!session&&sessionById.has(session);},
+      async readTurn(turnId){try{return await service.getTurn(actor,turnId);}catch{return;}}
+    }):undefined;
     const parentFor=(id:string)=>management?.read(id)?.status==='active'?agents[0]!.id:id;
     const availableProfile=(id:string)=>
       (agents.some(a=>a.id===id)||management?.read(id)?.status==='active')&&
@@ -519,10 +538,15 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       ...agents.map(agent=>({...agent,builtin:true,revision:0,status:'active' as const})),
       ...(management?.list()??[]),
     ]});
-    async function settledTranscript(sessionId:string):Promise<FixtureMessage[]> {
+    async function settledTranscript(sessionId:string,pathId?:string):Promise<FixtureMessage[]> {
       const session=requireSession(sessionId);
-      const conversationId=conversationIdForThreadId(session.threadId);
+      const conversationId=pathId??conversationIdForThreadId(session.threadId);
       if(!conversationId)throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+      if(versions)return (await versions.read(conversationId)).flatMap(row=>{
+        const label=agents.find(agent=>agent.id===row.participantId)?.title ??
+          management?.author(row.participantId,row.activationVersion,row.agentProfileVersion);
+        return label?[{id:row.id,role:row.role,text:row.text,...(row.role==='assistant'?{author:label}:{})}]:[];
+      });
       const archived=await exportPort.exportConversationThread(conversationId);
       if(!archived)return [];
       if(archived.actorId!==actor.actorId||archived.conversationId!==conversationId)throw new Error('TORI_FIXTURE_SCOPE_DENIED');
@@ -750,13 +774,15 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       authorizeSession(requester,threadId){
         if(requester.actorId!==actor.actorId) return;
         try {
-          const session=owner.resolveThread(threadId);
-          if(!sessionById.has(session.id))return;
+          const pathId=conversationIdForThreadId(threadId);
+          const ownerSession=pathId&&paths?paths.sessionFor(pathId):undefined;
+          const session=paths?(ownerSession?sessionById.get(ownerSession):undefined):owner.resolveThread(threadId);
+          if(!session||!sessionById.has(session.id))return;
           if(!shared)return session;
           const responder=owner.readResponder(session.id);
           if(!availableProfile(responder.profileId))return;
           const activationRootId=parentFor(responder.profileId);
-          return {...session,profileId:responder.profileId,responderRevision:responder.revision,
+          return {...session,threadId,profileId:responder.profileId,responderRevision:responder.revision,
             ...(activationRootId===responder.profileId?{}:{activationRootId})};
         } catch { return; }
       },
@@ -867,7 +893,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     function requireSession(id:string){
       const session=sessionById.get(id);
       if(closed || !session || (shared&&owner.readChatMetadata(id).archived)) throw new Error('TORI_FIXTURE_SCOPE_DENIED');
-      return session;
+        const active=paths?.active(id);
+      return active?{...session,threadId:mastraThreadIdForConversation(active)}:session;
     }
     function track<T>(operation:Promise<T>):Promise<T> {
       inFlight.add(operation);
@@ -883,7 +910,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       },
       select(modelId,expectedRevision){liveSelection.select(planScope,{modelId,expectedRevision});},
     }:undefined;
-    return Object.freeze({
+    const runtime = Object.freeze({
       get agents(){return selectableAgents();}, hub,installedConversation:native.installedConversation,modelSelection,
       ...(switchProof?.ownerConfig?{
         providerConnections:createProviderConnectionsPort(owner.settings,{
@@ -930,6 +957,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           const next=owner.createSession(agents[0]!.id,'Conversation '+(selectedSessions.length+1));
           sessionById.set(next.id,next);
           selectedSessions.push(next);
+          registerRoot(next);
           return next.id;
         },
         async selectConversationModel(sessionId:string,id:string|null,revision:number,stillCurrent:()=>boolean){
@@ -977,8 +1005,43 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           return {id:turn.turnId,threadId:turn.threadId,status:turn.status,admission:turn.admission};
         },
       }):undefined,
-      async start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string;selectionId?:string}){
+      ...(paths&&versions?{inlineVersions:{
+        active(sessionId:string){ requireSession(sessionId); return paths.active(sessionId)!; },
+        async project(sessionId:string,current:readonly FixtureMessage[]){
+          requireSession(sessionId);
+          return projectInlineVersions({active:paths.active(sessionId)!,pathIds:paths.list(sessionId),current,
+            read:id=>settledTranscript(sessionId,id),parent:versions.parent});
+        },
+        async select(sessionId:string,pathId:string){
+          requireSession(sessionId);
+          if(versionBusy.has(sessionId)||sessionUses.has(sessionId)||!paths.own(sessionId,pathId))throw new Error('TORI_VERSION_SCOPE_DENIED');
+          paths.select(sessionId,pathId);
+        },
+        async related(sessionId:string,pathId:string){
+          requireSession(sessionId);
+          if(!paths.own(sessionId,pathId))throw new Error('TORI_VERSION_SCOPE_DENIED');
+          return {parent:await versions.parent(pathId),children:await versions.listChildren(pathId)};
+        },
+        async save(sessionId:string,input:{requestId:string;sourceId:string;anchorId:string;text:string}):Promise<Awaited<ReturnType<typeof service.startTurn>>>{
+          requireSession(sessionId);
+          if(versionBusy.has(sessionId)||sessionUses.has(sessionId))throw new Error('TORI_VERSION_BUSY');
+          versionBusy.add(sessionId);
+          try{
+            if(!paths.own(sessionId,input.sourceId)||(await versions.read(input.sourceId)).find(row=>row.id===input.anchorId)?.role!=='user')
+              throw new Error('TORI_VERSION_SCOPE_DENIED');
+            const intent=paths.begin(sessionId,input);
+            const result=await versions.branch({conversationId:input.sourceId,cutoffMessageId:input.anchorId,requestId:input.requestId,includeBranchPoint:false});
+            if(intent.childId!==undefined&&intent.childId!==result.conversationId)throw new Error('TORI_VERSION_SCOPE_DENIED');
+            paths.finish(sessionId,input.requestId,result.conversationId);
+            try {
+            return await runtime.start(sessionId,input.text,{idempotencyKey:'inline-edit.'+createHash('sha256').update(JSON.stringify([sessionId,input.requestId])).digest('hex'),versionSend:versionSend});
+            }catch(error){if(paths.active(sessionId)===result.conversationId)paths.select(sessionId,input.sourceId);throw error;}
+          }finally{versionBusy.delete(sessionId);}
+        },
+      }}:{}),
+      async start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string;selectionId?:string;versionSend?:symbol}){
         const session=requireSession(sessionId);
+        if(versionBusy.has(sessionId)&&request?.versionSend!==versionSend)throw new Error('TORI_VERSION_BUSY');
         if(typeof text!=='string'||!text.trim()) throw new Error('TORI_FIXTURE_INPUT_INVALID');
         if(shared&&request?.selectionId)throw new Error('TORI_ONE_MESSAGE_OVERRIDE_UNAVAILABLE');
         const participant=shared?owner.readResponder(session.id).profileId:undefined;
@@ -1039,13 +1102,14 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           while(inFlight.size) await Promise.allSettled([...inFlight]);
           try {
             await Promise.allSettled(preparedAgents.map(item=>item.productAgent.flush()));
-          } finally {try {await dedicated.close();} finally {try{stores.close();}finally{product.close();}}}
+          } finally {try {await dedicated.close();} finally {try{stores.close();}finally{try{branchPaths?.close();}finally{product.close();}}}}
         })();
         return closing;
       },
     });
+    return runtime;
   } catch(error) {
-    try {await memory?.close();}finally{try{control?.close();}finally{product.close();}}
+    try {await memory?.close();}finally{try{control?.close();}finally{try{branchPaths?.close();}finally{product.close();}}}
     throw error;
   }
 }

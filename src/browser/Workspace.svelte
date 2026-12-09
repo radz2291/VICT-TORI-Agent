@@ -298,7 +298,7 @@
                 native.projection.sessionId === view.sessionId &&
                 native.projection.activeRunId === (running ? view.run?.id : null)
                 ? native.projection : undefined}
-              <NativeConversation release={native?.release} document={native?.document} {projection}
+              <NativeConversation onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
                 replyThinking={view.sessionId?thinkingByChat.get(view.sessionId)??emptyThinking:emptyThinking} agents={view.agents} onAgentChoice={id=>select('agent',id)}
                 agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
                 oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}

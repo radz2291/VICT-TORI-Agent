@@ -1,4 +1,11 @@
 <script lang="ts">
+  import { setContext,tick } from 'svelte';
+  import { Button } from '@victframework/ui-svelte/catalog/button';
+  import * as Textarea from '@victframework/ui-ai-svelte/components/textarea';
+  import Pencil from '@lucide/svelte/icons/pencil';
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import type { InlineVersionCommand } from './inline-version-port';
   import ComposerOptions from './ComposerOptions.svelte';
   import { presentReplyThinking } from './reasoning-view';
   import { composerOptionsDescriptor } from '../host/composer-options-authoring';
@@ -33,9 +40,10 @@
     readonly onModelUsed?: (choice:OneMessageModelChoice)=>void;
     readonly hostDispatch?: NativeConversationDispatch;
     readonly replyThinking?: ReadonlyMap<string,string>;
+    readonly onInlineVersion?: (input:InlineVersionCommand)=>Promise<void>;
   }
 
-  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, replyThinking = new Map() }: Props = $props();
+  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, replyThinking = new Map() }: Props = $props();
 
   const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1','tori.composer-options@1']);
   const descriptors = [...aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision)), composerOptionsDescriptor];
@@ -172,6 +180,24 @@
     }
   }
 
+  let editing=$state<{id:string;sessionId:string;text:string;requestId:string}|undefined>();
+  let editError=$state('');
+  let editBusy=$state(false);
+  const available=$derived(projection?.inlineVersions);
+  function editActive(id:string){return editing?.id===id&&editing.sessionId===projection?.sessionId;}
+  setContext('vict.ai.transcript.user-message@1',{isEditing:editActive, get editor(){return userEditor;},get actions(){return userActions;}});
+  async function changeVersion(messageId:string,operation:'save'|'previous'|'next'){
+    if(!projection||!onInlineVersion||editBusy||!available?.items.some(row=>row.messageId===messageId))return;
+    const common={messageId,sessionId:projection.sessionId,projectionRevision:projection.revision};
+    const intent:InlineVersionCommand|undefined=operation==='save'
+      ? (editing&&editActive(messageId)&&editing.text.trim()?{...common,operation,text:editing.text,requestId:editing.requestId}:undefined)
+      : {...common,operation};
+    if(!intent)return;
+    editBusy=true;editError='';
+    try {await onInlineVersion(intent);editing=undefined;}
+    catch {editError=operation==='save'?'Edit not sent. Your draft is still here. Try again.':'Could not switch versions. Try again.';}
+    finally {editBusy=false;}
+  }
   function noNavigation() {
     // This leaf declares no navigation authority.
   }
@@ -199,3 +225,40 @@
 {:else}
   <p role="status">Conversation is unavailable for the current release.</p>
 {/if}
+
+{#snippet userEditor(message:{id:string;text:string})}
+  {#if editing && editActive(message.id)}
+    <div class="tori-edit-message">
+      <Textarea.Root aria-label="Edit message" disabled={editBusy} bind:value={editing.text}/>
+      <div class="tori-version-actions">
+        <Button.Root variant="outline" type="button" disabled={editBusy} onclick={()=>{editing=undefined;editError='';}}>Cancel</Button.Root>
+        <Button.Root type="button" disabled={editBusy||!editing.text.trim()||editing.text===message.text} onclick={()=>void changeVersion(message.id,'save')}>Save</Button.Root>
+      </div>
+      {#if editError}<p role="alert">{editError}</p>{/if}
+    </div>
+  {/if}
+{/snippet}
+{#snippet userActions(message:{id:string;text:string})}
+  {@const item=available?.items.find(row=>row.messageId===message.id)}
+  {#if item && projection && onInlineVersion}
+    <Button.Root variant="ghost" size="icon" type="button" aria-label="Edit message" disabled={editBusy}
+      onclick={async()=>{editing={id:message.id,sessionId:projection!.sessionId,text:message.text,requestId:crypto.randomUUID()};editError='';await tick();document?.plan && globalThis.document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit message"]')?.focus();}}>
+      <Pencil size={14} aria-hidden="true"/>
+    </Button.Root>
+    {#if item.total>1}
+      <span class="tori-version-actions" aria-label="Message versions">
+        <Button.Root variant="ghost" size="icon" aria-label="Previous version" disabled={editBusy||item.number===1}
+          onclick={()=>void changeVersion(message.id,'previous')}><ChevronLeft size={14} aria-hidden="true"/></Button.Root>
+        <span aria-label={'Version '+item.number+' of '+item.total}>{item.number} / {item.total}</span>
+        <Button.Root variant="ghost" size="icon" aria-label="Next version" disabled={editBusy||item.number===item.total}
+          onclick={()=>void changeVersion(message.id,'next')}><ChevronRight size={14} aria-hidden="true"/></Button.Root>
+      </span>
+      {#if editError && !editing}<span role="alert">{editError}</span>{/if}
+    {/if}
+  {/if}
+{/snippet}
+<style>
+  .tori-edit-message{width:min(32rem,75vw)}
+  .tori-version-actions{display:inline-flex;align-items:center;gap:.2rem}
+  .tori-edit-message .tori-version-actions{display:flex;justify-content:flex-end;margin-top:.45rem}
+</style>
