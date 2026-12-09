@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {existsSync,mkdtempSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -8,18 +8,24 @@ import test from 'node:test';
 import {authenticatedActorContext,ConversationDeletionCoordinator} from '@victframework/runtime';
 import {OwnerConversationDeleteCommand} from '@victframework/control';
 import {createSqliteConversationControlErasure,createSqliteAgentControlStores,createSqliteAgentGovernanceStore,openDatabase} from '@victframework/store-sqlite';
-import {createDedicatedMastraStore,createGovernedMemoryDeletionPort,mastraResourceIdForActor} from '@victframework/mastra';
+import {createDedicatedMastraStore,mastraResourceIdForActor} from '@victframework/mastra';
 import {startLocalWorkspaceServer} from '../../src/host/local-http.ts';
 import {bindArchivedDeletePort} from '../../src/host/archived-delete.ts';
 import type { WorkspaceView } from '../../src/browser/port.ts';
 import {archivedDeleteEndpoint} from '../../src/browser/archived-delete-port.ts';
+import {openOwnerConfiguredNativeConversation} from '../../src/host/native-fixture.ts';
+import {eraseColdLocalConversationMemory} from '../../src/host/local-conversation-delete-maintenance.ts';
 import {openWorkspaceStore} from '../../src/workspace/store.ts';
 
 test('installed opt-in Tori durable fence with real owner provenance, exact control erasure and disposable local Mastra leaf',async()=>{
  const serving=process.argv[2]==='--serve-disposable-only';
  if(serving&&process.argv.length!==4)throw new Error('Expected the exact built asset directory.');
  const base=mkdtempSync(join(tmpdir(),'tori-delete-integrated-qualification-'));
- const actorId='synthetic-owner';
+ const actorId='tori.native.owner';
+ const key=randomBytes(32);
+ const realHost=await openOwnerConfiguredNativeConversation({directory:base,vaultKey:key,adapters:[],
+   modeId:'chat-only',sharedConversation:true}).finally(()=>key.fill(0));
+ await realHost.close();
  const actor=authenticatedActorContext({actorId,roles:[],scopes:['conversation.delete'],status:'active',createdAt:1},actorId);
  let lineage:'leaf'|'unknown'|'referenced'='leaf', lineageVersion='fixture.leaf.1', canErase=true;
  const host={
@@ -79,14 +85,17 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
        // Single disposable store, never this pattern against an active product host.
        const fence=workspace.deletionAuthority!.listDeleting().find(f=>f.target.conversationId===conversationId);assert.ok(fence);
        assert.equal(lineage,'leaf');
-       const result=await createGovernedMemoryDeletionPort({store:mastra.store,actorId}).deletionPort.deleteConversationThread(conversationId);
        await mastra.close();
-       const maint=new DatabaseSync(memoryPath);
-       try{
-         assert.equal(maint.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()?.busy,0);
-         maint.exec('VACUUM');
-         assert.equal(maint.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()?.busy,0);
-       }finally{maint.close();}
+       const result=await eraseColdLocalConversationMemory({directory:base,
+         scope:{actorId,conversationId,intentId:'vict-del-'+conversationId},
+         retention:{messagesMaxAgeMs:60000,threadsMaxAgeMs:60000,spansMaxAgeMs:60000},
+         async verifyFencedLeaf(value){
+           const pending=await journal.getDeletionIntent(value.intentId);
+           return !!pending&&pending.actorId===actorId&&pending.conversationId===conversationId&&
+             pending.state==='application-domain-deleted'&&
+             workspace.deletionAuthority!.verifyControlFence({actorId,threadId:'vict-conv-'+conversationId,fenceId:fence.receiptId});
+         },
+       });
        assert.equal(hasCanary(memoryPath),false);
        mastra=await openMemory();
        const current=await mastra.store.getStore('memory');assert.ok(current);
