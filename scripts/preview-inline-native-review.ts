@@ -22,7 +22,8 @@ const settings=runtime.providerConnections!;
 if(!live||process.env.TORI_REVIEW_DEV_KEY_FILE){
 const initial=await settings.view(), modelId=live?'glm-5.3-flash':OFFLINE_MODEL_ID;
 if(initial.routes.length!==1)throw new Error('TORI_EXACT_REVIEW_ROUTE_UNAVAILABLE');
-const secret=live?(await readFile(process.env.TORI_REVIEW_DEV_KEY_FILE!,'utf8')).trim():'fixture-only';
+const secret=live?(await readFile(process.env.TORI_REVIEW_DEV_KEY_FILE!,'utf8')).split(/\r?\n/,1)[0]!.trim():'fixture-only';
+if(live&&!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(secret))throw new Error('TORI_REVIEW_DEV_KEY_SHAPE_INVALID');
 const {view:added}=await settings.mutate({action:'add',revision:initial.revision,label:live?'Development GLM review':'Synthetic local review',routeId:initial.routes[0]!.id,modelIds:[modelId],secret});
 const connectionId=added.connections[0]!.id;
 const {view:enabled}=await settings.mutate({action:'set-enabled',revision:added.revision,connectionId,enabled:true});
