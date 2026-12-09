@@ -2,6 +2,16 @@
 
 **Verdict: OPEN.** This checklist separates proven local behavior from the live and clean-install evidence required by the accepted Stage 01 spec. The owner has not approved starting Stage 02.
 
+## December 9 verification checkpoint
+
+- **Live in an earlier installed candidate:** ChatGPT and GLM used the same conversation; a one-message ChatGPT override returned to the saved GLM default on the next message. Two live sessions overlapped, one was stopped and the other completed. A host restart retained live history and connection state.
+- **Approved summary:** real provider summary display and Stop while visible were observed. Two non-empty text updates in one live turn have not been captured, and the governed tool still needs browser proof. The two-delta synthetic test is not a substitute.
+- **Cut short by a provider limit:** native text and the stock transcript label survive a host reopen without a second dispatch. Baseline 8f69907 passed 94 Windows tests after a test-only cleanup correction and 93 Linux tests with one expected Windows-only skip.
+- **Abrupt disconnect:** framework 83be61a recovered already-delivered text for a text-only turn and did not reinterpret Stop as failure. Tori e79e018 projects interruption and labels intact native history. Exact lock c0ae12f and mounted verification 38ab248 are under test. Recovery from unfinished tool continuations is not claimed.
+- **Remaining evidence:** independent agreement between the installed release, registry, App Map and real receipts; ordinary live Settings lifecycle where applicable; browser governed-tool and exact-build v1/privacy review; classified limits and closure review.
+
+The table below records earlier test checkpoints, not the current status of every item.
+
 | Gate | Verified | Still open |
 | --- | --- | --- |
 | 01.1 Native installed app | Founder-readable YAML compiled with Foundry. Actual MyTingkap in-app browser sent, stopped and saw completed responses from the selected VICT release using offline Mastra. Authenticated inspection names that same installed release. Fresh Windows and canonical Linux x64 installs from all 14 exact archives each passed nine focused offline tests and the Vite build; the full Linux suite passed 84/84. | Independent reconciliation between native selection, App Map and actual governed receipts. |
