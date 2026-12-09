@@ -9,7 +9,7 @@ import {
 import { defineContract } from '@victframework/contracts';
 import { AgentTurnService } from '@victframework/control';
 import {
-  conversationIdForThreadId, mastraThreadIdForConversation, createMastraConversationBranchPort, createDedicatedMastraStore, createDeterministicOfflineModel,
+  conversationIdForThreadId, mastraThreadIdForConversation, mastraResourceIdForActor, createMastraConversationBranchPort, createDedicatedMastraStore, createDeterministicOfflineModel,
   createGovernedMemoryDeletionPort, MastraConversationExportPort, MASTRA_ADAPTER_COMPATIBILITY,
   OFFLINE_MODEL_ID, OFFLINE_MODEL_PROVIDER, prepareMastraTurnExecutor, sanitizeCapabilityToolName,
   type MastraProductAgentConfig, type MastraTurnExecutorDeps, type PreparedMastraTurnExecutor,
@@ -1011,6 +1011,22 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           requireSession(sessionId);
           return projectInlineVersions({active:paths.active(sessionId)!,pathIds:paths.list(sessionId),current,
             read:id=>settledTranscript(sessionId,id),parent:versions.parent});
+        },
+        archivedTreeScope(sessionId:string,expectedArchiveRevision:number):import('./inline-archive-scope.ts').ToriArchivedTreeScope{
+          // Internal review boundary only. Do not route archived chats through
+          // requireSession(), which resolves the active version and refuses archives.
+          const session=sessionById.get(sessionId);
+          if(closed||!session||versionBusy.has(sessionId)||sessionUses.has(sessionId))
+            throw new Error('TORI_ARCHIVED_TREE_SCOPE_DENIED');
+          const metadata=owner.readChatMetadata(sessionId);
+          const root=conversationIdForThreadId(session.threadId);
+          if(!root||!metadata.archived||metadata.revision!==expectedArchiveRevision)
+            throw new Error('TORI_ARCHIVED_TREE_SCOPE_DENIED');
+          const membership=paths.archivedMembership(sessionId,root);
+          return Object.freeze({logicalSessionId:sessionId,ownerId:actor.actorId,rootId:session.threadId,
+            resourceId:mastraResourceIdForActor(actor.actorId),archiveRevision:metadata.revision,
+            members:Object.freeze(membership.map(({id,parentId})=>Object.freeze({id:mastraThreadIdForConversation(id),
+              parentId:parentId===null?null:mastraThreadIdForConversation(parentId)})))});
         },
         async select(sessionId:string,pathId:string){
           requireSession(sessionId);

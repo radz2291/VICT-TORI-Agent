@@ -36,6 +36,25 @@ export function openInlinePaths(directory:string){
     root(sessionId:string,pathId:string){attach(sessionId,pathId);if(!active(sessionId))select(sessionId,pathId);},
     sessionFor,active,select,own,
     list(sessionId:string){return db.prepare('SELECT id FROM path WHERE session_id=? ORDER BY rowid').all(key(sessionId)).map(row=>String(row.id));},
+    archivedMembership(sessionId:string,rootId:string){
+      db.exec('BEGIN');
+      try{
+        key(sessionId); key(rootId);
+        const memberIds=db.prepare('SELECT id FROM path WHERE session_id=? ORDER BY id').all(sessionId).map(row=>String(row.id));
+        const selected=active(sessionId);
+        const intents=db.prepare('SELECT source_id,child_id FROM intent WHERE session_id=?').all(sessionId);
+        const checked=new Set(memberIds), children=new Map<string,string>();
+        if(!checked.has(rootId)||!selected||!checked.has(selected))throw denied();
+        for(const {source_id,child_id} of intents){
+          if(typeof source_id!=='string'||typeof child_id!=='string'||!checked.has(source_id)||!checked.has(child_id)||
+            child_id===rootId||child_id===source_id||children.has(child_id))throw denied();
+          children.set(child_id,source_id);
+        }
+        if(children.size!==checked.size-1)throw denied();
+        db.exec('COMMIT');
+        return Object.freeze(memberIds.map(id=>Object.freeze({id,parentId:id===rootId?null:children.get(id)!})));
+      }catch(error){db.exec('ROLLBACK');throw error;}
+    },
     begin(sessionId:string,input:{requestId:string;sourceId:string;anchorId:string;text:string}){
       if(!own(sessionId,input.sourceId)||!input.text.trim())throw denied();
       const requested=digest(input.text), requestId=key(input.requestId), anchorId=key(input.anchorId);

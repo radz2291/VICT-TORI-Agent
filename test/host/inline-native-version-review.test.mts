@@ -3,6 +3,8 @@ import {randomBytes} from 'node:crypto';
 import {mkdtemp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {prepareArchivedTreeQualification,type CompleteNativeTreeSnapshot} from '../../src/host/inline-archive-scope.ts';
+import {openInlinePaths} from '../../src/host/inline-path-review.ts';
 import {openOwnerConfiguredNativeConversation} from '../../src/host/native-fixture.ts';
 import {createDeterministicOfflineModel,OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER} from '@victframework/mastra';
 
@@ -90,5 +92,40 @@ try{
   assert.equal(prompts.length,beforeFailure+1);
   assert.equal((await done(await port().save(logical,failureReq))).turnId,recovered.turnId);
   assert.equal(prompts.length,beforeFailure+1);
+  // Archive through the installed VICT action, then re-read real durable
+  // Tori membership. The native complete-snapshot port is a separate review.
+  assert.throws(()=>port().archivedTreeScope(logical,0),/ARCHIVED_TREE_SCOPE_DENIED/);
+  assert.equal(await runtime.installedConversation!.manageChat!({sessionId:logical,operation:'archive',expectedRevision:0}),true);
+  const scope=port().archivedTreeScope(logical,1);
+  assert.deepEqual(scope.members.map(row=>row.id).sort(),[first.threadId,revised.threadId,recovered.threadId,
+    scope.members.find(row=>row.parentId===revised.threadId)!.id].sort());
+  assert.equal(scope.members.filter(row=>row.parentId===null)[0]!.id,first.threadId);
+  assert.throws(()=>port().archivedTreeScope(another,1),/ARCHIVED_TREE_SCOPE_DENIED/);
+  assert.throws(()=>port().archivedTreeScope(logical,0),/ARCHIVED_TREE_SCOPE_DENIED/);
+  const snapshot:CompleteNativeTreeSnapshot={completeness:'transactionally-complete',rootId:scope.rootId,
+    resourceId:scope.resourceId,revision:1n,nodes:scope.members.map(member=>({...member,resourceId:scope.resourceId,state:'ready'}))};
+  const prep=prepareArchivedTreeQualification(scope,snapshot,'test-reserve-not-called');
+  assert.deepEqual(prep.authorizedThreadIds,scope.members.map(member=>member.id).sort());
+  for(const nodes of [
+    snapshot.nodes.slice(1),
+    [...snapshot.nodes,{id:'same-owner-unknown-path',parentId:scope.rootId,resourceId:scope.resourceId,state:'ready' as const}],
+    snapshot.nodes.map((node,index)=>index===1?{...node,state:'pending' as const}:node),
+    snapshot.nodes.map((node,index)=>index===1?{...node,resourceId:'foreign'}:node),
+    snapshot.nodes.map((node,index)=>index===1?{...node,parentId:node.id}:node),
+  ])assert.throws(()=>prepareArchivedTreeQualification(scope,{...snapshot,nodes},'test'),/ARCHIVED_TREE_SCOPE_DENIED/);
+  const busyDirectory=await mkdtemp(join(tmpdir(),'tori-inline-incomplete-membership-'));
+  const paths=openInlinePaths(busyDirectory);
+  try{
+    paths.root('test-chat','test-root');
+    paths.begin('test-chat',{requestId:'unfinished',sourceId:'test-root',anchorId:'real-row',text:'not saved'});
+    assert.throws(()=>paths.archivedMembership('test-chat','test-root'),/VERSION_SCOPE_DENIED/);
+  }finally{paths.close();}
+  await runtime.close();
+  runtime=await openOwnerConfiguredNativeConversation(options);
+  assert.deepEqual(port().archivedTreeScope(logical,1),scope);
+  assert.equal(await runtime.installedConversation!.manageChat!({sessionId:logical,operation:'restore',expectedRevision:1}),true);
+  assert.throws(()=>port().archivedTreeScope(logical,1),/ARCHIVED_TREE_SCOPE_DENIED/);
+  assert.equal(prompts.length,beforeFailure+1,'scope inspection must not dispatch');
+  console.log('PASS exact archived owner checkout, restart, stale restore; native completeness tested as contract only');
   console.log('PASS: Tori host first-message Save, same-chat selection, nested edits, stale replay refusal, and exact pre-admission failure/restart retry');
 }finally{await runtime.close();vaultKey.fill(0);}
