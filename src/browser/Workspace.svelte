@@ -217,7 +217,7 @@
               <Button.Root type="button" class="first-use-action" onclick={openEnvironment}>Set up a model</Button.Root>
             </div>
           {/if}
-          <div class="thread">
+          <div class="thread" class:show-authors={!!view.conversationModel}>
             {#if nativeConversationRequired}
               {@const native = view.nativeConversation}
               {@const projection = native?.mode === 'required' &&
@@ -339,6 +339,12 @@
   .thread{flex:1;min-height:0;min-width:0}
   .thread > :global(section),.thread :global(.vict-ai:has(>.vict-ai-conversation)){height:100%;min-height:0}
   .thread :global(.vict-ai-conversation){color:var(--ink);font-size:.94rem}
+  /* The stock transcript already renders each supplied author in its accessible
+     label. Make that same true label visible for multi-agent conversations. */
+  .show-authors :global([data-participant="assistant"] .vict-ai-sr:first-child){
+    position:static;width:auto;height:auto;padding:0;margin:0;overflow:visible;
+    clip:auto;clip-path:none;white-space:normal;font-size:.75rem;font-weight:650;color:#506055;
+  }
   .thread :global(.vict-ai-empty){margin:clamp(1rem,14vh,8rem) auto 0;padding:.75rem;color:var(--ink);font-weight:650;font-size:clamp(1.6rem,5vw,2.35rem);letter-spacing:-.05em}
   .thread :global(.vict-ai-composer){border-color:#d9ddd4;border-radius:1rem;background:var(--paper);box-shadow:0 4px 18px #2527220b}
   .thread :global(.tori-inline-model){min-width:0;max-width:100%}

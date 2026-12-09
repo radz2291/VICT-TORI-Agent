@@ -21,7 +21,7 @@ function previewModel(modelId:string,provider='offline-fixture'){
           : 'The plan is to bring a blue notebook and review it before lunch.'}),
       })});
       const followUp=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
-        get:()=>({kind:'text',text:'The notebook and review deadline are now on the checklist.'}),
+        get:()=>({kind:'text',text:'For your checklist: bring the blue notebook and review it before lunch.'}),
       })});
       const introduction=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
         get:()=>({kind:'text',text:'This is a simulated reply. Try “Make a review plan,” then switch to Reviewer and ask it to review the plan.'}),
