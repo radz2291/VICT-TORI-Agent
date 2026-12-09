@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { createConversationDeletionAuthority,hasConversationDeletionFence,type ConversationDeletionQualification } from './conversation-deletion.ts';
 
 export interface WorkspaceActor {
   readonly actorId: string;
@@ -57,7 +58,7 @@ const sessionFields = `id, workspace_id AS workspaceId, thread_id AS threadId,
  * stored here. The host passes its authenticated actor, not values claimed by a
  * browser, and resolves eligible profiles and selections through VICT.
  */
-export function openWorkspaceStore(path: string, options: { ownerActorId: string; sharedConversation?: boolean }) {
+export function openWorkspaceStore(path: string, options: { ownerActorId: string; sharedConversation?: boolean; deletionQualification?:ConversationDeletionQualification }) {
   const owner = identifier(options.ownerActorId);
   const sharedConversation = options.sharedConversation === true;
   const db = new DatabaseSync(path);
@@ -129,6 +130,11 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
     throw err;
   }
 
+  if(options.deletionQualification&&!sharedConversation){db.close();throw new WorkspaceError('SCOPE_DENIED');}
+  let deletionAuthority:ReturnType<typeof createConversationDeletionAuthority>|undefined;
+  try {
+    if(options.deletionQualification)deletionAuthority=createConversationDeletionAuthority(db,owner,options.deletionQualification);
+  } catch(error){db.close();throw error;}
   function requireOwner(actor: WorkspaceActor) {
     if (actor?.actorId !== owner) throw new WorkspaceError('SCOPE_DENIED');
   }
@@ -145,7 +151,7 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
       ? db.prepare(`SELECT ${sessionFields} FROM tori_work_session WHERE workspace_id = ? AND id = ?`)
         .get(scope.workspaceId, scope.sessionId)
       : undefined;
-    if (!row || (scope.expectedThreadId !== undefined && scope.expectedThreadId !== row.threadId)) {
+    if (!row || hasConversationDeletionFence(db,String(row.id)) || (scope.expectedThreadId !== undefined && scope.expectedThreadId !== row.threadId)) {
       throw new WorkspaceError('SCOPE_DENIED');
     }
     return Object.freeze(row) as unknown as WorkSession;
@@ -175,6 +181,7 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
 
   return {
     readChatMetadata,
+    deletionAuthority,
     readChatCreationOrigin(actor:WorkspaceActor,scope:SessionScope):'owner-created'|'unverified' {
       const session=resolveSession(actor,scope);
       return db.prepare('SELECT 1 FROM tori_owner_created_chat WHERE session_id=?').get(session.id)
@@ -219,6 +226,7 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
       requireWorkspace(actor, workspaceId);
       return Object.freeze(db.prepare(`SELECT ${sessionFields} FROM tori_work_session
         WHERE workspace_id = ? ORDER BY created_at, id`).all(workspaceId)
+        .filter(row=>!hasConversationDeletionFence(db,String(row.id)))
         .map((row) => Object.freeze(row) as unknown as WorkSession));
     },
     resolveSession,
@@ -247,7 +255,7 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
         ? db.prepare(`SELECT ${sessionFields} FROM tori_work_session WHERE workspace_id = ? AND thread_id = ?`)
           .get(scope.workspaceId, scope.threadId)
         : undefined;
-      if (!row) throw new WorkspaceError('SCOPE_DENIED');
+      if (!row || hasConversationDeletionFence(db,String(row.id))) throw new WorkspaceError('SCOPE_DENIED');
       return Object.freeze(row) as unknown as WorkSession;
     },
     setDefaultSelection(actor: WorkspaceActor, input: SessionScope & { selectionId: string | null }): WorkSession {
