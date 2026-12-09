@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   createInMemoryApplicationData, createNativeApplicationHost, prepareNativeAgentApplicationAssembly,
-  type ApplicationRenderer, type NativeApplicationMount,
+  type ApplicationRenderer, type NativeApplicationMount, type ApplicationDataAdapter,
 } from '@victframework/application';
 import { defineContract } from '@victframework/contracts';
 import { AgentTurnService } from '@victframework/control';
@@ -19,6 +19,8 @@ import { checked, scaffold } from '@victframework/scaffolder/composite';
 import { AGENT_PROFILE_SCHEMA, APPLICATION_RELEASE_SCHEMA, defineCapability } from '@victframework/sdk';
 import { createSqliteAgentControlStores } from '@victframework/store-sqlite';
 import { createToriAdmissionResolver, type ToriAdmissionInputs } from './admission.ts';
+import { agentDraftButtonDescriptor } from './agent-draft-authoring.ts';
+import { makeNativeDraftAdapter,nativeDraftContracts,nativeDraftCompilerContracts } from './native-draft-save.ts';
 import { composerOptionsDescriptor } from './composer-options-authoring.ts';
 import { modelSelectorAuthoringDescriptor } from './model-selector-authoring.ts';
 import { prepareExecutionVariant } from './execution-variant.ts';
@@ -139,10 +141,10 @@ type PlanSelection=ReturnType<typeof createPlanModelSelection>;
 type PlanSummary=Omit<Parameters<typeof createPlanSummaryPort>[0],'resolveWorkspaceId'>;
 type CompileInput=Parameters<typeof checked>[1];
 
-async function compileNativeConversation(directory:string,authorizedPlan?:Route,toolQualification=false){
+async function compileNativeConversation(directory:string,authorizedPlan?:Route,toolQualification=false,nativeDraft=false){
   const {aiConversationAuthoringDescriptors}=await import('@victframework/ui-ai-svelte/authoring-metadata');
   const root=mkdtempSync(join(directory,'native-release-'));
-  cpSync(join(offlineDeclarationDirectory,toolQualification?'app.synthetic-governed.yaml':'app.native-candidate.yaml'),join(root,'app.yaml'));
+  cpSync(join(offlineDeclarationDirectory,toolQualification?'app.synthetic-governed.yaml':nativeDraft?'app.native-agent-draft.yaml':'app.native-candidate.yaml'),join(root,'app.yaml'));
   cpSync(join(offlineDeclarationDirectory,'declarations'),join(root,'declarations'),{recursive:true});
   if(authorizedPlan){
     // Only the selected, consented model is baked into this local parent release.
@@ -167,12 +169,16 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
   };
   const document=documents.find(item=>item.id==='tori.conversation'&&item.revision==='1');
   if(!document)throw new Error('TORI_NATIVE_DOCUMENT_UNAVAILABLE');
+  const draftState=nativeDraft?parse(readFileSync(join(root,'declarations','agent-draft.yaml'),'utf8')).documents.find(
+    (doc:{id:string;revision:string})=>doc.id==='tori.agent-draft'&&doc.revision==='1')?.localState as Readonly<Record<string,UiLocalStateDecl>>|undefined:undefined;
+  if(nativeDraft&&!draftState)throw new Error('TORI_NATIVE_DRAFT_DOCUMENT_UNAVAILABLE');
   const catalog:CompileInput={...conversationCompilerCatalog,
-    uiExtensions:[...aiConversationAuthoringDescriptors,modelSelectorAuthoringDescriptor,composerOptionsDescriptor],
+    contracts:[...conversationCompilerCatalog.contracts,...(nativeDraft?nativeDraftCompilerContracts:[])],
+    uiExtensions:[...aiConversationAuthoringDescriptors,modelSelectorAuthoringDescriptor,composerOptionsDescriptor,...(nativeDraft?[agentDraftButtonDescriptor]:[])],
     ...(toolQualification?{capabilities:[...conversationCompilerCatalog.capabilities,...toolGrant.map(ref=>({id:ref.capabilityId,revision:ref.capabilityRevision}))]}:{}),
   };
   const build=checked(root,catalog);
-  return {root,build,localState:document.localState};
+  return {root,build,localState:document.localState,draftState};
 }
 
 async function prepareMount(context:{
@@ -181,6 +187,7 @@ async function prepareMount(context:{
   route:Route; instructions:string; build:ReturnType<typeof checked>;
   installed?:ReturnType<typeof prepareInstalledConversation>;
   toolQualification?:boolean;
+  draftAdapter?:ApplicationDataAdapter;
 }) {
   const {appId,alias,agents,build,instructions,route,installed}=context;
   const {candidate,plan}=build;
@@ -200,10 +207,10 @@ async function prepareMount(context:{
   });
   const renderer:ApplicationRenderer={id:'tori.headless-fixture',revision:'1',supportedSurfaceRoles:[],
     render(){throw new Error('TORI_FIXTURE_HEADLESS');}};
-  const dataAdapter=createInMemoryApplicationData([]);
+  const dataAdapter=context.draftAdapter??createInMemoryApplicationData([]);
   const noWorkflow=async()=>{throw new Error('TORI_FIXTURE_WORKFLOW_DENIED');};
   const mount:NativeApplicationMount={
-    deploymentRef:alias,plan,renderer,dataAdapter,contracts:installed?conversationContracts:[],workflows:[],
+    deploymentRef:alias,plan,renderer,dataAdapter,contracts:installed?[...conversationContracts,...(context.draftAdapter?nativeDraftContracts:[])]:[],workflows:[],
     ...(installed?{agentActions:installed.registrations}:{}),
     releaseManifest:{schema:APPLICATION_RELEASE_SCHEMA,applicationId:appId,applicationRevision:candidate.declaration.revision,
       applicationVersion:plan.applicationVersion,renderer:{id:renderer.id,revision:renderer.revision},
@@ -216,7 +223,7 @@ async function prepareMount(context:{
     mount,declaredAgentProfiles:refs,agentActivations:activations,
     contractRefs:candidate.assembly.contractRefs,capabilityRefs:candidate.assembly.capabilityRefs,
   }),null);
-  return {host,selection,activations,installedConversation:installed?.bind(host)};
+  return {host,selection,activations,installedConversation:installed?.bind(host),nativeDraft:installed?.bindDraft(host)};
 }
 
 export interface FixtureMessage {
@@ -398,13 +405,14 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   });
   let control:ReturnType<typeof createSqliteAgentControlStores>|undefined;
   let memory:Awaited<ReturnType<typeof createDedicatedMastraStore>>|undefined;
+  let writeDraft:Parameters<typeof makeNativeDraftAdapter>[0]['write']|undefined;
   try {
-    const generated=nativeConversation?await compileNativeConversation(options.directory,liveSelection?route:undefined,toolQualification):undefined;
+    const generated=nativeConversation?await compileNativeConversation(options.directory,liveSelection?route:undefined,toolQualification,shared):undefined;
     const build=generated?.build??(plan
       ?compilePlanQualification(mkdtempSync(join(options.directory,'native-release-')),{appId,route})
       :checked(offlineDeclarationDirectory,{}));
     const source=plan&&!generated?undefined:offlineSourceCapture(build.sourceEvidence,generated?.root);
-    const installed=generated?prepareInstalledConversation({localState:generated.localState,async readActor(){
+    const installed=generated?prepareInstalledConversation({localState:generated.localState,draftState:generated.draftState,async readActor(){
       const record=await control?.actors.get(ownerId);
       const actor=authenticatedActorContext(record,ownerId);
       return {actor:actor.actorId,permissions:actor.scopes};
@@ -412,6 +420,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     const native=await prepareMount({
       appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
       agents,route,build,installed,toolQualification,sharedConversation:shared,instructions:plan?planInstructions:activeInstructions,
+      ...(generated?.draftState?{draftAdapter:makeNativeDraftAdapter({ownerActorId:ownerId,async write(input){
+        if(!writeDraft)throw new Error('TORI_NATIVE_DRAFT_UNAVAILABLE');return writeDraft(input);
+      }})}:{}),
     });
     const controlPath=join(options.directory,database);
     const previous=lstatSync(controlPath,{throwIfNoEntry:false});
@@ -467,6 +478,16 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       if(!availableProfile(profileId))throw new Error('TORI_PROFILE_UNAVAILABLE');
       return owner.agentInstructions(profileId);
     }
+    if(native.nativeDraft)writeDraft=async input=>{
+      if(closed)throw new Error('TORI_NATIVE_DRAFT_UNAVAILABLE');
+      const instructions=participantInstructions(input.agentId);
+      const saved=await instructions.setInstructions(input.revision,input.instructions);
+      const {revision,appliedInstructionsRevision}=saved;
+      const draftApplied='draftApplied' in saved&&typeof saved.draftApplied==='boolean'?saved.draftApplied:undefined;
+      return {revision,canApply:true,
+        ...(appliedInstructionsRevision===undefined?{}:{appliedInstructionsRevision}),
+        ...(draftApplied===undefined?{}:{draftApplied})};
+    };
     const selectableAgents=()=>[...agents,...(management?.list().filter(entry=>entry.status==='active')??[])];
     const agentsView=()=>({profiles:[
       ...agents.map(agent=>({...agent,builtin:true,revision:0,status:'active' as const})),
@@ -892,7 +913,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             throw new Error('TORI_MODEL_SELECTION_STALE');
           owner.setSessionModel(sessionId,id);
         },
-        agentInstructions:participantInstructions,
+        agentInstructions(profileId:string){
+          const port=participantInstructions(profileId);
+          return native.nativeDraft?{...port,nativeDraft:native.nativeDraft}:port;
+        },
         readTurnAuthor(sessionId:string,turn:import('@victframework/runtime').AgentTurnRecord){
           const session=requireSession(sessionId);
           if(turn.threadId!==session.threadId||!turn.admission)return;

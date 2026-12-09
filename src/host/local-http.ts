@@ -136,8 +136,10 @@ export interface LocalWorkspacePort extends WorkspacePort {
     Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
 }
 
+type NativeDraftPort=NonNullable<ReturnType<ReturnType<typeof import('./installed-conversation.ts').prepareInstalledConversation>['bindDraft']>>;
 type LocalInstructionsState = {revision:number;instructions:string;appliedInstructionsRevision?:number;draftApplied?:boolean};
 interface LocalInstructionsSettings {
+  readonly nativeDraft?: NativeDraftPort;
   view():Promise<LocalInstructionsState>;
   setInstructions(revision:number,instructions:string):Promise<LocalInstructionsState>;
   applyInstructions?(revision:number):Promise<LocalInstructionsState>;
@@ -304,7 +306,11 @@ export async function startLocalWorkspaceServer(options: {
           ...(appliedInstructionsRevision === undefined ? {} : { appliedInstructionsRevision }),
         } : {}),
       });
-      if (!isApply && req.method === 'GET') { respond(res, 200, project(await settings.view())); return; }
+      const nativeDraft=profileInstructionsPath&&!isApply?settings.nativeDraft:undefined;
+      if (!isApply && req.method === 'GET') {
+        const nativeDocument=nativeDraft?.current();
+        respond(res, 200, {...project(await settings.view()),...(nativeDocument?{nativeDraft:nativeDocument}:{})}); return;
+      }
       if (req.method !== 'POST') {
         res.setHeader('Allow', isApply ? 'POST' : 'GET, POST'); respond(res, 405, { error: 'INVALID_METHOD' }); return;
       }
@@ -321,7 +327,22 @@ export async function startLocalWorkspaceServer(options: {
       if (body === null || typeof body !== 'object' || Array.isArray(body)) {
         res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_SETTINGS' }); return;
       }
-      const {revision,instructions} = body as Record<string,unknown>;
+      const {revision,instructions,generation,agentId} = body as Record<string,unknown>;
+      if(nativeDraft){
+        if(Object.keys(body).length!==4||typeof generation!=='string'||agentId!==profileInstructionsPath?.[1]){
+          respond(res,400,{error:'INVALID_SETTINGS'});return;
+        }
+        const canDispatch=()=>!closed&&session.expires>Date.now()&&sessions.get(supplied[0]!.slice(cookieName.length+1))===session;
+        if(!canDispatch()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+        const result=await nativeDraft.save(generation,{revision,instructions,agentId},canDispatch);
+        if(result.state==='saved'){
+          // The authorized editor already supplied this text. Only metadata passed through the native receipt.
+          respond(res,200,{...result.metadata,instructions,receipt:result.receipt});return;
+        }
+        if(result.state==='invalid'){respond(res,400,{error:'INVALID_SETTINGS'});return;}
+        if(result.state==='conflict'){respond(res,409,{error:'SETTINGS_CHANGED'});return;}
+        respond(res,503,{error:'DRAFT_WRITE_UNAVAILABLE'});return;
+      }
       if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 ||
           (isApply ? Object.keys(body).length !== 1 : Object.keys(body).length !== 2 ||
             typeof instructions !== 'string' || instructions.length > 32768 || instructions.includes('\0'))) {

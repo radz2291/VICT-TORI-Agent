@@ -12,7 +12,8 @@
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import { Select } from '@victframework/ui-svelte/catalog/select';
   import type { ModelSelectionView } from './port';
-  import type { InstructionsDraft, InstructionsPort } from './instructions-port';
+  import NativeDraftSave from './NativeDraftSave.svelte';
+  import type { InstructionsDraft, InstructionsPort, NativeDraftDocument } from './instructions-port';
 
   interface Props {
     readonly port?: InstructionsPort;
@@ -55,6 +56,7 @@
     }
   }
   let saved = $state.raw<InstructionsDraft>();
+  let nativeDraft = $state.raw<NativeDraftDocument>();
   let draft = $state('');
   let busy = $state(false);
   let applying = $state(false);
@@ -84,7 +86,7 @@
 
   async function selectProfile(id:string){
     if(busy||dirty||profile?.id===id||!agentProfiles?.some(item=>item.id===id))return;
-    selectedProfile=id; saved=undefined; confirmedApplied=undefined; draft=''; conflict=false;
+    selectedProfile=id; saved=undefined; nativeDraft=undefined; confirmedApplied=undefined; draft=''; conflict=false;
     await reload();
   }
 
@@ -93,22 +95,22 @@
     if (next.id === profile?.id && next.revision === saved?.revision) { managedProfile = next; return; }
     managedProfile = next;
     selectedProfile = next.id;
-    saved = undefined; confirmedApplied = undefined; draft = ''; conflict = false;
+    saved = undefined; nativeDraft=undefined; confirmedApplied = undefined; draft = ''; conflict = false;
     await reload();
   }
 
   function closeManagedProfile(){
-    managedProfile=undefined; selectedProfile=undefined; saved=undefined;
+    managedProfile=undefined; selectedProfile=undefined; saved=undefined; nativeDraft=undefined;
     confirmedApplied=undefined; draft=''; conflict=false; notice=''; error='';
   }
 
   async function useBuiltIn(){
     const editor=port;
-    if(!editor?.apply || !saved || busy || dirty)return;
+    if(!editor?.apply || !saved || busy || dirty || (agentManagement&&!nativeDraft))return;
     busy=true;
     error=''; notice='';
     try{
-      const cleared=await editor.save({revision:saved.revision,instructions:''});
+      const cleared=await editor.save({revision:saved.revision,instructions:''},nativeDraft?.generation);
       if(cleared.state!=='saved'){conflict=true;return;}
       const applied=await editor.apply(cleared.draft.revision);
       if(applied.state!=='saved'){conflict=true;return;}
@@ -128,6 +130,7 @@
       const next = await port.read();
       if (!mounted) return;
       saved = next;
+      nativeDraft = next.nativeDraft;
       if (next.appliedInstructionsRevision !== undefined && (next.draftApplied ?? next.appliedInstructionsRevision === next.revision))
         confirmedApplied = { revision: next.appliedInstructionsRevision, text: next.instructions };
       draft = next.instructions;
@@ -167,26 +170,34 @@
     }
   }
 
-  async function save(event: SubmitEvent) {
+  function legacySubmit(event:SubmitEvent){
     event.preventDefault();
-    if (!port || !saved || busy || conflict || !dirty) return;
+    if(!agentManagement)void saveDraft();
+  }
+
+  async function saveDraft(generation?:string):Promise<boolean> {
+    if (!port || !saved || busy || conflict || !dirty ||
+        (agentManagement && (!nativeDraft || generation!==nativeDraft.generation))) return false;
     busy = true;
     notice = '';
     error = '';
     try {
-      const result = await port.save({ revision: saved.revision, instructions: draft });
-      if (!mounted) return;
+      const result = await port.save({ revision: saved.revision, instructions: draft },generation);
+      if (!mounted) return false;
       if (result.state === 'conflict') {
         conflict = true;
         error = 'The saved draft changed elsewhere. Your edits are still here. Copy them before loading the saved draft.';
+        return false;
       } else {
         saved = result.draft;
         draft = result.draft.instructions;
         notice = 'Draft saved.';
         agentsRefresh = Symbol();
+        return true;
       }
     } catch {
       if (mounted) error = 'Could not save the draft. Your edits are still here.';
+      return false;
     } finally {
       if (mounted) busy = false;
     }
@@ -264,7 +275,7 @@
               {#if saved}<span class="instruction-status" class:instruction-active={appliedThisText && !dirty}>{profile&&isBuiltIn&&appliedThisText&&!saved.instructions?'Built-in':instructionStatus}</span>{/if}
             </div>
             {#if saved}
-              <form onsubmit={save}>
+              <form onsubmit={legacySubmit}>
                 <label class="sr-only" for="agent-instructions">{profile?.title??"Tori"} instructions</label>
                 <textarea id="agent-instructions" aria-describedby="draft-scope" bind:value={draft} maxlength={32768} rows="8"
                   placeholder="For example: Keep replies concise and explain trade-offs." readonly={busy}></textarea>
@@ -277,12 +288,21 @@
                   <div class="actions">
                     {#if profile && isBuiltIn && saved.appliedInstructionsRevision!==undefined && !dirty && !conflict &&
                         !(appliedThisText && !saved.instructions)}
-                      <Button.Root type="button" onclick={useBuiltIn} disabled={busy}>Restore built-in</Button.Root>
+                      <Button.Root type="button" onclick={useBuiltIn} disabled={busy||!!agentManagement&&!nativeDraft}>Restore built-in</Button.Root>
                     {/if}
                     {#if conflict}
                       <Button.Root type="button" onclick={reload} disabled={busy}>Discard edits and load saved draft</Button.Root>
                     {:else if dirty}
-                      <Button.Root type="submit" class="instruction-primary" disabled={busy}>{busy ? 'Saving…' : 'Save draft'}</Button.Root>
+                      {#if agentManagement}
+                        {#if nativeDraft && managedProfile}
+                          <NativeDraftSave document={nativeDraft} agentId={managedProfile.id} revision={saved.revision}
+                            instructions={draft} {busy} onSave={saveDraft} />
+                        {:else}
+                          <p role="status">Save is unavailable for this release. Your edits are still here.</p>
+                        {/if}
+                      {:else}
+                        <Button.Root type="submit" class="instruction-primary" disabled={busy}>{busy ? 'Saving…' : 'Save draft'}</Button.Root>
+                      {/if}
                     {:else if saved.canApply && port?.apply && !appliedThisText && (saved.instructions || saved.appliedInstructionsRevision !== undefined)}
                       <Button.Root type="button" class="instruction-primary" onclick={apply} disabled={busy} aria-label="Apply saved instructions">
                         {applying ? 'Applying…' : 'Apply to future replies'}

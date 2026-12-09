@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
-  projectAppInspector, readAppInspectorBriefing,
+  projectAppInspector, readAppInspectorBriefing, readAppInspectorTrace,
   type AppInspectorSourceCapture, type createNativeApplicationHost,
 } from '@victframework/application';
 
@@ -39,6 +39,7 @@ export type NativeInspectionResult =
         readonly profileVersion: string;
         readonly activationVersion: string;
       }>;
+      readonly draftSaveTrace?: ReturnType<typeof readAppInspectorTrace>;
       readonly coverage: ReadonlyArray<Pick<NativeBriefing['domains'][number], 'area' | 'coverage' | 'count'>>;
       readonly limits: {
         readonly browserUi: 'not-observed';
@@ -142,8 +143,12 @@ export async function inspectNativeQualification(input: NativeInspectionInput): 
       entity.source.state === 'matched' && entity.assemblyFact?.kind === 'agent-profile' &&
       entity.assemblyFact.profileVersion === profile.profileVersion))) return unavailable();
 
+    const draftNode=model.entities.find(entity=>entity.kind==='node'&&entity.localId==='save'&&
+      entity.source.state==='matched'&&entity.source.span.file==='declarations/agent-draft.yaml');
+    const draftSaveTrace=draftNode?readAppInspectorTrace({state:'allowed',model},draftNode.key,{direction:'downstream',depth:2}):undefined;
     return {
       state: 'available',
+      ...(draftSaveTrace?{draftSaveTrace}:{}),
       selection: {
         appId: expected.appId, appVersion: expected.appVersion, releaseVersion: expected.releaseVersion,
         generation: expected.generation, assemblyVersion: assembly.assemblyVersion,

@@ -1,5 +1,6 @@
 import type { NativeAgentActionRegistration, NativeActor, createNativeApplicationHost } from '@victframework/application';
 import { defineContract } from '@victframework/sdk';
+import {draftAction,draftDocument,draftPermission,parseDraftResult,parseDraftSave} from './native-draft-save.ts';
 import type { UiLocalStateDecl } from '@victframework/ui';
 import type { NativeConversationRequest } from '../browser/port.ts';
 import type { InstalledConversationBinding } from './workspace-projection.ts';
@@ -43,11 +44,8 @@ export const conversationCompilerCatalog = Object.freeze({
   capabilities:[send,stop].map(id=>({id:capabilityId(id),revision})),
 });
 
-interface DispatchContext {
-  readonly marker:symbol;
-  readonly request:NativeConversationRequest;
-  readonly admit:()=>Promise<string>;
-}
+type DispatchContext = {readonly marker:symbol; readonly request:NativeConversationRequest; readonly admit:()=>Promise<string>} |
+  {readonly marker:symbol; readonly canDispatch:()=>boolean};
 type AppHost=ReturnType<typeof createNativeApplicationHost<DispatchContext>>;
 type LocalState=Readonly<Record<string,UiLocalStateDecl>>;
 
@@ -55,13 +53,21 @@ type LocalState=Readonly<Record<string,UiLocalStateDecl>>;
 export function prepareInstalledConversation(options:{
   readActor:()=>NativeActor|undefined|Promise<NativeActor|undefined>;
   localState:LocalState;
+  draftState?:LocalState;
 }){
   const marker=Symbol('tori-native-conversation');
-  const authorize=(context:DispatchContext)=>context.marker===marker?options.readActor():undefined;
+  const authorize=async(context:DispatchContext)=>{
+    if(context.marker!==marker)return;
+    const actor=await options.readActor();
+    if('request' in context)return actor;
+    if(!options.draftState||!actor||!context.canDispatch())return;
+    return {actor:actor.actor,permissions:[draftPermission]};
+  };
   const registrations: readonly NativeAgentActionRegistration<DispatchContext>[] = [
     {actionId:send,capabilityId:capabilityId(send),capabilityRevision:revision,
       input:ref(sendInput),output:ref(actionReceipt),operation:'send',
       async start(input,authority,context){
+        if(!('request' in context))throw new Error('TORI_NATIVE_SEND_DENIED');
         const request=context.request;
         const body=object(input);
         const actor=await authorize(context);
@@ -73,7 +79,7 @@ export function prepareInstalledConversation(options:{
       input:ref(stopInput),output:ref(actionReceipt),operation:'stop',
       async cancel(_input,authority,context){
         const actor=await authorize(context);
-        if(actor?.actor!==authority.actorId||!actor.permissions.includes('agent.turn.cancel')||context.request.actionId!==stop)
+        if(!('request' in context)||actor?.actor!==authority.actorId||!actor.permissions.includes('agent.turn.cancel')||context.request.actionId!==stop)
           throw new Error('TORI_NATIVE_STOP_DENIED');
         const turnId=await context.admit();
         if(turnId!==context.request.runId)throw new Error('TORI_NATIVE_STOP_MISMATCH');
@@ -105,5 +111,28 @@ export function prepareInstalledConversation(options:{
         !!result.receipt.agentTurnId&&(request.actionId===send||result.receipt.agentTurnId===request.runId);
     }};
   }
-  return {authorize,registrations,bind};
+  function bindDraft(host:AppHost){
+    const localState=options.draftState;
+    if(!localState)return;
+    function current(){
+      const selection=host.current();
+      const plan=selection?.plan.documentPlans?.[draftDocument];
+      if(!selection||!plan||!plan.sourceDigest||plan.diagnostics.some(issue=>issue.severity==='error'))return;
+      return {generation:selection.generation,plan,localState};
+    }
+    return {current,async save(generation:string,input:unknown,canDispatch:()=>boolean){
+      const selection=host.current(),doc=current();
+      if(!selection||!doc||!canDispatch()||doc.generation!==generation)return {state:'conflict' as const};
+      const parsed=parseDraftSave(input);
+      if(!parsed.ok)return {state:'invalid' as const};
+      const result=await host.dispatch({generation,actionId:draftAction,input:parsed.value},{marker,canDispatch});
+      if(!result.ok)return {state:'conflict' as const};
+      const receipt=result.receipt;
+      const meta=parseDraftResult(result.value);
+      if(!receipt||receipt.generation!==selection.generation||receipt.releaseVersion!==selection.releaseVersion||
+         receipt.actionId!==draftAction||receipt.effect!=='acknowledged'||!meta.ok)return {state:'unavailable' as const};
+      return {state:'saved' as const,metadata:meta.value,receipt};
+    }};
+  }
+  return {authorize,registrations,bind,bindDraft};
 }
