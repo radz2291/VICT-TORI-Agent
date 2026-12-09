@@ -17,3 +17,14 @@ In a separate, initially empty Windows workspace on the same installed app and a
 - Stopped the host process and launched a new one against the same test workspace. The next browser session immediately showed the previous reply. Without reauthorization or reselecting a model, a new live turn used the previous answer and returned the expected result. This proves workspace and grant persistence across a process restart within the grant's validity, not refresh after expiry.
 - A separate browser turn in Reviewer workspace showed Response stopped. The same installed adapter reported cancelled; completed history in Tori workspace remained intact. This was not a concurrent two-provider test.
 - Live provider reasoning was not configured for these ordinary text turns. Zero summary events cannot be interpreted as a provider denial. One-turn model switching, live two-provider overlap/selective Stop, reasoning, provider-cutoff recovery and final independent qualification remain open.
+
+## Two-provider switch repaired
+
+Both live providers ran in the same isolated Windows workspace. The previously authorized development-only GLM credential was added through Tori's existing Settings service and encrypted vault; ChatGPT used the existing consented connection. The browser changed the saved default; this was not evidence of a per-turn picker.
+
+- Original adapter: ChatGPT answered 43 and 51. After switching to GLM, it used the transcript to answer 94. Switching back to ChatGPT failed before its route reached the request.
+- After VICT Foundation commit 72e29ac, the text-only adapter replays portable public text, excludes assistant reasoning and provider-specific options, and continues to refuse unsupported tools and non-text input. It does not rewrite stored history. TypeScript built and both adapter regression tests passed; the outbound-body test covers private-reasoning and provider-option canaries.
+- The rebuilt Mastra archive SHA-256 is d1d7bbab6ed0f2501e5307d90c2ca5ce63e9c4a782c5898d31fcf7124b5bb780. The three affected dist files were copied from this archive into the existing isolated installed graph for the live check, not a clean reinstall. After restarting that host, ChatGPT used the same GLM history and returned 84. Governed receipts confirmed the exact two routes and failed-before/succeeded-after outcome.
+- With two separate browser chats, ChatGPT and GLM were both active. ChatGPT Stop was confirmed by its cancelled receipt while GLM remained running and its chat did not show the other chat's test marker. This alone is not a completed isolation test.
+
+The long GLM run did not finish during observation and was explicitly stopped; a subsequent short GLM turn completed. The installed candidate passed all 81 TypeScript Node regression tests again. Keep the completion part of the concurrent isolation gate open, along with the live summary and final qualification gates.
