@@ -1,5 +1,6 @@
 <script lang="ts">
   import ComposerOptions from './ComposerOptions.svelte';
+  import { presentReplyThinking } from './reasoning-view';
   import { composerOptionsDescriptor } from '../host/composer-options-authoring';
   import { SvelteSet } from 'svelte/reactivity';
   import { DocumentHost } from '@victframework/ui-svelte';
@@ -31,9 +32,10 @@
     readonly onModelChoice?: (choice: OneMessageModelChoice | undefined) => void;
     readonly onModelUsed?: (choice:OneMessageModelChoice)=>void;
     readonly hostDispatch?: NativeConversationDispatch;
+    readonly replyThinking?: ReadonlyMap<string,string>;
   }
 
-  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed }: Props = $props();
+  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, replyThinking = new Map() }: Props = $props();
 
   const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1','tori.composer-options@1']);
   const descriptors = [...aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision)), composerOptionsDescriptor];
@@ -112,7 +114,7 @@
       : (modelChoice ? chosen?.id ?? 'Choose model again' : 'default'),
     modelVisible:!!(oneMessageModels?.models.length || modelChoice || unavailableConversationModel),
     modelEnabled:!!(onModelChoice && !selected?.projection.activeRunId && !modelChanging),
-    transcriptData: selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',
+    transcriptData: presentReplyThinking(selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',replyThinking),
     running: typeof selected?.projection.activeRunId === 'string' && selected.projection.activeRunId.length > 0,
     sendEnabled: !!(hostDispatch && agentId && selected?.projection.sessionId && !selected.projection.activeRunId &&
       (selected.projection.canSend || (modelChoice && selected.projection.canChooseModel)) && !pendingScopes.has(scopeKey)),

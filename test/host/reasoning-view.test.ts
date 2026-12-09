@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acceptReasoning,parseBrowserReasoning } from '../../src/browser/reasoning-view.ts';
+import { acceptReasoning,parseBrowserReasoning,reconcileReasoning,presentReplyThinking } from '../../src/browser/reasoning-view.ts';
 
 test('approved content streams in its segment and is cleared on reconnect or Stop',()=>{
   const base={turnId:'turn',segmentId:'part'};
@@ -51,4 +51,42 @@ test('preserves a full approved segment through the browser parser and marks int
   assert.equal(complete?.segment?.interrupted,undefined);
   assert.equal(parseBrowserReasoning(JSON.stringify({...base,kind:'delta',text:'x'.repeat(4_097)})),undefined);
   assert.equal(acceptReasoning(interrupted,'turn',{...base,kind:'delta',text:'late'}),interrupted);
+});
+
+test('completed Thinking stays beside the last answer in the same tab, but never crosses runs or chats',()=>{
+  const base={turnId:'turn',segmentId:'part'};
+  const started=acceptReasoning(undefined,'turn',{...base,kind:'start',displayKind:'summary'});
+  const streamed=acceptReasoning(started,'turn',{...base,kind:'delta',text:'Provider-approved summary'});
+  const complete={id:'turn',phase:'completed'};
+  assert.equal(reconcileReasoning(streamed,true,{id:'turn',phase:'running'}),streamed);
+  assert.equal(reconcileReasoning(streamed,true,complete)?.segment?.text,'Provider-approved summary');
+  assert.equal(reconcileReasoning(streamed,true,complete)?.segment?.running,false);
+  assert.equal(reconcileReasoning(streamed,false,complete),undefined);
+  assert.equal(reconcileReasoning(streamed,true,{id:'next',phase:'running'}),undefined);
+  assert.equal(reconcileReasoning(undefined,true,complete),undefined);
+  for(const phase of ['cancelled','interrupted','failed'])
+    assert.equal(reconcileReasoning(streamed,true,{id:'turn',phase}),undefined);
+  const partial=acceptReasoning(streamed,'turn',{...base,kind:'end',outcome:'interrupted'});
+  assert.equal(reconcileReasoning(partial,true,complete),undefined);
+  assert.equal(reconcileReasoning(started,true,complete),undefined);
+});
+
+test('finished Thinking is a separate disclosure on the exact reply, and Copy text stays unchanged',()=>{
+  const raw=JSON.stringify({version:1,messages:[
+    {id:'user',role:'user',text:'Question'},
+    {id:'one',role:'assistant',text:'Answer one'},
+    {id:'two',role:'assistant',text:'Answer two',events:[{id:'cutoff',kind:'summary',text:'Cutoff notice'}]},
+    {id:'other',role:'assistant',text:'Other response'},
+  ]});
+  const memory=new Map([['one','Summary one'],['two','Summary two'],['user','Must not show']]);
+  const visible=JSON.parse(presentReplyThinking(raw,memory)).messages;
+  assert.equal(visible[0].events,undefined);
+  assert.equal(visible[1].events[0].activity.detail,'Summary one');
+  assert.equal(visible[1].events[1].text,'Answer one');
+  assert.equal(visible[1].text,'Answer one');
+  assert.equal(visible[2].events[0].activity.detail,'Summary two');
+  assert.equal(visible[2].events[1].text,'Cutoff notice');
+  assert.equal(visible[3].events,undefined);
+  assert.equal(presentReplyThinking(raw,new Map()),raw);
+  assert.doesNotMatch(raw,/Summary one|Summary two/);
 });

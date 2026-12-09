@@ -248,6 +248,7 @@ async function prepareMount(context:{
 }
 
 export interface FixtureMessage {
+  readonly replyToRun?: string;
   readonly id:string;
   readonly role:'user'|'assistant';
   readonly text:string;
@@ -542,7 +543,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
            receipt.agentProfileVersion!==pin.agentProfileVersion||
            receipt.admission?.activationVersion!==pin.activationVersion)continue;
         messages.push({id:session.id+':'+row.seq,role:row.role,text:row.text,
-          ...(row.role==='assistant'?{author:label}:{})});
+          ...(row.role==='assistant'?{author:label,replyToRun:pin.turnId}:{})});
       }
       return messages;
     }

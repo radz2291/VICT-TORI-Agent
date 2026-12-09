@@ -15,7 +15,7 @@
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import NativeConversation from './NativeConversation.svelte';
   import Environment from './Environment.svelte';
-  import { acceptReasoning, type ReasoningView } from './reasoning-view';
+  import { acceptReasoning, reconcileReasoning, type ReasoningView } from './reasoning-view';
   import type { NativeConversationDispatch, OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
 
   let { port }: { port?: WorkspacePort } = $props();
@@ -55,6 +55,8 @@
     finally{restoring=undefined;}
   }
   let reasoning = $state.raw<ReasoningView>();
+  let thinkingByChat = $state.raw<ReadonlyMap<string,ReadonlyMap<string,string>>>(new Map());
+  const emptyThinking:ReadonlyMap<string,string>=new Map();
   let stoppedReasoningTurn: string|undefined;
   let pendingSend: {sessionId:string;requestId:string;text:string}|undefined;
   let showEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
@@ -75,7 +77,21 @@
       if (!mounted || disconnected || (view && next.revision <= view.revision)) return;
       if (view?.sessionId !== next.sessionId) { draft = ''; oneMessageChoice=undefined; }
       else if(view?.agentId!==next.agentId) oneMessageChoice=undefined;
-      if(next.run?.id!==view?.run?.id||next.run?.phase!=='running')reasoning=undefined;
+      const sameSession=view?.sessionId===next.sessionId;
+      const oldRelease=view?.nativeConversation?.release;
+      const newRelease=next.nativeConversation?.release;
+      const releaseChanged=!!oldRelease&&(!newRelease||oldRelease.selectionOccurrence!==newRelease.selectionOccurrence);
+      if(releaseChanged)thinkingByChat=new Map();
+      const captured=reconcileReasoning(reasoning,sameSession&&!releaseChanged,next.run);
+      if(next.sessionId&&next.run?.phase==='completed'&&captured?.segment){
+        const replies=next.messages.filter(message=>message.role==='assistant'&&message.replyToRun===captured.turnId);
+        if(replies.length===1){
+          const id=replies[0]!.id;
+          const existing=thinkingByChat.get(next.sessionId)??emptyThinking;
+          if(!existing.has(id))thinkingByChat=new Map(thinkingByChat).set(next.sessionId,new Map(existing).set(id,captured.segment.text));
+        }
+      }
+      reasoning=next.run?.phase==='running'?captured:undefined;
       if (next.nativeConversation !== undefined) nativeConversationRequired = true;
       view = next;
     };
@@ -83,7 +99,7 @@
     let unsubscribe: (() => void) | undefined;
     try {
       unsubscribe = port.subscribe(accept, () => {
-        disconnected = true; view = undefined; draft = ''; error = ''; reasoning=undefined; pendingSend=undefined;
+        disconnected = true; view = undefined; draft = ''; error = ''; reasoning=undefined; thinkingByChat=new Map(); pendingSend=undefined;
       }, frame=>{
         const run=view?.run;
         if(!mounted||disconnected||run?.phase!=='running'||run.id===stoppedReasoningTurn)return;
@@ -283,7 +299,7 @@
                 native.projection.activeRunId === (running ? view.run?.id : null)
                 ? native.projection : undefined}
               <NativeConversation release={native?.release} document={native?.document} {projection}
-                agents={view.agents} onAgentChoice={id=>select('agent',id)}
+                replyThinking={view.sessionId?thinkingByChat.get(view.sessionId)??emptyThinking:emptyThinking} agents={view.agents} onAgentChoice={id=>select('agent',id)}
                 agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
                 oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
                 conversationModel={view.conversationModel} modelChanging={pending}
@@ -305,9 +321,9 @@
               {#if running && reasoning?.turnId === view.run.id}
                 {#if reasoning.unavailable}<p role="status">Earlier reasoning isn't replayed after reconnecting.</p>{/if}
                 {#if reasoning.segment}
-                  <!-- A provider can close a segment before the next paint. Keep the stock disclosure's default open for the active turn; the reader can still close it. -->
+                  <!-- The active summary moves into the transcript on successful completion. -->
                   {#key reasoning.segment.id}
-                    <section class="vict-ai" aria-label={reasoning.segment.title}><Reasoning text={reasoning.segment.text} title={reasoning.segment.title} running={reasoning.segment.running} open={running} markdown={false} /></section>
+                    <section class="vict-ai" aria-label={reasoning.segment.title}><Reasoning text={reasoning.segment.text} title={reasoning.segment.title} running={reasoning.segment.running} open={true} markdown={false} /></section>
                   {/key}
                   {#if reasoning.segment.interrupted}<p role="status">This reasoning was interrupted and is incomplete.</p>{/if}
                 {/if}

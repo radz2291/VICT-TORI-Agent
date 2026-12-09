@@ -71,7 +71,7 @@ export interface WorkspaceView {
   readonly responderRevision?:number;
   /** Presence enables per-conversation model choice; null follows workspace default. */
   readonly conversationModel?:Readonly<{id:string|null}>;
-  messages: readonly { id: string; role: 'user' | 'assistant'; text: string; author?: string; completion?: 'provider-output-limit' | 'provider-stream-dropped' }[];
+  messages: readonly { id: string; role: 'user' | 'assistant'; text: string; author?: string; replyToRun?: string; completion?: 'provider-output-limit' | 'provider-stream-dropped' }[];
   run: {
     id: string;
     phase: 'running' | 'completed' | 'cancelled' | 'failed' | 'interrupted';

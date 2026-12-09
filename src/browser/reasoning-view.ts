@@ -48,3 +48,37 @@ export function parseBrowserReasoning(raw:string):BrowserReasoningFrame|undefine
       return {turnId,kind,segmentId,outcome:row.outcome};
   }catch{/* Invalid event; never echo input. */}
 }
+
+/** Keep only the currently displayed run's approved summary in browser memory. */
+export function reconcileReasoning(
+  current:ReasoningView|undefined,
+  sameSession:boolean,
+  run:{readonly id:string;readonly phase:string}|undefined,
+):ReasoningView|undefined {
+  if(!sameSession||!current||!run||current.turnId!==run.id)return;
+  if(run.phase==='running')return current;
+  const segment=current.segment;
+  if(run.phase==='completed'&&!current.unavailable&&segment?.title==='Approved reasoning summary'&&segment.text.trim()&&!segment.interrupted){
+    return {turnId:run.id,unavailable:false,segment:{...segment,running:false}};
+  }
+}
+
+/** Browser-only presentation of approved text; never part of host history or Copy. */
+export function presentReplyThinking(data:string, approved:ReadonlyMap<string,string>):string {
+  if(!approved.size)return data;
+  try{
+    const value=JSON.parse(data) as {version:1;messages:Array<{id:string;role:string;text:string;events?:readonly {id:string}[]}>};
+    if(value.version!==1||!Array.isArray(value.messages))return data;
+    let changed=false;
+    const messages=value.messages.map(message=>{
+      const detail=message.role==='assistant'?approved.get(message.id):undefined;
+      if(!detail||!message.text)return message;
+      const id=message.id+':thinking';
+      if(message.events?.some(event=>event.id===id))return message;
+      changed=true;
+      return {...message,events:[{id,kind:'activity',activity:{id,title:'Thinking summary',state:'completed',detail}},
+        ...(message.events??[{id:message.id+':answer',kind:'text',text:message.text}])]};
+    });
+    return changed?JSON.stringify({...value,messages}):data;
+  }catch{return data;}
+}
