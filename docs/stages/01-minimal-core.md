@@ -21,6 +21,16 @@ Backend adapter support and trusted routing policy remain the security boundarie
 
 The reference build is Linux x64 with Node 24.22.3 and npm 11.19.1. Select two permitted provider connections with different underlying models before the live checks. Record the route, canonical model identity and the evidence used to establish it. For A9, establish an exact model and endpoint with documented display-approved reasoning or summary deltas and confirm the installed Mastra provider adapter supports that path. This can be one of the two models when it qualifies. Credential values are supplied through owner settings into the server-side secret boundary. Live provider access is required for closure. Deterministic tests can proceed while access is pending. [Provider evidence and limits](../evidence/00/README.md#reasoning-stream-baseline)
 
+### Sidebar conversation lifecycle
+
+Owner-approved Stage 01 product requirement, added December 9, 2026. It is tracked separately from the previously qualified minimal live core; that earlier evidence does not qualify this feature. This applies to whole chat threads, not individual messages or agent profiles.
+
+- Keep **New chat** and reopening existing conversations. Put **Rename** and **Archive** on each active chat's sidebar menu. Rename changes the title only; the thread ID, transcript, authors, selected agent and model are preserved.
+- Provide an **Archived chats** view and **Restore**. Archive removes the thread from the active list without discarding its history or preferences. Restore returns the same thread, not a copy. An active turn must not be silently interrupted or allowed to write after its chat is archived.
+- Offer **Delete permanently** only inside Archived chats, after a confirmation naming the exact chat. Cancel has no effect. A completed deletion must remove the chat and its associated product-controlled conversation content; moving a row out of sight does not count. Do not touch other threads, agents, provider connections, or preferences. If the installed path cannot safely coordinate the permanent effect, do not expose Delete; leave only that criterion open.
+
+Use VICT's maintained Foundry authoring and declared, owner-scoped actions to do the work. Keep domain persistence in Tori and Mastra through their supported boundaries. Deny stale, wrong-scope or conflicting requests without changing the chat. Test using an isolated workspace. Exact-candidate acceptance is a browser walkthrough for Rename, Archive, Restore, cancel and supported permanent Delete, plus independent evidence for restart persistence, active-run fencing, no duplicate effects, and source-backed inspection. Do not use or delete live user chats to qualify this feature.
+
 ## Acceptance
 
 | ID | What the reviewer does | Expected result and evidence |

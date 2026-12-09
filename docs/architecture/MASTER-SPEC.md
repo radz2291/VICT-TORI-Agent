@@ -66,6 +66,10 @@ The persisted execution binding includes actor or execution subject, workspace, 
 
 One foreground turn runs at a time per work session. Distinct agent profiles can execute concurrently in different sessions under one selected application release. Admit each turn with its own resource and memory scope, cancellation handle, tool grants, stream ledger and receipt. Apply bounded concurrency at the host. A repeated submission with the same key and scoped intent returns the same admitted turn and historical binding. A different intent using the same key in that scope returns a conflict. To run again, the owner starts a new turn with choices displayed before submission. Stop records cancellation before attempting interruption and fences late outputs and new writes for that run. If an external effect already started, the receipt shows a confirmed result or an unresolved outcome for reconciliation. A restart marks interrupted work honestly. Automatic replay of protected effects requires a separate proven recovery contract.
 
+### Conversation lifecycle
+
+Stage 01 includes managing whole sidebar chats: create and reopen, rename without changing chat identity, archive and restore without losing history, and permanently delete an archived chat only after a named confirmation. Permanent deletion must cover the chat content owned by Tori and its installed conversation store, not merely hide the sidebar item. The approved scope, unavailable-state rule, and independent acceptance are in [Stage 01: Sidebar conversation lifecycle](../stages/01-minimal-core.md#sidebar-conversation-lifecycle).
+
 ### Provider management
 
 | Owner action | Required behavior |
