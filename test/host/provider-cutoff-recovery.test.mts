@@ -1,16 +1,26 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createDeterministicOfflineModel } from '@victframework/mastra';
 import { openOwnerConfiguredNativeConversation } from '../../src/host/native-fixture.ts';
 import { createWorkspacePorts } from '../../src/host/workspace-projection.ts';
 
-test('native conversation retains exact cutoff text and stock transcript label after full host reopen without redispatch', async () => {
-  const directory = mkdtempSync(join(realpathSync(tmpdir()), 'tori-cutoff-proof-'));
+test('native conversation retains exact cutoff text and stock transcript label after full host reopen without redispatch', async t => {
+  const tempRoot = realpathSync(tmpdir());
+  const prefix = 'tori-cutoff-proof-';
+  const directory = realpathSync(mkdtempSync(join(tempRoot, prefix)));
+  t.after(async () => {
+    assert.equal(dirname(directory), tempRoot);
+    assert.ok(basename(directory).startsWith(prefix));
+    assert.equal(realpathSync(directory), directory);
+    // Retry transient Windows handle releases after the native host has closed.
+    await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
   const vaultKey = randomBytes(32);
   const providerId = 'openai-chatgpt-plan';
   const modelId = 'gpt-cutoff-fixture';
@@ -86,6 +96,5 @@ test('native conversation retains exact cutoff text and stock transcript label a
   } finally {
     await runtime?.close();
     vaultKey.fill(0);
-    rmSync(directory, { recursive: true, force: true });
   }
 });
