@@ -23,7 +23,8 @@ export interface WorkspaceRuntime {
     Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
 }
 
-function phase(status:AgentTurnRecord['status']):RunView['phase'] {
+function phase({status,errorCode}:Pick<AgentTurnRecord,'status'|'errorCode'>):RunView['phase'] {
+  if(status==='failed' && errorCode==='VICT_AGENT_PROVIDER_OUTPUT_LIMIT')return 'interrupted';
   if(status==='completed'||status==='cancelled'||status==='failed')return status;
   return status==='blocked'?'interrupted':'running';
 }
@@ -137,7 +138,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           runs.set(id,run);changed();
           async function settle(settled:AgentTurnRecord|undefined){
             if(runs.get(id)!==run)return;
-            run.phase=settled?phase(settled.status):'interrupted';
+            run.phase=settled?phase(settled):'interrupted';
             if(run.phase==='running')run.phase='interrupted';
             // Never retain draft text after VICT settles; the next view reads the real history.
             run.answer='';run.baseline=[];run.user={id:run.user.id,role:'user',text:''};
