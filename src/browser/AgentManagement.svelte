@@ -1,18 +1,26 @@
 <script lang="ts">
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Archive from '@lucide/svelte/icons/archive';
   import Bot from '@lucide/svelte/icons/bot';
   import Plus from '@lucide/svelte/icons/plus';
   import { AlertDialog } from '@victframework/ui-svelte/catalog/alert-dialog';
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import { Dialog } from '@victframework/ui-svelte/catalog/dialog';
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import SettingsNotice from './SettingsNotice.svelte';
   import { AgentManagementError, type AgentAction, type AgentManagementPort, type AgentManagementView, type ManagedAgent } from './agent-management-port';
 
-  let { port, active, selectedId, selectProfile, editorDirty, refreshKey }: {
-    port: AgentManagementPort; active: boolean; selectedId?: string;
-    selectProfile: (profile: ManagedAgent) => void | Promise<void>; editorDirty: boolean; refreshKey?: symbol;
+  let { port, active, selectProfile, closeProfile, editor, editorDirty, editorBusy, refreshKey }: {
+    port: AgentManagementPort; active: boolean; closeProfile:()=>void; editor:Snippet;
+    selectProfile: (profile: ManagedAgent) => void | Promise<void>; editorDirty: boolean; editorBusy:boolean; refreshKey?: symbol;
   } = $props();
+  let selectedId=$state<string>();
+  let selected=$derived(view?.profiles.find(profile=>profile.id===selectedId));
+  let discardOpen=$state(false);
+  let heading=$state<HTMLHeadingElement>();
+  let listRoot=$state<HTMLElement>();
+  let backButton=$state<HTMLButtonElement>();
   let view = $state.raw<AgentManagementView>();
   let busy = $state(false);
   let error = $state('');
@@ -40,14 +48,31 @@
     }
   }
   async function openInstructions(profile: ManagedAgent) {
-    await selectProfile(profile);
+    selectedId=profile.id; error=''; notice='';
+    const loading=selectProfile(profile);
     await tick();
-    document.getElementById('instructions-title')?.focus();
+    heading?.focus();
+    await loading;
   }
-  async function archive(profile: ManagedAgent) {
-    if (await mutate({action:'archive',id:profile.id,revision:profile.revision},
-      'Agent archived. Past replies were kept.')) {
-      if (selectedId === profile.id && activeAgents[0]) void selectProfile(activeAgents[0]);
+  async function returnToList(restoreFocus=true) {
+    const id=selectedId;
+    closeProfile(); selectedId=undefined; discardOpen=false; error='';
+    if(!restoreFocus)return;
+    await tick();
+    (listRoot?.querySelector<HTMLElement>('[data-agent="'+CSS.escape(id??'')+'"]') ??
+      listRoot?.querySelector<HTMLElement>('#agents-title'))?.focus();
+  }
+  function back(){
+    if(editorBusy||busy)return;
+    if(editorDirty){discardOpen=true;return;}
+    void returnToList();
+  }
+  async function changeStatus(profile: ManagedAgent) {
+    const archive=profile.status==='active';
+    if (await mutate({action:archive?'archive':'restore',id:profile.id,revision:profile.revision},
+      archive?'Agent archived. Past replies were kept.':'Agent restored.')) {
+      const next=view?.profiles.find(item=>item.id===profile.id);
+      if(next)await selectProfile(next);
     }
   }
   function closeEditor(open: boolean) {
@@ -123,68 +148,92 @@
     const profile = removing;
     if (!profile || confirmation !== profile.title || busy) return;
     if (await mutate({ action: 'delete', id: profile.id, revision: profile.revision, confirmation }, 'Agent permanently deleted. Past replies were kept.')) {
-      if (selectedId === profile.id && activeAgents[0]) void selectProfile(activeAgents[0]);
       removeOpen = false;
       closeRemoval(false);
+      await returnToList();
     }
   }
 </script>
 
-<section class="agent-settings" aria-labelledby="agents-title">
-  <div class="list-header">
-    <div>
-      <h2 id="agents-title">Agents</h2>
-      <p>Choose who can reply in your conversations and what instructions they follow.</p>
-    </div>
-    <Button.Root type="button" class="agent-primary" disabled={busy} onclick={() => editProfile('new')}>
-      <Plus size={15} aria-hidden="true" /> New agent
+{#snippet rows(profiles:ManagedAgent[], label:string)}
+  <ul class="agent-list" aria-label={label}>
+    {#each profiles as item (item.id)}
+      <li>
+        <Button.Root type="button" class="agent-row" data-agent={item.id} onclick={() => openInstructions(item)} disabled={busy||editorBusy}>
+          <span class="agent-label"><Bot size={16} aria-hidden="true" /><span><strong>{item.title}</strong><small>{item.builtin?'Built-in agent':'Custom agent'}</small></span></span>
+          <span class="row-trailing"><span class="agent-badge" class:enabled={item.status==='active'}>{item.status==='active'?'Active':'Archived'}</span><ChevronRight size={16} aria-hidden="true" /></span>
+        </Button.Root>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+{#if selectedId}
+  <section class="agent-settings agent-detail" aria-label="Agent details">
+    <Button.Root type="button" bind:ref={backButton} class="agent-back" onclick={back} disabled={busy||editorBusy}>
+      <ArrowLeft size={16} aria-hidden="true" /> Back to agents
     </Button.Root>
-  </div>
-
-  {#if view}
-    <ul class="agent-list" aria-label="Active agents">
-      {#each activeAgents as profile (profile.id)}
-        <li>
-          <div class="agent-label"><Bot size={17} aria-hidden="true" /><div><strong>{profile.title}</strong>{#if profile.builtin}<small>Built-in</small>{/if}</div></div>
-          <div class="actions">
-            <Button.Root type="button" aria-label={'Edit instructions for ' + profile.title} aria-pressed={selectedId === profile.id} disabled={busy || editorDirty} onclick={() => openInstructions(profile)}>Instructions</Button.Root>
-            {#if !profile.builtin}
-              <Button.Root type="button" aria-label={'Rename ' + profile.title} disabled={busy} onclick={() => editProfile(profile)}>Rename</Button.Root>
-              <Button.Root type="button" aria-label={'Archive ' + profile.title} disabled={busy || (selectedId === profile.id && editorDirty)} onclick={() => archive(profile)}>Archive</Button.Root>
-            {/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
-    <section class="archived" aria-labelledby="agent-archive">
-      <h3 id="agent-archive"><Archive size={16} aria-hidden="true" /> Archived</h3>
-      {#if archivedAgents.length}
-        <ul class="agent-list" aria-label="Archived agents">
-          {#each archivedAgents as profile (profile.id)}
-            <li>
-              <div class="agent-label"><Bot size={17} aria-hidden="true" /><strong>{profile.title}</strong></div>
-              <div class="actions">
-                <Button.Root type="button" aria-label={'Edit instructions for ' + profile.title} aria-pressed={selectedId === profile.id} disabled={busy || editorDirty} onclick={() => openInstructions(profile)}>Instructions</Button.Root>
-                <Button.Root type="button" aria-label={'Rename ' + profile.title} disabled={busy} onclick={() => editProfile(profile)}>Rename</Button.Root>
-                <Button.Root type="button" aria-label={'Restore ' + profile.title} disabled={busy} onclick={() => mutate({action:'restore',id:profile.id,revision:profile.revision}, 'Agent restored.')}>Restore</Button.Root>
-                <Button.Root type="button" class="agent-danger" aria-label={'Delete ' + profile.title} disabled={busy || (selectedId === profile.id && editorDirty)} onclick={() => confirmRemoval(profile)}>Delete</Button.Root>
-              </div>
-            </li>
-          {/each}
-        </ul>
-      {:else}
-        <p>No archived agents.</p>
+    <div class="detail-header">
+      <div>
+        <h2 tabindex="-1" bind:this={heading}>{selected?.title ?? 'Agent unavailable'}</h2>
+        {#if selected}<p>{selected.builtin?'Built-in agent':'Custom agent'} <span aria-hidden="true">·</span> {selected.status==='active'?'Active':'Archived'}</p>{/if}
+      </div>
+      {#if selected&&!selected.builtin}
+        <div class="actions">
+          <Button.Root type="button" onclick={()=>editProfile(selected!)} disabled={busy||editorBusy||editorDirty}>Rename</Button.Root>
+          <Button.Root type="button" onclick={()=>changeStatus(selected!)} disabled={busy||editorBusy||editorDirty}>{selected.status==='active'?'Archive':'Restore'}</Button.Root>
+          {#if selected.status==='archived'}
+            <Button.Root type="button" class="agent-danger" onclick={()=>confirmRemoval(selected!)} disabled={busy||editorBusy||editorDirty}>Delete</Button.Root>
+          {/if}
+        </div>
       {/if}
-    </section>
-  {:else if !error}
-    <p role="status">Loading agents.</p>
-  {:else}
-    <Button.Root type="button" onclick={refresh}>Reload agents</Button.Root>
-  {/if}
+    </div>
+    {#if selected}{@render editor()}
+    {:else}<p role="status">This agent is no longer available.</p>{/if}
+    {#if error && !editOpen && !removeOpen}<p role="alert">{error}</p>{/if}
+    <SettingsNotice message={notice} dismiss={() => notice = ''} />
+  </section>
+{:else}
+  <section class="agent-settings" aria-labelledby="agents-title" bind:this={listRoot}>
+    <div class="list-header">
+      <div>
+        <h2 id="agents-title" tabindex="-1">Agents</h2>
+        <p>Choose who can reply in your conversations and what instructions they follow.</p>
+      </div>
+      <Button.Root type="button" class="agent-primary" disabled={busy} onclick={() => editProfile('new')}>
+        <Plus size={15} aria-hidden="true" /> New agent
+      </Button.Root>
+    </div>
+    {#if view}
+      {@render rows(activeAgents,'Active agents')}
+      <section class="archived" aria-labelledby="agent-archive">
+        <h3 id="agent-archive"><Archive size={16} aria-hidden="true" /> Archived</h3>
+        {#if archivedAgents.length}{@render rows(archivedAgents,'Archived agents')}
+        {:else}<p>No archived agents.</p>{/if}
+      </section>
+    {:else if !error}
+      <p role="status">Loading agents.</p>
+    {:else}
+      <Button.Root type="button" onclick={refresh}>Reload agents</Button.Root>
+    {/if}
+    {#if error && !editOpen}<p role="alert">{error}</p>{/if}
+    <SettingsNotice message={notice} dismiss={() => notice = ''} />
+  </section>
+{/if}
 
-  {#if error && !editOpen && !removeOpen}<p role="alert">{error}</p>{/if}
-  <SettingsNotice message={notice} dismiss={() => notice = ''} />
-</section>
+<AlertDialog.Root bind:open={discardOpen}>
+  <AlertDialog.Portal>
+    <AlertDialog.Overlay />
+    <AlertDialog.Content class="agent-dialog" onCloseAutoFocus={(event)=>{event.preventDefault(); backButton?.focus();}}>
+      <AlertDialog.Title>Discard unsaved instructions?</AlertDialog.Title>
+      <AlertDialog.Description>Your saved instructions will stay. Changes you typed after the last save will be discarded.</AlertDialog.Description>
+      <div class="dialog-actions">
+        <AlertDialog.Cancel>Keep editing</AlertDialog.Cancel>
+        <Button.Root type="button" class="agent-danger-solid" onclick={()=>returnToList()}>Discard draft</Button.Root>
+      </div>
+    </AlertDialog.Content>
+  </AlertDialog.Portal>
+</AlertDialog.Root>
 
 <Dialog.Root bind:open={editOpen} onOpenChange={closeEditor}>
   <Dialog.Portal>
@@ -230,15 +279,26 @@
   .list-header p,.archived p{margin-top:.3rem;color:#4b5753;font-size:.82rem;line-height:1.4}
   h3{display:flex;align-items:center;gap:.4rem;font-size:.9rem}
   .agent-list{list-style:none;padding:0;margin:.65rem 0 0;border:1px solid #e4e5df;border-radius:.65rem;overflow:hidden}
-  li{display:flex;align-items:center;justify-content:space-between;gap:.65rem;padding:.65rem .7rem;flex-wrap:wrap}
   li+li{border-top:1px solid #e4e5df}
-  .agent-label,.actions,.dialog-actions{display:flex;align-items:center;gap:.4rem}
+  .agent-label,.row-trailing,.actions,.dialog-actions{display:flex;align-items:center;gap:.4rem}
   .agent-label{min-width:0;color:#34453a;font-size:.88rem;overflow-wrap:anywhere}
   .agent-label :global(svg){flex:none}
   .agent-label small{display:block;color:#58635b;font-size:.72rem;margin-top:.1rem}
   .actions{flex-wrap:wrap}
   .actions :global(button){min-height:2.2rem;font-size:.76rem;padding-inline:.55rem}
   .actions :global([aria-pressed="true"]){background:#e8eee7;color:#26362b}
+  .agent-settings :global(.agent-row){display:flex;justify-content:space-between;gap:.6rem;min-height:3.5rem;width:100%;padding:.6rem .75rem;box-shadow:none;border:0;border-radius:0;background:#fff;color:#252b25;text-align:left}
+  .agent-settings :global(.agent-row:hover){background:#f5f7f3}
+  .agent-settings :global(.agent-row:focus-visible){outline-offset:-3px}
+  .row-trailing{flex:none;color:#596658}
+  .agent-badge{background:#f0f2ed;color:#566051;font-size:.72rem;line-height:1.25;border-radius:1rem;padding:.15rem .45rem}
+  .agent-badge.enabled{background:#ebf0e8;color:#405541}
+  .agent-detail{display:grid;gap:.9rem}
+  .agent-detail :global(.agent-back){justify-self:start;gap:.45rem;font-size:.82rem}
+  .detail-header{display:flex;align-items:flex-start;justify-content:space-between;gap:.65rem;flex-wrap:wrap;padding-block:.25rem .85rem;border-bottom:1px solid #e4e5df}
+  .detail-header h2{font-size:1.25rem;overflow-wrap:anywhere}
+  .detail-header p{margin-top:.2rem;font-size:.8rem;color:#4b5753}
+  #agents-title:focus,.detail-header h2:focus{outline:none}
   .archived{margin-top:1rem;padding-top:.85rem;border-top:1px solid #e4e5df}
   :global(.agent-primary){background:#26362b!important;border-color:#26362b!important;color:#fff!important}
   :global(.agent-danger){color:#862f24!important}

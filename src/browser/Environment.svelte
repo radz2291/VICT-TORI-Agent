@@ -77,7 +77,7 @@
 
   onMount(() => {
     mounted = true;
-    if (port) void reload();
+    if (port && !agentManagement) void reload();
     if (agentProfiles && globalPort) void globalPort.read().then(value=>{if(mounted)legacyDraft=value.instructions;},()=>undefined);
     return () => { mounted = false; };
   });
@@ -95,6 +95,11 @@
     selectedProfile = next.id;
     saved = undefined; confirmedApplied = undefined; draft = ''; conflict = false;
     await reload();
+  }
+
+  function closeManagedProfile(){
+    managedProfile=undefined; selectedProfile=undefined; saved=undefined;
+    confirmedApplied=undefined; draft=''; conflict=false; notice=''; error='';
   }
 
   async function useBuiltIn(){
@@ -228,11 +233,24 @@
       {/if}
       {#if port}
         <Tabs.Content value="instructions" forceMount hidden={section !== 'instructions'} class="settings-panel">
-          {#if agentManagement}<AgentManagement port={agentManagement} active={!!active && section === 'instructions'} selectedId={profile?.id} selectProfile={selectManagedProfile} editorDirty={busy || dirty} refreshKey={agentsRefresh} />{/if}
-          <section class="instructions-card" aria-labelledby="instructions-title">
+          {#if agentManagement}
+            <AgentManagement port={agentManagement} active={!!active && section === 'instructions'}
+              selectProfile={selectManagedProfile} closeProfile={closeManagedProfile}
+              editorDirty={dirty} editorBusy={busy} refreshKey={agentsRefresh}>
+              {#snippet editor()}{@render instructionEditor()}{/snippet}
+            </AgentManagement>
+          {:else}{@render instructionEditor()}{/if}
+        </Tabs.Content>
+      {/if}
+    </Tabs.Root>
+  </section>
+</ControlScope>
+
+{#snippet instructionEditor()}
+          <section class="instructions-card" class:managed={!!agentManagement} aria-labelledby="instructions-title">
             <div class="instruction-header">
               <div>
-                <h2 id="instructions-title" tabindex="-1">{profile ? profile.title + ' instructions' : 'Agent instructions'}</h2>
+                <h2 id="instructions-title">{agentManagement ? 'Instructions' : profile ? profile.title + ' instructions' : 'Agent instructions'}</h2>
                 {#if profile && agentProfiles && !agentManagement}
                   <Select.Root type="single" value={profile.id} onValueChange={selectProfile} disabled={busy || dirty}>
                     <Select.Trigger aria-label="Agent to configure">{profile.title}</Select.Trigger>
@@ -284,11 +302,7 @@
               <details><summary>Previous shared draft (not active)</summary><pre class="legacy-draft">{legacyDraft}</pre></details>
             {/if}
           </section>
-        </Tabs.Content>
-      {/if}
-    </Tabs.Root>
-  </section>
-</ControlScope>
+{/snippet}
 
 <style>
     .settings{display:grid;gap:1.15rem}
@@ -301,6 +315,7 @@
   .instructions-card,.model-setting{box-sizing:border-box;border:1px solid #e4e5df;border-radius:.85rem;background:#fff;padding:1rem 1.15rem;min-width:0}
   h2{margin:0;font-size:1rem;letter-spacing:-.015em}
   .instruction-header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:.55rem 1rem;margin-bottom:.95rem}
+  .instructions-card.managed{padding:0;border:0;border-radius:0}
   #draft-scope{color:#4b5753;margin:.35rem 0 0;font-size:.84rem;line-height:1.45}
   .instruction-status{display:inline-flex;align-items:center;min-height:1.45rem;padding:.1rem .5rem;border-radius:1rem;background:#f0f2ed;color:#4e5950;font-size:.73rem;font-weight:600;white-space:nowrap}
   .instruction-active{background:#e8f0e6;color:#2a533a}
