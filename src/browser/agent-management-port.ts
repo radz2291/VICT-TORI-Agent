@@ -19,8 +19,12 @@ export interface AgentManagementPort {
 }
 
 export class AgentManagementError extends Error {
-  constructor(readonly status: number, readonly code: string) {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string) {
     super('Agent management request failed');
+    this.status = status;
+    this.code = code;
   }
 }
 
