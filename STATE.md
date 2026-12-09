@@ -13,14 +13,14 @@ The owner accepted the architecture subject to five amendments and added native 
 
 ## Current Stage 01 disposition (10 December 2026 MYT)
 
-The original Stage 01 core qualified. The later Stage 01 revisions now have a combined private review candidate. **Ready for owner review in a fresh local workspace. Do not switch the existing workspace or advance to Stage 02.**
+The original Stage 01 core qualified. The later Stage 01 revisions now have a combined private review candidate. **Owner review reopened Stage 01 for GLM Thinking. The inline editor follow-up is verified; live GLM Thinking in Tori is not. Do not switch the existing workspace or advance to Stage 02.**
 
 - **Already qualified on the original live core:** owner-configured providers, real ChatGPT and GLM, model switching and history after restart, overlapping isolated runs and selective Stop, and provider-approved Thinking. In the revised browser, Thinking stays with its completed reply in the current tab. It is not stored for reload.
 - **Message versions and chat lifecycle:** the combined guarded candidate passed live GLM edits and exact Previous/Next restoration in one chat; it passed named Cancel, persisted Pending and completion after a real process restart on generated archived chats. The unrelated chat was unchanged. The independent Foundry review traced the declared revision actions to their installed VICT authority and verified forced-restart recovery.
 - **Fresh workspace:** executable `574de34` has no preloaded model or simulated replies. Real Settings configuration, one real GLM reply, and connection/model/history after a cold restart were verified on MyTingkap without touching the existing workspace.
 - **Delivery evidence:** Independent Foundry checks passed on the combined implementation. The final owner-review ZIP passed a clean Linux install, seven regression tests, a separate fresh-workspace test and browser build. The separate App Map redesign is not part of this delivery.
 
-See the [combined evidence](docs/evidence/01/combined-live-review.md). No historical migration, push, merge, publication, deployment or Stage 02 work.
+See the [combined evidence](docs/evidence/01/combined-live-review.md) and the [owner-review follow-up](docs/evidence/01/owner-review-thinking.md). No historical migration, push, merge, publication, deployment or Stage 02 work.
 
 ## Earlier Stage 01 core qualification (historical)
 
