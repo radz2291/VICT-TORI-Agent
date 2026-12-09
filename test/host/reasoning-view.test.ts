@@ -19,6 +19,17 @@ test('approved content streams in its segment and is cleared on reconnect or Sto
   assert.deepEqual(parseBrowserReasoning(JSON.stringify({...base,kind:'delta',text:'ok'})),{...base,kind:'delta',text:'ok'});
 });
 
+test('back-to-back start, delta and end frames retain the approved text without treating the segment as still running',()=>{
+  const base={turnId:'turn',segmentId:'part'};
+  const started=acceptReasoning(undefined,'turn',{...base,kind:'start',displayKind:'summary'});
+  const streamed=acceptReasoning(started,'turn',{...base,kind:'delta',text:'Approved live text.'});
+  const completed=acceptReasoning(streamed,'turn',{...base,kind:'end',outcome:'completed'});
+  assert.deepEqual(completed?.segment,{
+    id:'part',title:'Approved reasoning summary',text:'Approved live text.',running:false,
+  });
+  assert.equal(acceptReasoning(completed,'turn',{turnId:'turn',kind:'unavailable'})?.segment,undefined);
+});
+
 test('preserves a full approved segment through the browser parser and marks interruptions',()=>{
   const base={turnId:'turn',segmentId:'summary'};
   let state=acceptReasoning(undefined,'turn',{...base,kind:'start',displayKind:'summary'});

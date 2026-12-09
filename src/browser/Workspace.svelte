@@ -10,7 +10,7 @@
   import NativeConversation from './NativeConversation.svelte';
   import Environment from './Environment.svelte';
   import { acceptReasoning, type ReasoningView } from './reasoning-view';
-  import type { OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
+  import type { NativeConversationDispatch, OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
 
   let { port }: { port?: WorkspacePort } = $props();
   let view = $state.raw<WorkspaceView>();
@@ -85,11 +85,22 @@
       if (view?.sessionId === sessionId && draft.trim() === text) draft = '';
     }, 'I couldn’t confirm your message was sent. Retry to check without sending it twice.');
   }
+  function clearReasoningForStop(turnId: string) {
+    if (view?.run?.phase !== 'running' || view.run.id !== turnId) return;
+    stoppedReasoningTurn=turnId;
+    reasoning=undefined;
+  }
+  const dispatchNative: NativeConversationDispatch = async intent => {
+    const dispatch=port?.dispatchNativeConversation;
+    if (!dispatch) return {ok:false};
+    if (intent.actionId==='tori.conversation.stop') clearReasoningForStop(intent.runId);
+    return dispatch(intent);
+  };
   function stop() {
     const host = port;
-    if (host && running) {
-      stoppedReasoningTurn=view?.run?.id;
-      reasoning=undefined;
+    const run = view?.run;
+    if (host && run?.phase==='running') {
+      clearReasoningForStop(run.id);
       void request(() => host.stop(), 'Could not stop the response. Try again.');
     }
   }
@@ -200,7 +211,7 @@
                 native.projection.activeRunId === (running ? view.run?.id : null)
                 ? native.projection : undefined}
               <NativeConversation release={native?.release} document={native?.document} {projection}
-                agentId={view.agentId} hostDispatch={port.dispatchNativeConversation} modelChoice={oneMessageChoice}
+                agentId={view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
                 onModelUsed={choice=>{if(oneMessageChoice?.id===choice.id&&oneMessageChoice.settingsRevision===choice.settingsRevision)oneMessageChoice=undefined;}} />
             {:else}
               <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'How can I help?' : 'Choose a conversation to begin.'}>
@@ -219,8 +230,9 @@
               {#if running && reasoning?.turnId === view.run.id}
                 {#if reasoning.unavailable}<p role="status">Earlier reasoning isn't replayed after reconnecting.</p>{/if}
                 {#if reasoning.segment}
+                  <!-- A provider can close a segment before the next paint. Keep the stock disclosure's default open for the active turn; the reader can still close it. -->
                   {#key reasoning.segment.id}
-                    <section class="vict-ai" aria-label={reasoning.segment.title}><Reasoning text={reasoning.segment.text} title={reasoning.segment.title} running={reasoning.segment.running} markdown={false} /></section>
+                    <section class="vict-ai" aria-label={reasoning.segment.title}><Reasoning text={reasoning.segment.text} title={reasoning.segment.title} running={reasoning.segment.running} open={running} markdown={false} /></section>
                   {/key}
                   {#if reasoning.segment.interrupted}<p role="status">This reasoning was interrupted and is incomplete.</p>{/if}
                 {/if}
