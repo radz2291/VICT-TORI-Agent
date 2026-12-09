@@ -10,6 +10,15 @@
 - **Abrupt disconnect:** framework 83be61a recovered already-delivered text for a text-only turn and did not reinterpret Stop as failure. Tori e79e018 projects interruption and labels intact native history. Exact lock c0ae12f passed clean Linux install/build (95 tests passed and one expected Windows-only skip). Windows commit 38ab248 passed clean install/build and all 97 tests, including the mounted forced-disconnect check: the intact partial reply and interruption label survived host reopen, with one provider dispatch. The Linux full suite preceded addition of the mounted test. Recovery from unfinished tool continuations is not claimed.
 - **Remaining evidence:** independent agreement between the installed release, registry, App Map and real receipts; ordinary live Settings lifecycle where applicable; browser governed-tool and exact-build v1/privacy review; classified limits and closure review.
 
+## Browser and provider follow-up
+
+- Linux also passed the exact mounted disconnect test added by 38ab248, with unchanged product inputs and the committed test blob.
+- An independent MyTingkap check matched the exact installed app, selected registry, authenticated App Map data and receipts for both profiles. The one-profile regression also passed. This is synthetic reconciliation, not approval of the separate App Map redesign.
+- The stock Tori browser, pointed at a separately stamped synthetic release with one governed read tool, showed the completed tool in Response details and the final answer in the conversation. The same browser turn had one matching durable capability receipt. The ordinary release was not granted the fixture capability. This is synthetic tool proof, not live provider proof.
+- A synthetic packed-candidate privacy run had four summary frames and seven contiguous normal v1 events. No private or transient markers appeared in replay, history, captured logs or stored data. This does not qualify an enabled external trace exporter or live provider disclosure.
+- VICT-Mastra 17312d0 pins the ChatGPT plan destination through the native Mastra gateway without replacing its decoder. The packed candidate passed six focused tests, including zero dispatch on conflicting endpoint overrides. Tori 760dee1 pins that archive; complete platform verification is pending.
+- UI commit 333c759 keeps the stock disclosure open by default while the overall response runs, and clears it immediately on native Stop. A live retry of the rebuilt UI did not dispatch: Settings rejected both saved ChatGPT plan test connections. One fresh authorization will be needed only after prechecks. Two non-empty live display updates on the rebuilt browser are not yet verified.
+
 The table below records earlier test checkpoints, not the current status of every item.
 
 | Gate | Verified | Still open |
