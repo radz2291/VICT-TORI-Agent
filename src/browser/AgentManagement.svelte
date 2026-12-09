@@ -11,16 +11,15 @@
   import SettingsNotice from './SettingsNotice.svelte';
   import { AgentManagementError, type AgentAction, type AgentManagementPort, type AgentManagementView, type ManagedAgent } from './agent-management-port';
 
-  let { port, active, selectProfile, closeProfile, editor, editorDirty, editorBusy, refreshKey }: {
-    port: AgentManagementPort; active: boolean; closeProfile:()=>void; editor:Snippet;
+  let { port, active, selectedId, selectProfile, closeProfile, editor, editorDirty, editorBusy, refreshKey }: {
+    port: AgentManagementPort; active: boolean; selectedId?:string; closeProfile:()=>void; editor:Snippet;
     selectProfile: (profile: ManagedAgent) => void | Promise<void>; editorDirty: boolean; editorBusy:boolean; refreshKey?: symbol;
   } = $props();
-  let selectedId=$state<string>();
   let selected=$derived(view?.profiles.find(profile=>profile.id===selectedId));
   let discardOpen=$state(false);
   let heading=$state<HTMLHeadingElement>();
   let listRoot=$state<HTMLElement>();
-  let backButton=$state<HTMLButtonElement>();
+  let backButton=$state<HTMLButtonElement|null>(null);
   let view = $state.raw<AgentManagementView>();
   let busy = $state(false);
   let error = $state('');
@@ -48,16 +47,15 @@
     }
   }
   async function openInstructions(profile: ManagedAgent) {
-    selectedId=profile.id; error=''; notice='';
+    error=''; notice='';
     const loading=selectProfile(profile);
     await tick();
     heading?.focus();
     await loading;
   }
-  async function returnToList(restoreFocus=true) {
+  async function returnToList() {
     const id=selectedId;
-    closeProfile(); selectedId=undefined; discardOpen=false; error='';
-    if(!restoreFocus)return;
+    closeProfile(); discardOpen=false; error='';
     await tick();
     (listRoot?.querySelector<HTMLElement>('[data-agent="'+CSS.escape(id??'')+'"]') ??
       listRoot?.querySelector<HTMLElement>('#agents-title'))?.focus();

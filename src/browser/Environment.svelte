@@ -235,7 +235,7 @@
         <Tabs.Content value="instructions" forceMount hidden={section !== 'instructions'} class="settings-panel">
           {#if agentManagement}
             <AgentManagement port={agentManagement} active={!!active && section === 'instructions'}
-              selectProfile={selectManagedProfile} closeProfile={closeManagedProfile}
+              selectedId={managedProfile?.id} selectProfile={selectManagedProfile} closeProfile={closeManagedProfile}
               editorDirty={dirty} editorBusy={busy} refreshKey={agentsRefresh}>
               {#snippet editor()}{@render instructionEditor()}{/snippet}
             </AgentManagement>
