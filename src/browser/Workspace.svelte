@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import PenLine from '@lucide/svelte/icons/pen-line';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import SettingsIcon from '@lucide/svelte/icons/settings';
   import { onMount } from 'svelte';
@@ -89,6 +90,10 @@
     void request(()=>select({id,sessionId,settingsRevision,projectionRevision:snapshot.revision}),
       'Could not change the model for this chat. Check the available models and try again.');
   }
+  function startChat() {
+    const host = port;
+    if (host?.createConversation) void request(async () => { await host.createConversation?.(); showEnvironment = false; }, 'Could not start a new chat.');
+  }
   function send(text: string) {
     const host = port;
     if (!host || !session || !agent || running) return;
@@ -137,14 +142,12 @@
       <div class="brand"><span class="brand-mark" aria-hidden="true">T</span><span>Tori</span></div>
       {#if view}
         <nav class="conversation-nav" aria-label="Conversations">
-          <div class="chat-nav-heading"><p class="eyebrow">Conversations</p>
-            {#if view.conversationModel && port?.createConversation}
-              <Button.Root type="button" class="conversation-new" disabled={pending}
-                onclick={()=>{if(port?.createConversation)void request(async()=>{await port?.createConversation?.(); showEnvironment=false;},'Could not start a new chat.');}}>
-                + New chat
-              </Button.Root>
-            {/if}
-          </div>
+          {#if view.conversationModel && port?.createConversation}
+            <Button.Root type="button" class="conversation-new" disabled={pending} onclick={startChat}>
+              <PenLine size={16} aria-hidden="true" /> <span>New chat</span>
+            </Button.Root>
+          {/if}
+          <p class="eyebrow">Conversations</p>
           {#each view.sessions as item (item.id)}
             <Button.Root type="button" class="conversation-link" aria-current={!showEnvironment && item.id === session?.id ? 'page' : undefined}
               disabled={pending} onclick={() => {showEnvironment = false; if(item.id !== session?.id) select('session',item.id);}}>
@@ -168,6 +171,11 @@
         </div>
         {#if view}
           <div class="quick-controls">
+            {#if view.conversationModel && port?.createConversation && !showEnvironment}
+              <Button.Root type="button" class="top-settings only-mobile" aria-label="New chat" title="New chat" disabled={pending} onclick={startChat}>
+                <PenLine size={16} aria-hidden="true" />
+              </Button.Root>
+            {/if}
             {#if view.sessions.length > 1 && !showEnvironment}
               <div class="mobile-switcher">
                 <Select.Root type="single" value={session?.id ?? ''} onValueChange={(id) => select('session',id)} disabled={pending}>
@@ -201,7 +209,7 @@
           </div>
         {/if}
         <div class="chat-page" class:setup-required={setupRequired} class:chat-empty={!view.messages.length} hidden={showEnvironment}>
-          {#if view.agents.length > 1 || agentUnavailable}
+          {#if !nativeConversationRequired && (view.agents.length > 1 || agentUnavailable)}
             <div class="agent-controls">
               <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending || (view.responderRevision!==undefined && running)}>
                 <Select.Trigger aria-label="Agent" class="chat-picker">
@@ -212,6 +220,9 @@
               </Select.Root>
               {#if agentUnavailable}<p class="responder-unavailable" role="status">This agent is no longer available. Choose another to continue. Your draft stays here.</p>{/if}
             </div>
+          {/if}
+          {#if nativeConversationRequired && agentUnavailable}
+            <p class="responder-unavailable native-responder-unavailable" role="status">This agent is no longer available. Choose another in Chat options. Your draft stays here.</p>
           {/if}
           {#if setupRequired}
             <div class="first-use" aria-labelledby="tori-first-use-title">
@@ -229,6 +240,7 @@
                 native.projection.activeRunId === (running ? view.run?.id : null)
                 ? native.projection : undefined}
               <NativeConversation release={native?.release} document={native?.document} {projection}
+                agents={view.agents} onAgentChoice={id=>select('agent',id)}
                 agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
                 oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
                 conversationModel={view.conversationModel} modelChanging={pending}
@@ -310,8 +322,10 @@
   .brand{font:600 1.125rem/1.2 var(--tori-font-body);letter-spacing:-.02em;padding:.125rem .4rem}
   .brand-mark,.mobile-brand{display:grid;place-items:center;width:2rem;height:2rem;border-radius:var(--tori-radius);background:var(--tori-primary);color:var(--tori-on-primary);font:600 1rem var(--tori-font-body)}
   .mobile-brand,.mobile-switcher{display:none}
-  .chat-nav-heading{display:flex;justify-content:space-between;align-items:center;gap:.25rem}
-  .chat-nav-heading :global(.conversation-new){min-height:1.8rem;border:0;background:transparent;color:var(--tori-muted-ink);padding-inline:.25rem;font-size:.73rem;white-space:nowrap}
+  .sidebar :global(.conversation-new){display:flex;justify-content:flex-start;align-items:center;gap:.55rem;min-height:2.45rem;padding:.45rem .55rem;border:0;background:var(--tori-muted);box-shadow:none;color:var(--tori-ink);font-size:.875rem;font-weight:600}
+  .sidebar :global(.conversation-new:hover){background:var(--tori-selected)}
+  .conversation-nav .eyebrow{margin-top:1rem}
+  .native-responder-unavailable{grid-column:1;grid-row:1;padding-inline:.6rem}
   .chat-preview-label{font-size:.72rem;font-weight:500;color:var(--tori-muted-ink);margin-inline-start:.55rem;white-space:nowrap;}
   .eyebrow{margin:0 .55rem .55rem;color:var(--muted);font-size:.72rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase}
   .conversation-nav{display:grid;gap:.25rem}
@@ -417,7 +431,12 @@
     .mobile-brand,.mobile-switcher{display:grid}
     .topbar{min-height:3.85rem}
     .mobile-brand{flex:none}
-    .heading{flex:1}
+    .heading{flex:1;display:grid;grid-template-columns:2rem minmax(0,1fr);gap:.05rem .4rem}
+    .heading .mobile-brand{grid-row:1 / span 2}
+    .heading h1{grid-column:2;font-size:.975rem}
+    .chat-preview-label{grid-column:2;margin:0;font-size:.66rem;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+    .topbar .quick-controls{gap:.3rem}
+    .mobile-switcher :global(button){gap:.3rem;min-height:2.35rem;padding-inline:.45rem}
     .quick-controls{flex:none}
     .chat-page{padding:.55rem .55rem .6rem}
     .agent-controls,.composer-controls{padding-inline:.3rem}

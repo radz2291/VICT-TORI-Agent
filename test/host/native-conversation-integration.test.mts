@@ -28,7 +28,7 @@ test('installed YAML Conversation Send uses native VICT and packaged Mastra', as
     assert.equal(mounted.plan.sourceDigest,mounted.release.conversationSourceDigest);
     assert.equal(mounted.plan.documentId,'tori.conversation');
     assert.deepEqual(mounted.plan.extensions.map(item=>item.extensionId).sort(),
-      ['vict.ai.model-selector','vict.ai.prompt-input','vict.ai.transcript']);
+      ['tori.composer-options','vict.ai.model-selector','vict.ai.prompt-input','vict.ai.transcript']);
     const scope=view.nativeConversation?.projection;
     assert.ok(scope?.canSend);
     const request:NativeConversationRequest={actionId:'tori.conversation.send',

@@ -19,6 +19,7 @@ import { checked, scaffold } from '@victframework/scaffolder/composite';
 import { AGENT_PROFILE_SCHEMA, APPLICATION_RELEASE_SCHEMA, defineCapability } from '@victframework/sdk';
 import { createSqliteAgentControlStores } from '@victframework/store-sqlite';
 import { createToriAdmissionResolver, type ToriAdmissionInputs } from './admission.ts';
+import { composerOptionsDescriptor } from './composer-options-authoring.ts';
 import { modelSelectorAuthoringDescriptor } from './model-selector-authoring.ts';
 import { prepareExecutionVariant } from './execution-variant.ts';
 import { inspectNativeQualification } from './native-inspection.ts';
@@ -167,7 +168,7 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
   const document=documents.find(item=>item.id==='tori.conversation'&&item.revision==='1');
   if(!document)throw new Error('TORI_NATIVE_DOCUMENT_UNAVAILABLE');
   const catalog:CompileInput={...conversationCompilerCatalog,
-    uiExtensions:[...aiConversationAuthoringDescriptors,modelSelectorAuthoringDescriptor],
+    uiExtensions:[...aiConversationAuthoringDescriptors,modelSelectorAuthoringDescriptor,composerOptionsDescriptor],
     ...(toolQualification?{capabilities:[...conversationCompilerCatalog.capabilities,...toolGrant.map(ref=>({id:ref.capabilityId,revision:ref.capabilityRevision}))]}:{}),
   };
   const build=checked(root,catalog);

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ComposerOptions from './ComposerOptions.svelte';
+  import { composerOptionsDescriptor } from '../host/composer-options-authoring';
   import { SvelteSet } from 'svelte/reactivity';
   import { DocumentHost } from '@victframework/ui-svelte';
   import { aiAuthoringDescriptors, aiAuthoringImplementations } from '@victframework/ui-ai-svelte/authoring';
@@ -19,6 +21,8 @@
     readonly document?: NativeConversationDocument;
     readonly projection?: NativeConversationProjection;
     readonly agentId?: string | null;
+    readonly agents?: readonly { id: string; title: string }[];
+    readonly onAgentChoice?: (id: string) => void;
     readonly modelChoice?: OneMessageModelChoice;
     readonly setupRequired?: boolean;
     readonly oneMessageModels?: ModelSelectionView;
@@ -29,12 +33,16 @@
     readonly hostDispatch?: NativeConversationDispatch;
   }
 
-  let { release, document, projection, agentId, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed }: Props = $props();
+  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed }: Props = $props();
 
-  const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1']);
-  const descriptors = aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision));
+  const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1','tori.composer-options@1']);
+  const descriptors = [...aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision)), composerOptionsDescriptor];
   const modelSelectorPinned = isPinnedModelSelector(descriptors.find(item => item.id === 'vict.ai.model-selector'));
-  const implementations = aiAuthoringImplementations.filter(({ extensionId, revision }) => exact.has(extensionId + '@' + revision));
+  const implementations = [...aiAuthoringImplementations.filter(({ extensionId, revision }) => exact.has(extensionId + '@' + revision)), {
+    extensionId: composerOptionsDescriptor.id, revision: composerOptionsDescriptor.revision,
+    rendererImplementationId: composerOptionsDescriptor.rendererImplementationId,
+    abi: 'vict.ui-component-abi@1' as const, slots: ['model'], component: ComposerOptions,
+  }];
   const sameRelease = (left: NativeConversationRelease | undefined, right: NativeConversationRelease) =>
     !!left && left.applicationVersion === right.applicationVersion &&
     left.selectionOccurrence === right.selectionOccurrence &&
@@ -71,6 +79,9 @@
     if (key === 'message' && typeof value === 'string') {
       draftText = value;
       if(oversizedAt===scopeKey)oversizedAt=undefined;
+    } else if (key === 'agentSelection' && typeof value === 'string' && value !== agentId &&
+        !modelChanging && !selected?.projection.activeRunId && agents.some(item => item.id === value)) {
+      onAgentChoice?.(value);
     } else if (key === 'modelSelection' && typeof value === 'string' && !projection?.activeRunId) {
       if (value === 'default') onModelChoice?.(undefined);
       else if (oneMessageModels?.models.some(item => item.id === value)) {
@@ -91,6 +102,9 @@
       : {id:item.id,label:'This message only · '+item.title,group:'This message only'}) ?? []),
   ] }));
   let stateValues = $derived({
+    agentData: JSON.stringify(agents.map(item=>({id:item.id,label:item.title}))),
+    agentSelection: agentId ?? '',
+    agentEnabled: !!(onAgentChoice && !selected?.projection.activeRunId && !modelChanging),
     composerPlaceholder:setupRequired ? 'Draft a message; set up a model to send.' : 'Write a message.',
     modelOptions:modelData,
     modelSelection:conversationModel

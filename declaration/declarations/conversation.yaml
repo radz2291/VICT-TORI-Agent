@@ -100,6 +100,32 @@ documents:
         slots:
           footer:
             name: footer
+            children: [chat-options]
+      chat-options:
+        id: chat-options
+        kind: component
+        definitionId: tori.composer-options
+        revision: "1"
+        props:
+          agentData:
+            type: ref
+            path: state.agentData
+          agentId:
+            type: ref
+            path: state.agentSelection
+          agentEnabled:
+            type: ref
+            path: state.agentEnabled
+          modelVisible:
+            type: ref
+            path: state.modelVisible
+        outputs:
+          agentChange:
+            setState:
+              key: agentSelection
+        slots:
+          model:
+            name: model
             children: [model-control]
       model-control:
         id: model-control
@@ -131,6 +157,18 @@ documents:
             setState:
               key: modelSelection
     localState:
+      agentData:
+        key: agentData
+        type: string
+        initial: "[]"
+      agentSelection:
+        key: agentSelection
+        type: string
+        initial: ""
+      agentEnabled:
+        key: agentEnabled
+        type: boolean
+        initial: false
       composerPlaceholder:
         key: composerPlaceholder
         type: string
