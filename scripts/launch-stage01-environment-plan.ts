@@ -8,14 +8,17 @@ import {createEnvironmentPlanSignIn} from '../src/host/environment-plan-sign-in.
 import {startLocalWorkspaceServer} from '../src/host/local-http.ts';
 import {openOwnerConfiguredNativeConversation} from '../src/host/native-fixture.ts';
 import {createWorkspacePorts} from '../src/host/workspace-projection.ts';
+import {openWindowsQualificationWorkspace} from '../src/host/windows-qualification-workspace.ts';
 
-if(process.argv.length!==3||process.argv[2]!=='--local-owner-consent-qualification')
+const persistent=process.argv[2]==='--local-owner-restart-qualification';
+if(process.argv.length!==3||(!persistent&&process.argv[2]!=='--local-owner-consent-qualification'))
   throw new Error('TORI_EXPLICIT_PLAN_QUALIFICATION_REQUIRED');
 const varDir=fileURLToPath(new URL('../var/',import.meta.url));
 const provider=createChatGptPlanProvider();
 mkdirSync(varDir,{recursive:true,mode:0o700});
-const directory=mkdtempSync(join(varDir,'environment-plan-qualification-'));
-const key=randomBytes(32);
+const {directory,key}=persistent
+  ?openWindowsQualificationWorkspace(varDir,'environment-plan-restart-qualification')
+  :{directory:mkdtempSync(join(varDir,'environment-plan-qualification-')),key:randomBytes(32)};
 let runtime:Awaited<ReturnType<typeof openOwnerConfiguredNativeConversation>>;
 try{
   runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey:key,
