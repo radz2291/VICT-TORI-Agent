@@ -2,6 +2,8 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdirSync,mkdtempSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createMastraChatGPTPlanTextModel,createMastraProviderSummarySource,MASTRA_ADAPTER_REVISION,type MastraProviderSummaryPart} from '@victframework/mastra';
+import {PLAN_MODEL_PREFERENCE,PLAN_PROVIDER_ID} from '../src/host/plan-model-selection.ts';
 import {createChatGptPlanProvider} from '../src/host/chatgpt-plan-provider.ts';
 import {createMastraApiCatalogAdapters} from '../src/host/mastra-api-catalog.ts';
 import {createCustomProviderAdapter} from '../src/host/custom-provider.ts';
@@ -12,10 +14,26 @@ import {createWorkspacePorts} from '../src/host/workspace-projection.ts';
 import {openWindowsQualificationWorkspace} from '../src/host/windows-qualification-workspace.ts';
 
 const persistent=process.argv[2]==='--local-owner-restart-qualification';
-if(process.argv.length!==3||(!persistent&&process.argv[2]!=='--local-owner-consent-qualification'))
+const summaryEnabled=process.argv[3]==='--provider-approved-summary';
+if((process.argv.length!==3&&!(process.argv.length===4&&summaryEnabled))||
+  (!persistent&&process.argv[2]!=='--local-owner-consent-qualification'))
   throw new Error('TORI_EXPLICIT_PLAN_QUALIFICATION_REQUIRED');
 const varDir=fileURLToPath(new URL('../var/',import.meta.url));
-const provider=createChatGptPlanProvider();
+
+// Only the opt-in qualification launcher enables this exact Mastra route.
+// Tori never interprets upstream events; VICT–Mastra authorizes and projects them.
+const providerApprovedSummary=summaryEnabled?(()=>{
+  const route={provider:PLAN_PROVIDER_ID,model:PLAN_MODEL_PREFERENCE[0],
+    endpoint:'https://api.openai.com/v1/responses',adapterRevision:MASTRA_ADAPTER_REVISION,
+    configurationRevision:'tori.qualify.openai-responses.provider-summary.r1'};
+  const source=createMastraProviderSummarySource({route,displayEvidenceId:'tori.stage01.live-qualification-only',
+    decode:part=>part as MastraProviderSummaryPart});
+  return {route,source};
+})():undefined;
+const provider=createChatGptPlanProvider(providerApprovedSummary?{createModel:options=>
+  createMastraChatGPTPlanTextModel({...options,
+    ...(options.modelId===providerApprovedSummary.route.model?{summarySource:providerApprovedSummary.source}:{}),
+  })}:{});
 mkdirSync(varDir,{recursive:true,mode:0o700});
 const {directory,key}=persistent
   ?openWindowsQualificationWorkspace(varDir,'environment-plan-restart-qualification')
@@ -23,7 +41,9 @@ const {directory,key}=persistent
 let runtime:Awaited<ReturnType<typeof openOwnerConfiguredNativeConversation>>;
 try{
   runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey:key,
-    adapters:[createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),provider.adapter],modeId:'chat-only'});
+    adapters:[createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),provider.adapter],modeId:'chat-only',
+    ...(providerApprovedSummary?{providerApprovedSummary}:{}),
+  });
 }finally{key.fill(0);}
 try{
   if(!runtime.providerConnections||!runtime.installedConversation)

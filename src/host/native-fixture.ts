@@ -276,6 +276,7 @@ type OwnerProviderAdapter = Readonly<{
 export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
   adapters:readonly OwnerProviderAdapter[];
   modeId:string;
+  providerApprovedSummary?:PlanSummary;
 }){
   const seen=new Set<string>();
   for(const adapter of options.adapters){
@@ -288,7 +289,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
     provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
   },{ownerConfig:{adapters:Object.freeze(options.adapters.map(adapter=>Object.freeze({...adapter,
     models:Object.freeze(adapter.models.map(model=>Object.freeze({id:model.id}))),
-  }))),modeId:options.modeId}},true);
+  }))),modeId:options.modeId}},true,undefined,options.providerApprovedSummary);
 }
 
 /** No provider network access; exercises the same host registry as the ordinary route. */
@@ -393,7 +394,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       return matches[0]??owner.createSession(agent.id,agent.title+' workspace');
     });
     const sessionById=new Map(selectedSessions.map(session=>[session.id,session]));
-    const planSummary=liveSelection&&summary?createPlanSummaryPort({...summary,resolveWorkspaceId(turn){
+    const planSummary=(liveSelection||ownerConfig)&&summary?createPlanSummaryPort({...summary,resolveWorkspaceId(turn){
       if(turn.actorId!==actor.actorId)return;
       try{
         const session=owner.resolveThread(turn.threadId);
@@ -596,6 +597,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               latest.route.modelId!==configured.route.modelId||
               latest.route.providerConnectionId!==configured.route.providerConnectionId)return;
             return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:[],
+              ...(planSummary?.binding.route.provider===binding.providerId&&
+                planSummary.binding.route.model===binding.modelId?{providerSummary:planSummary.binding}:{}),
               agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
                 modelFactory(pin){
                   if(pin.id!==modelPin.id||pin.revision!==modelPin.revision||pin.provider!==modelPin.provider||
