@@ -14,7 +14,7 @@ const directory=await mkdtemp(join(tmpdir(),'tori-inline-browser-review-')),vaul
 let attempts=0, blockedOnce=false;
 const model=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:(_,key)=>({kind:'text',text:'Synthetic response to '+String(key)})})});
 const runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey,sharedConversation:true,experimentalInlineVersionReview:live?'approved-development-glm':true,
-  modeId:'chat-only',adapters:live?createMastraApiCatalogAdapters().flatMap(adapter=>{const models=adapter.models.filter(model=>model.id==='glm-5.3-flash');return models.length?[{...adapter,models}]:[];}):[{routeId:'synthetic-inline',providerId:OFFLINE_MODEL_PROVIDER,models:[{id:OFFLINE_MODEL_ID}],
+  modeId:'chat-only',adapters:live?createMastraApiCatalogAdapters().filter(adapter=>adapter.routeId==='mastra-api:zai-coding-plan').flatMap(adapter=>{const models=adapter.models.filter(model=>model.id==='glm-5.3-flash');return models.length?[{...adapter,models}]:[];}):[{routeId:'synthetic-inline',providerId:OFFLINE_MODEL_PROVIDER,models:[{id:OFFLINE_MODEL_ID}],
     async probe(){return 'passed';},
     async prepare(){attempts++; if(attempts===3&&!blockedOnce){blockedOnce=true;throw new Error('synthetic prepare interruption');}return model;}
   }]});

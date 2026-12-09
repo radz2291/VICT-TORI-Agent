@@ -407,7 +407,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const shared=ownerConfig?.sharedConversation===true;
   const inlineReview=ownerConfig?.experimentalInlineVersionReview!==undefined;
   const glmReview=ownerConfig?.experimentalInlineVersionReview==='approved-development-glm';
-  if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>glmReview?(!adapter.models.length||adapter.models.some(model=>!/^glm[-.]/i.test(model.id))):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
+  if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
     throw new Error('TORI_INLINE_REVIEW_OFFLINE_ONLY');
   const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));
   const modeId=ownerConfig?.modeId??switchMode;
