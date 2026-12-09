@@ -24,7 +24,7 @@ export interface WorkspaceRuntime {
 }
 
 function phase({status,errorCode}:Pick<AgentTurnRecord,'status'|'errorCode'>):RunView['phase'] {
-  if(status==='failed' && errorCode==='VICT_AGENT_PROVIDER_OUTPUT_LIMIT')return 'interrupted';
+  if(status==='failed' && (errorCode==='VICT_AGENT_PROVIDER_OUTPUT_LIMIT'||errorCode==='VICT_AGENT_PROVIDER_STREAM_DROPPED'))return 'interrupted';
   if(status==='completed'||status==='cancelled'||status==='failed')return status;
   return status==='blocked'?'interrupted':'running';
 }
@@ -94,9 +94,9 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
             release:document.release,sessionId:id,revision:rev,activeRunId:running?run.turn.turnId:null,
             transcriptData:JSON.stringify({version:1,messages:messages.map(({id,role,text,author,completion})=>({
               id,role,text,author,
-              ...(role==='assistant'&&completion==='provider-output-limit'?{events:[
+              ...(role==='assistant'&&(completion==='provider-output-limit'||completion==='provider-stream-dropped')?{events:[
                 {id:id+':partial',kind:'text',text},
-                {id:id+':cutoff',kind:'summary',text:'Partial reply · Provider output limit'},
+                {id:id+':cutoff',kind:'summary',text:completion==='provider-stream-dropped'?'Partial reply · Provider connection interrupted':'Partial reply · Provider output limit'},
               ]}:{}),
             }))}),
             canChooseModel:!!oneMessageModels?.models.length&&!running&&!starting.has(id),

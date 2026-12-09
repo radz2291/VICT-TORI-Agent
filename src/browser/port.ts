@@ -66,7 +66,7 @@ export interface WorkspaceView {
   agents: readonly { id: string; title: string }[];
   sessionId: string | null;
   agentId: string | null;
-  messages: readonly { id: string; role: 'user' | 'assistant'; text: string; author?: string; completion?: 'provider-output-limit' }[];
+  messages: readonly { id: string; role: 'user' | 'assistant'; text: string; author?: string; completion?: 'provider-output-limit' | 'provider-stream-dropped' }[];
   run: {
     id: string;
     phase: 'running' | 'completed' | 'cancelled' | 'failed' | 'interrupted';

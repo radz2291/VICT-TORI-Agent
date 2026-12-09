@@ -192,7 +192,7 @@ export interface FixtureMessage {
   readonly role:'user'|'assistant';
   readonly text:string;
   readonly author?:string;
-  readonly completion?:'provider-output-limit';
+  readonly completion?:'provider-output-limit'|'provider-stream-dropped';
 }
 
 interface RuntimeOptions {
@@ -755,7 +755,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           if(exported.actorId!==actor.actorId || exported.conversationId!==conversationId) throw new Error('TORI_FIXTURE_SCOPE_DENIED');
           return exported.messages.flatMap(({seq,role,text,completion})=>role==='user'||role==='assistant'?
             [{id:session.id+':'+seq,role,text,
-              ...(role==='assistant'&&completion==='provider-output-limit'?{completion}:{})}]:[]);
+              ...(role==='assistant'&&(completion==='provider-output-limit'||completion==='provider-stream-dropped')?{completion}:{})}]:[]);
         })());
       },
       close(){
