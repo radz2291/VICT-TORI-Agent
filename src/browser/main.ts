@@ -2,6 +2,7 @@ import { mount } from 'svelte';
 import '@victframework/ui-svelte/styles.css';
 import '@victframework/ui-svelte/catalog.css';
 import '@victframework/ui-ai-svelte/styles.css';
+import './forest.css';
 import Workspace from './Workspace.svelte';
 import type { WorkspacePort } from './port';
 import { createHttpWorkspacePort } from './http-port';

@@ -27,7 +27,7 @@
 
 <style>
   .live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .toast{box-sizing:border-box;position:fixed;inset:auto 1rem max(1rem,env(safe-area-inset-bottom)) auto;z-index:30;display:flex;align-items:center;gap:.6rem;max-width:min(24rem,calc(100vw - 2rem));padding:.55rem .65rem .55rem .85rem;background:#fff;color:#263129;border:1px solid #dde4d9;border-radius:.65rem;box-shadow:0 8px 25px #1a301317;font-size:.84rem;line-height:1.4}
+  .toast{box-sizing:border-box;position:fixed;inset:auto 1rem max(1rem,env(safe-area-inset-bottom)) auto;z-index:30;display:flex;align-items:center;gap:.6rem;max-width:min(24rem,calc(100vw - 2rem));padding:.55rem .65rem .55rem .85rem;background:var(--tori-surface);color:var(--tori-ink);border:1px solid var(--tori-border);border-radius:var(--tori-radius);box-shadow:var(--tori-shadow);font-size:.84rem;line-height:1.4}
   .toast span{overflow-wrap:anywhere}.toast :global(svg){flex:none}
-  .toast :global(.toast-close){margin-left:auto;min-width:1.9rem;min-height:1.9rem;padding:.3rem;border:0;box-shadow:none;background:transparent;color:#505a50}
+  .toast :global(.toast-close){margin-left:auto;min-width:1.9rem;min-height:1.9rem;padding:.3rem;border:0;box-shadow:none;background:transparent;color:var(--tori-muted-ink)}
 </style>

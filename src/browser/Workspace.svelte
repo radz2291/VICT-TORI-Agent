@@ -303,57 +303,56 @@
 </ControlScope>
 
 <style>
-  :global(body){margin:0;background:#fafaf8;color:#252722;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
   :global([hidden]){display:none!important}
-  .tori-shell{--rule:#e4e5df;--ink:#252722;--muted:#666962;--paper:#fff;display:grid;grid-template-columns:minmax(12rem,16rem) minmax(0,1fr);min-height:100dvh}
-  .sidebar{box-sizing:border-box;display:flex;flex-direction:column;gap:2.2rem;background:#f3f4ef;border-right:1px solid var(--rule);padding:1.25rem 1rem;position:sticky;top:0;height:100dvh;overflow:auto}
+  .tori-shell{--rule:var(--tori-border);--ink:var(--tori-ink);--muted:var(--tori-muted-ink);--paper:var(--tori-surface);display:grid;grid-template-columns:minmax(12rem,16rem) minmax(0,1fr);min-height:100dvh}
+  .sidebar{box-sizing:border-box;display:flex;flex-direction:column;gap:2.2rem;background:var(--tori-sidebar);border-right:1px solid var(--rule);padding:1.25rem 1rem;position:sticky;top:0;height:100dvh;overflow:auto}
   .brand,.heading{display:flex;align-items:center;gap:.65rem;min-width:0}
-  .brand{font-size:1.22rem;font-weight:690;letter-spacing:-.035em;padding:.125rem .4rem}
-  .brand-mark,.mobile-brand{display:grid;place-items:center;width:2rem;height:2rem;border-radius:.65rem;background:#34423a;color:#fff;font:600 1rem Georgia,serif}
+  .brand{font:650 1.22rem/1.2 var(--tori-font-heading);letter-spacing:-.02em;padding:.125rem .4rem}
+  .brand-mark,.mobile-brand{display:grid;place-items:center;width:2rem;height:2rem;border-radius:var(--tori-radius);background:var(--tori-primary);color:var(--tori-on-primary);font:600 1rem var(--tori-font-heading)}
   .mobile-brand,.mobile-switcher{display:none}
   .chat-nav-heading{display:flex;justify-content:space-between;align-items:center;gap:.25rem}
-  .chat-nav-heading :global(.conversation-new){min-height:1.8rem;border:0;background:transparent;color:#425448;padding-inline:.25rem;font-size:.73rem;white-space:nowrap}
-  .chat-preview-label{font-size:.72rem;font-weight:500;color:#546059;margin-inline-start:.55rem;white-space:nowrap;}
+  .chat-nav-heading :global(.conversation-new){min-height:1.8rem;border:0;background:transparent;color:var(--tori-muted-ink);padding-inline:.25rem;font-size:.73rem;white-space:nowrap}
+  .chat-preview-label{font-size:.72rem;font-weight:500;color:var(--tori-muted-ink);margin-inline-start:.55rem;white-space:nowrap;}
   .eyebrow{margin:0 .55rem .55rem;color:var(--muted);font-size:.72rem;font-weight:640;letter-spacing:.07em;text-transform:uppercase}
   .conversation-nav{display:grid;gap:.25rem}
-  .sidebar :global(.conversation-link),.sidebar :global(.settings-link){display:flex;justify-content:flex-start;min-width:0;width:100%;min-height:2.55rem;padding:.45rem .55rem;background:transparent;border:1px solid transparent;border-radius:.6rem;color:var(--ink);font-size:.875rem;box-shadow:none;text-align:left}
+  .sidebar :global(.conversation-link),.sidebar :global(.settings-link){display:flex;justify-content:flex-start;min-width:0;width:100%;min-height:2.55rem;padding:.45rem .55rem;background:transparent;border:1px solid transparent;border-radius:var(--tori-radius);color:var(--ink);font-size:.875rem;box-shadow:none;text-align:left}
   .sidebar :global(.conversation-link span){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .sidebar :global(.conversation-link:hover),.sidebar :global(.settings-link:hover){background:#e8ebe3}
-  .sidebar :global([aria-current="page"]),.sidebar :global([aria-pressed="true"]){background:#e4e9df;border-color:#dce3d7;font-weight:620}
+  .sidebar :global(.conversation-link:hover),.sidebar :global(.settings-link:hover){background:var(--tori-muted)}
+  .sidebar :global([aria-current="page"]),.sidebar :global([aria-pressed="true"]){background:var(--tori-selected);border-color:var(--tori-border);font-weight:620}
   .sidebar-bottom{margin-top:auto;display:grid;gap:.55rem}
   .sidebar-bottom small{padding-inline:.55rem;color:var(--muted);font-size:.75rem}
   .surface{box-sizing:border-box;display:flex;flex-direction:column;min-width:0;min-height:100dvh}
-  .topbar{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:.7rem;min-height:3.85rem;padding:.65rem clamp(.85rem,3vw,2rem);border-bottom:1px solid var(--rule);background:#fafaf8}
-  h1{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1rem;font-weight:630;letter-spacing:-.014em}
+  .topbar{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:.7rem;min-height:3.85rem;padding:.65rem clamp(.85rem,3vw,2rem);border-bottom:1px solid var(--rule);background:var(--tori-canvas)}
+  h1{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1.075rem;font-weight:600;letter-spacing:-.014em}
   .quick-controls,.agent-controls,.composer-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
-  .topbar :global(.top-settings),.composer-controls :global(.model-link){background:transparent;color:var(--ink);border:1px solid var(--rule);box-shadow:none;border-radius:.6rem;min-height:2.35rem;font-size:.8rem;padding-inline:.7rem}
+  .topbar :global(.top-settings),.composer-controls :global(.model-link){background:transparent;color:var(--ink);border:1px solid var(--rule);box-shadow:none;border-radius:var(--tori-radius);min-height:2.35rem;font-size:.8rem;padding-inline:.7rem}
   .topbar :global(.top-settings),.sidebar :global(.settings-link){gap:.45rem;align-items:center}.topbar :global(.only-mobile){display:none;min-width:2.4rem;padding:0;justify-content:center}
   .chat-page{display:flex;flex-direction:column;box-sizing:border-box;gap:.6rem;width:min(100%,52rem);height:calc(100dvh - 3.85rem);min-height:25rem;margin-inline:auto;padding:.85rem clamp(.75rem,3vw,1.5rem) 1rem}
   .agent-controls,.composer-controls{flex:none;min-width:0;align-self:start}
   .agent-controls{padding-inline:.6rem}
-  .responder-unavailable{font-size:.8rem;margin:.2rem 0;color:#80502b;line-height:1.35}
+  .responder-unavailable{font-size:.8rem;margin:.2rem 0;color:var(--tori-warning);line-height:1.35}
   .composer-controls{padding-inline:.6rem}
   .chat-page :global(.chat-picker){width:auto;max-width:100%;min-width:0;min-height:2.15rem;justify-content:start;gap:.45rem;padding-inline:.55rem;border-color:transparent;background:transparent;color:var(--ink);box-shadow:none;font-size:.8rem}
-  .chat-page :global(.chat-picker:hover:not([disabled])),.chat-page :global(.chat-picker[data-state="open"]){background:#edf0eb;border-color:var(--rule)}
-  .chat-page :global(.chat-picker svg){flex:none;color:#626961}
-  .picker-meta{flex:none;color:#626961;font-size:.72rem;font-weight:550}
-  .picker-meta.temporal{border-radius:.35rem;background:#e5eee5;padding:.14rem .35rem;color:#315340}
+  .chat-page :global(.chat-picker:hover:not([disabled])),.chat-page :global(.chat-picker[data-state="open"]){background:var(--tori-muted);border-color:var(--rule)}
+  .chat-page :global(.chat-picker svg){flex:none;color:var(--tori-muted-ink)}
+  .picker-meta{flex:none;color:var(--tori-muted-ink);font-size:.72rem;font-weight:550}
+  .picker-meta.temporal{border-radius:.35rem;background:var(--tori-selected);padding:.14rem .35rem;color:var(--tori-selected-ink)}
   .picker-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  :global(.message-choice-heading){margin-top:.1rem;border-top:1px solid #e4e5df;padding:.45rem .55rem .2rem;color:#626961;font-size:.73rem;font-weight:620}
+  :global(.message-choice-heading){margin-top:.1rem;border-top:1px solid var(--tori-border);padding:.45rem .55rem .2rem;color:var(--tori-muted-ink);font-size:.73rem;font-weight:620}
   .thread{flex:1;min-height:0;min-width:0}
   .thread > :global(section),.thread :global(.vict-ai:has(>.vict-ai-conversation)){height:100%;min-height:0}
-  .thread :global(.vict-ai-conversation){color:var(--ink);font-size:.94rem}
+  .thread :global(.vict-ai-conversation){color:var(--ink);font:.9375rem/1.6 var(--tori-font-body)}
   /* The stock transcript already renders each supplied author in its accessible
      label. Make that same true label visible for multi-agent conversations. */
   .show-authors :global([data-participant="assistant"] .vict-ai-sr:first-child){
     position:static;width:auto;height:auto;padding:0;margin:0;overflow:visible;
-    clip:auto;clip-path:none;white-space:normal;font-size:.75rem;font-weight:650;color:#506055;
+    clip:auto;clip-path:none;white-space:normal;font-size:.75rem;font-weight:650;color:var(--tori-muted-ink);
   }
-  .thread :global(.vict-ai-empty){margin:clamp(1rem,14vh,8rem) auto 0;padding:.75rem;color:var(--ink);font-weight:650;font-size:clamp(1.6rem,5vw,2.35rem);letter-spacing:-.05em}
-  .thread :global(.vict-ai-composer){border-color:#d9ddd4;border-radius:1rem;background:var(--paper);box-shadow:0 4px 18px #2527220b}
+  .thread :global(.vict-ai-empty){margin:clamp(1rem,14vh,8rem) auto 0;padding:.75rem;color:var(--ink);font:550 clamp(1.6rem,4vw,2.2rem)/1.14 var(--tori-font-heading);letter-spacing:-.028em}
+  .thread :global(.vict-ai-composer){border-color:var(--tori-border);border-radius:calc(var(--tori-radius) * 1.5);background:var(--paper);box-shadow:var(--tori-shadow)}
   .thread :global(.tori-inline-model){min-width:0;max-width:100%}
   .thread :global(.tori-inline-model button[data-ui-part="model-trigger"]){
-    display:block;position:relative;max-width:min(23rem,calc(100vw - 6.5rem));overflow:hidden;text-align:start;
+    display:block;position:relative;max-width:min(28rem,calc(100vw - 6.5rem));overflow:hidden;text-align:start;
     text-overflow:ellipsis;white-space:nowrap;padding-inline-end:1.85rem
   }
   .thread :global(.tori-inline-model button[data-ui-part="model-trigger"] svg){position:absolute;inset-inline-end:.57rem;top:50%;transform:translateY(-50%)}
@@ -368,11 +367,11 @@
   .first-use h2{margin:0;font-size:clamp(1.35rem,5vw,1.9rem);font-weight:650;letter-spacing:-.045em}
   .first-use p,.response-status p{margin:0}
   .first-use p{max-width:28rem;color:var(--muted);font-size:.88rem}
-  .first-use :global(.first-use-action){margin-top:.28rem;background:#26362b;border-color:#26362b;color:#fff}
+  .first-use :global(.first-use-action){margin-top:.28rem;background:var(--tori-primary);border-color:var(--tori-primary);color:var(--tori-on-primary)}
   .setup-required .thread :global(.vict-ai-empty),
   .chat-empty .thread :global(button[aria-label="Scroll to latest message"]){display:none}
   .response-status{flex:none;color:var(--muted);font-size:.8rem;max-height:30dvh;overflow:auto;padding-inline:.75rem}
-  .response-details summary{color:#50564e;cursor:pointer;padding:.25rem 0;font-size:.8rem}
+  .response-details summary{color:var(--tori-muted-ink);cursor:pointer;padding:.25rem 0;font-size:.8rem}
   @supports(grid-template-rows:subgrid){
     .chat-page{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:0}
     .agent-controls{grid-column:1;grid-row:1;margin-bottom:.2rem}
@@ -393,13 +392,23 @@
   .settings-page{box-sizing:border-box;width:min(100%,52rem);margin-inline:auto;padding:clamp(.8rem,3vw,1.75rem)}
   .preview-note,.workspace-message,.workspace-error{color:var(--muted);font-size:.88rem}
   .workspace-message,.workspace-error{margin:1rem 1.5rem}
-  .tori-shell :global(:focus-visible){outline:2px solid #3d654c;outline-offset:2px}
+  .tori-shell :global(:focus-visible){outline:2px solid var(--tori-focus);outline-offset:2px}
   /* A wrapped mobile header can be taller than its minimum. Let the actual
      header consume space and give the transcript the only chat scrollport. */
   @media(min-height:28rem){
     .surface:has(>.chat-page:not([hidden])){height:100dvh;min-height:0}
     .surface:has(>.chat-page:not([hidden])) .topbar{flex:none}
     .chat-page{flex:1;min-height:0;height:auto}
+  }
+  @media (hover:hover) and (pointer:fine) and (min-width:701px) {
+    .tori-shell{grid-template-columns:14rem minmax(0,1fr)}
+    .sidebar{gap:1.65rem;padding:1rem .85rem}
+    .sidebar :global(.conversation-link),.sidebar :global(.settings-link){min-height:2.3rem}
+    .topbar{min-height:3.35rem;padding-block:.45rem}
+    .chat-page{padding-block:.65rem .85rem}
+    .settings-page{padding-block:1.15rem}
+    .thread :global(.vict-ai-messages){gap:1rem;padding-block:.85rem}
+    .thread :global(textarea.vict-conversation-textarea){min-height:3.15rem}
   }
   @media(max-width:700px){
     .tori-shell{grid-template-columns:minmax(0,1fr)}

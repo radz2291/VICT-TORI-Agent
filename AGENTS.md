@@ -23,6 +23,8 @@
 - [Agent management](docs/architecture/AGENT-MANAGEMENT.md) extends the opt-in shared-chat candidate. Keep custom lifecycle, instruction content and historical labels in Tori; use installed VICT/Mastra to admit and execute exact, chat-only activations.
 - Use VICT App Development UI discovery and test the rendered empty, blocked, running and populated journeys before declaring product quality. See the [Stage 01 workspace review](docs/evidence/01/workspace-ui-review.md).
 
+- Use the approved Forest light visual theme across Tori. Keep its semantic values in `src/browser/forest.css`, reuse stock VICT controls, and compact desktop spacing without browser zoom, tiny reading text, or smaller touch hit areas.
+
 ## Development and handoff
 
 - Work on scoped branches. Reconcile any concurrent changes at the recorded base. Carry forward previous evidence and disclose a new gap with its practical consequence.
