@@ -5,6 +5,7 @@ import {
 } from '@victframework/application';
 
 import { chatActions } from './chat-management.ts';
+import { versionActions } from './inline-version-actions.ts';
 
 type InspectionHost = Pick<ReturnType<typeof createNativeApplicationHost>, 'current' | 'inspect'>;
 type Current = NonNullable<ReturnType<InspectionHost['current']>>;
@@ -43,6 +44,7 @@ export type NativeInspectionResult =
       }>;
       readonly draftSaveTrace?: ReturnType<typeof readAppInspectorTrace>;
       readonly chatActionTraces?: Partial<Record<keyof typeof chatActions,ReturnType<typeof readAppInspectorTrace>>>;
+      readonly versionActionTraces?: Partial<Record<keyof typeof versionActions,ReturnType<typeof readAppInspectorTrace>>>;
       readonly coverage: ReadonlyArray<Pick<NativeBriefing['domains'][number], 'area' | 'coverage' | 'count'>>;
       readonly limits: {
         readonly browserUi: 'not-observed';
@@ -155,9 +157,16 @@ export async function inspectNativeQualification(input: NativeInspectionInput): 
         entity.source.state==='matched'&&entity.source.span.file==='declarations/chat-management.yaml');
       if(action)chatActionTraces[name]=readAppInspectorTrace({state:'allowed',model},action.key,{direction:'downstream',depth:2});
     }
+    const versionActionTraces:NonNullable<Extract<NativeInspectionResult,{state:'available'}>['versionActionTraces']>={};
+    for(const name of Object.keys(versionActions) as (keyof typeof versionActions)[]){
+      const action=model.entities.find(entity=>entity.kind==='action'&&entity.localId===versionActions[name]&&
+        entity.source.state==='matched'&&entity.source.span.file==='declarations/inline-versions.yaml');
+      if(action)versionActionTraces[name]=readAppInspectorTrace({state:'allowed',model},action.key,{direction:'downstream',depth:2});
+    }
     return {
       state: 'available',
       ...(Object.keys(chatActionTraces).length?{chatActionTraces}:{}),
+      ...(Object.keys(versionActionTraces).length?{versionActionTraces}:{}),
       ...(draftSaveTrace?{draftSaveTrace}:{}),
       selection: {
         appId: expected.appId, appVersion: expected.appVersion, releaseVersion: expected.releaseVersion,

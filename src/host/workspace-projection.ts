@@ -57,6 +57,7 @@ export interface InstalledConversationBinding {
   current(): NativeConversationDocument | undefined;
   dispatch(request: NativeConversationRequest, admit: () => Promise<string>): Promise<boolean>;
   manageChat?(command:ChatMetadataMutation):Promise<boolean>;
+  dispatchInline?(command:InlineVersionCommand,perform:()=>Promise<void>):Promise<boolean>;
 }
 
 function sameRelease(left:NativeConversationRelease,right:NativeConversationRelease) {
@@ -103,7 +104,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const turnAvailable=id!==null&&(!runtime.turnAvailable||await runtime.turnAvailable(id));
       const messages=running?[...history,run.user,...draft]:history;
       const document=opts.installedConversation?.current();
-      const inline=id!==null&&!busyChat(id)&&runtime.inlineVersions?await runtime.inlineVersions.project(id,history):undefined;
+      const inline=id!==null&&!busyChat(id)&&runtime.inlineVersions&&opts.installedConversation?.dispatchInline?await runtime.inlineVersions.project(id,history):undefined;
       return {
         revision:rev,
         ...(modelSelection?{modelSelection}:{}),
@@ -209,20 +210,28 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
     return {
       read,
       refreshAfterSettingsChange:changed,
-      ...(runtime.inlineVersions?{async inlineVersion(input:InlineVersionCommand){
-        const id=selected;
-        if(!id||id!==input.sessionId||input.projectionRevision!==revision||busyChat(id)||!opts.installedConversation?.current())throw new Error('TORI_VERSION_SCOPE_DENIED');
+      ...(runtime.inlineVersions&&opts.installedConversation?.dispatchInline?{async inlineVersion(input:InlineVersionCommand){
+        const id=selected,binding=opts.installedConversation!;
+        const current=()=>{
+          const doc=binding.current();
+          return !!id&&id===selected&&id===input.sessionId&&input.projectionRevision===revision&&doc&&sameRelease(doc.release,input.release);
+        };
+        if(!id||!current()||busyChat(id))throw new Error('TORI_VERSION_SCOPE_DENIED');
         const port=runtime.inlineVersions!;
-        if(input.operation==='save'){
-          await sendTurn(id,input.text,{sessionId:id,requestId:input.requestId},{anchorId:input.messageId,sourceId:port.active(id)});
-        }else{
-          managing.add(id);
-          try{
-            const target=(await port.project(id,await runtime.history(id))).moves.get(input.messageId)?.[input.operation];
-            if(!target||id!==selected||input.projectionRevision!==revision)throw new Error('TORI_VERSION_SCOPE_DENIED');
-            await port.select(id,target);runs.delete(id);changed();
-          }finally{managing.delete(id);}
-        }
+        const acknowledged=await binding.dispatchInline!(input,async()=>{
+          if(!current()||busyChat(id))throw new Error('TORI_VERSION_SCOPE_DENIED');
+          if(input.operation==='save'){
+            await sendTurn(id,input.text,{sessionId:id,requestId:input.requestId},{anchorId:input.messageId,sourceId:port.active(id)});
+          }else{
+            managing.add(id);
+            try{
+              const target=(await port.project(id,await runtime.history(id))).moves.get(input.messageId)?.[input.operation];
+              if(!target||!current())throw new Error('TORI_VERSION_SCOPE_DENIED');
+              await port.select(id,target);runs.delete(id);changed();
+            }finally{managing.delete(id);}
+          }
+        });
+        if(!acknowledged)throw new Error('TORI_VERSION_ACTION_DENIED');
       }}:{}),
       ...(runtime.selectConversationModel?{async selectConversationModel(input:{
         sessionId:string;id:string|null;settingsRevision:number;projectionRevision:number;

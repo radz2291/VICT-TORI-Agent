@@ -17,7 +17,7 @@ async function done(after){
  for(let i=0;i<100;i++){const view=await get();if(view.run?.phase==='completed'&&view.run.id!==after)return view;await new Promise(resolve=>setTimeout(resolve,40));}
  throw new Error('timed out waiting for actual turn completion');
 }
-const command=(view,operation,messageId,fields={})=>({action:'inline-version',sessionId:view.sessionId,projectionRevision:view.revision,operation,messageId,...fields});
+const command=(view,operation,messageId,fields={})=>({action:'inline-version',sessionId:view.sessionId,projectionRevision:view.revision,release:view.nativeConversation.projection.release,operation,messageId,...fields});
 async function send(text,requestId){
  const view=await get(),projection=view.nativeConversation.projection,old=view.run?.id;
  await post({action:'native-conversation',actionId:'tori.conversation.send',sessionId:projection.sessionId,projectionRevision:projection.revision,release:projection.release,text,requestId:randomUUID()});
@@ -29,6 +29,34 @@ const originalId=original.messages[0].id, logical=original.sessionId;
 assert.equal(original.sessions.length,1);
 assert.equal(original.nativeConversation.projection.inlineVersions.items.find(x=>x.messageId===originalId).total,1);
 const edited={text:'Revised first message',requestId:randomUUID()};
+for(const invalid of [
+  {body:command(original,'save',originalId,{...edited,targetPath:'forged'}),status:400,code:'INVALID_ACTION'},
+  {body:command(original,'save',originalId,{...edited,sessionId:'foreign-session'}),status:409,code:'INLINE_VERSION_REJECTED'},
+  {body:command(original,'save',originalId,{...edited,release:{...original.nativeConversation.projection.release,selectionOccurrence:'forged'}}),status:409,code:'INLINE_VERSION_REJECTED'},
+  {body:command(original,'save',originalId,{...edited,projectionRevision:original.revision+1}),status:409,code:'INLINE_VERSION_REJECTED'},
+]){
+  assert.equal((await post(invalid.body,invalid.status)).error,invalid.code);
+  const unchanged=await get();
+  assert.deepEqual(unchanged.messages,original.messages);
+  assert.equal(unchanged.run.id,original.run.id);
+}
+const inspectorResponse=await fetch(origin+'/api/inspection/native',{headers});
+assert.equal(inspectorResponse.status,200);
+const inspection=await inspectorResponse.json();
+assert.equal(inspection.selection.generation,original.nativeConversation.projection.release.selectionOccurrence);
+for(const op of ['save','previous','next']){
+  const trace=inspection.versionActionTraces?.[op];
+  assert.equal(trace?.state,'available',op);
+  assert.equal(trace.source.generation,inspection.selection.generation);
+  assert.equal(trace.source.releaseVersion,inspection.selection.releaseVersion);
+  const action=trace.details.find(node=>node.kind==='action'&&node.localId==='tori.conversation.version.'+op);
+  const resource=trace.nodes.find(node=>node.kind==='resource'&&node.localId==='tori.conversation.versions');
+  assert.equal(action?.source.state,'matched');
+  assert.equal(action?.source.span.file,'declarations/inline-versions.yaml');
+  assert.ok(resource);
+  assert.ok(trace.edges.some(edge=>edge.kind==='writes'&&edge.from===action.key&&edge.to===resource.key&&
+    edge.sources.some(source=>source.includes('native-binding'))));
+}
 await post(command(original,'save',originalId,edited),409);
 const failed=await get();
 assert.equal(failed.run.id,original.run.id);

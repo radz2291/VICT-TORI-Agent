@@ -188,7 +188,7 @@
   setContext('vict.ai.transcript.user-message@1',{isEditing:editActive, get editor(){return userEditor;},get actions(){return userActions;}});
   async function changeVersion(messageId:string,operation:'save'|'previous'|'next'){
     if(!projection||!onInlineVersion||editBusy||!available?.items.some(row=>row.messageId===messageId))return;
-    const common={messageId,sessionId:projection.sessionId,projectionRevision:projection.revision};
+    const common={messageId,sessionId:projection.sessionId,projectionRevision:projection.revision,release:projection.release};
     const intent:InlineVersionCommand|undefined=operation==='save'
       ? (editing&&editActive(messageId)&&editing.text.trim()?{...common,operation,text:editing.text,requestId:editing.requestId}:undefined)
       : {...common,operation};

@@ -3,6 +3,7 @@ import { defineContract } from '@victframework/sdk';
 import {draftAction,draftDocument,draftPermission,parseDraftResult,parseDraftSave} from './native-draft-save.ts';
 import type { UiLocalStateDecl } from '@victframework/ui';
 import { CHAT_PERMISSION,chatActions } from './chat-management.ts';
+import { VERSION_PERMISSION,versionActions,type createInlineVersionAdapter } from './inline-version-actions.ts';
 import type { ChatMetadataMutation } from '../workspace/store.ts';
 import type { NativeConversationRequest } from '../browser/port.ts';
 import type { InstalledConversationBinding } from './workspace-projection.ts';
@@ -49,7 +50,8 @@ export const conversationCompilerCatalog = Object.freeze({
 type DispatchContext =
   | {readonly marker:symbol;readonly request:NativeConversationRequest;readonly admit:()=>Promise<string>}
   | {readonly marker:symbol;readonly canDispatch:()=>boolean}
-  | {readonly marker:symbol;readonly chat:true};
+  | {readonly marker:symbol;readonly chat:true}
+  | {readonly marker:symbol;readonly inline:true};
 type AppHost=ReturnType<typeof createNativeApplicationHost<DispatchContext>>;
 type LocalState=Readonly<Record<string,UiLocalStateDecl>>;
 
@@ -58,12 +60,14 @@ export function prepareInstalledConversation(options:{
   readActor:()=>NativeActor|undefined|Promise<NativeActor|undefined>;
   localState:LocalState;
   draftState?:LocalState;
+  inline?:ReturnType<typeof createInlineVersionAdapter>;
 }){
   const marker=Symbol('tori-native-conversation');
   const authorize=async(context:DispatchContext)=>{
     if(context.marker!==marker)return;
     const actor=await options.readActor();
     if('request' in context)return actor;
+    if('inline' in context)return options.inline&&actor?{actor:actor.actor,permissions:actor.permissions.filter(permission=>permission===VERSION_PERMISSION)}:undefined;
     if('chat' in context)return actor?{actor:actor.actor,permissions:actor.permissions.filter(permission=>permission===CHAT_PERMISSION)}:undefined;
     if(!options.draftState||!actor||!context.canDispatch())return;
     return {actor:actor.actor,permissions:[draftPermission]};
@@ -102,7 +106,20 @@ export function prepareInstalledConversation(options:{
         selectionOccurrence:selected.generation,conversationSourceDigest:plan.sourceDigest};
       return {release,plan,localState:options.localState};
     }
-    return {current,async manageChat(command:ChatMetadataMutation){
+    const inline=options.inline;
+    return {current,...(inline?{async dispatchInline(command,perform){
+      const selected=host.current(),doc=current();
+      if(!selected||!doc||command.release.selectionOccurrence!==selected.generation||
+        command.release.applicationVersion!==doc.release.applicationVersion||
+        command.release.conversationSourceDigest!==doc.release.conversationSourceDigest)return false;
+      const actionId=versionActions[command.operation];
+      if(!actionId)return false;
+      const result=await inline.withDispatch(command,perform,input=>host.dispatch({
+        generation:selected.generation,actionId,recordId:command.sessionId,input,
+      },{marker,inline:true}));
+      return result.ok&&result.receipt?.generation===selected.generation&&result.receipt.releaseVersion===selected.releaseVersion&&
+        result.receipt.actionId===actionId&&result.receipt.effect==='acknowledged';
+    }}:{}),async manageChat(command:ChatMetadataMutation){
       const active=host.current();
       if(!active||!current())return false;
       const actionId=chatActions[command.operation];

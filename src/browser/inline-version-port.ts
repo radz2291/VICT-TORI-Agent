@@ -9,6 +9,7 @@ export interface InlineVersionView {
 export type InlineVersionCommand = {
   readonly sessionId:string;
   readonly projectionRevision:number;
+  readonly release:import('./port').NativeConversationRelease;
   readonly messageId:string;
 } & ({readonly operation:'save';readonly text:string;readonly requestId:string} |
   {readonly operation:'previous'|'next'});

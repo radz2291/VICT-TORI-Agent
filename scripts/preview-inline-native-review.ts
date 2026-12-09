@@ -29,7 +29,7 @@ const connectionId=added.connections[0]!.id;
 const {view:enabled}=await settings.mutate({action:'set-enabled',revision:added.revision,connectionId,enabled:true});
 await settings.mutate({action:'set-default',revision:enabled.revision,selection:{connectionId,modelId,modeId:'chat-only',tools:[]}});
 }
-const server=await startLocalWorkspaceServer({assetsDir:resolve('var','browser-build'),providerConnections:settings,
+const server=await startLocalWorkspaceServer({assetsDir:resolve('var','browser-build'),providerConnections:settings,...(live?{}:{inspectNative:runtime.inspectNative}),
   createWorkspacePort:createWorkspacePorts(runtime,{installedConversation:runtime.installedConversation,...(live?{}:{qualificationMode:'synthetic' as const})})});
 async function close(){await server.close();await runtime.close();vaultKey.fill(0);}
 process.once('SIGINT',()=>{void close();});

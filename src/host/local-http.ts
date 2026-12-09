@@ -41,8 +41,10 @@ function actionFrom(input: unknown): Action | undefined {
   const keys = Object.keys(obj);
   if(obj.action==='inline-version'&&localId(obj.sessionId)&&localId(obj.messageId)&&typeof obj.projectionRevision==='number'&&Number.isSafeInteger(obj.projectionRevision)&&obj.projectionRevision>=0){
     const {sessionId,messageId,projectionRevision,operation}=obj;
-    if((operation==='previous'||operation==='next')&&keys.length===5)return {action:'inline-version',input:{sessionId,messageId,projectionRevision,operation}};
-    if(operation==='save'&&keys.length===7&&requestId(obj.requestId)&&typeof obj.text==='string'&&obj.text.trim())return {action:'inline-version',input:{sessionId,messageId,projectionRevision,operation,requestId:obj.requestId,text:obj.text}};
+    const release=parseConversationRelease(obj.release);
+    if(!release)return;
+    if((operation==='previous'||operation==='next')&&keys.length===6)return {action:'inline-version',input:{sessionId,messageId,projectionRevision,release,operation}};
+    if(operation==='save'&&keys.length===8&&requestId(obj.requestId)&&typeof obj.text==='string'&&obj.text.trim())return {action:'inline-version',input:{sessionId,messageId,projectionRevision,release,operation,requestId:obj.requestId,text:obj.text}};
     return;
   }
   if(obj.action==='manage-conversation'&&localId(obj.sessionId)&&
@@ -96,15 +98,18 @@ const localId = (value: unknown): value is string =>
 const requestId = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 
+function parseConversationRelease(value:unknown){
+  if(!value||typeof value!=='object'||Array.isArray(value))return;
+  const ref=value as Record<string,unknown>;
+  if(Object.keys(ref).length!==3 || !localId(ref.applicationVersion) ||
+     !localId(ref.selectionOccurrence) || !localId(ref.conversationSourceDigest))return;
+  return {applicationVersion:ref.applicationVersion,selectionOccurrence:ref.selectionOccurrence,conversationSourceDigest:ref.conversationSourceDigest};
+}
 function nativeConversationAction(obj: Record<string, unknown>): NativeConversationRequest | undefined {
-  if (typeof obj.projectionRevision !== 'number' || !Number.isSafeInteger(obj.projectionRevision) ||
-      obj.projectionRevision < 0 || !localId(obj.sessionId) || !obj.release ||
-      typeof obj.release !== 'object' || Array.isArray(obj.release)) return;
-  const ref = obj.release as Record<string, unknown>;
-  if (Object.keys(ref).length !== 3 || !localId(ref.applicationVersion) ||
-      !localId(ref.selectionOccurrence) || !localId(ref.conversationSourceDigest)) return;
-  const release = { applicationVersion: ref.applicationVersion, selectionOccurrence: ref.selectionOccurrence,
-    conversationSourceDigest: ref.conversationSourceDigest };
+  if(typeof obj.projectionRevision!=='number'||!Number.isSafeInteger(obj.projectionRevision)||
+    obj.projectionRevision<0||!localId(obj.sessionId))return;
+  const release=parseConversationRelease(obj.release);
+  if(!release)return;
   const binding = { release, sessionId: obj.sessionId, projectionRevision: obj.projectionRevision };
   const count = Object.keys(obj).length;
   if (obj.actionId === 'tori.conversation.send' && (count === 7 || count === 8) && requestId(obj.requestId) &&

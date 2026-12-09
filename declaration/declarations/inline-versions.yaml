@@ -1,0 +1,25 @@
+id: inline-versions
+resources:
+  - schema: vict.resource@1
+    id: tori.conversation.versions
+    revision: "1"
+    identity: { key: id }
+    fields:
+      - { name: id, type: string }
+    mutations:
+      - { op: save, effect: write, inputContractId: tori.conversation.version-save-input, outputContractId: tori.conversation.version-receipt, permissions: [tori.conversation.version.manage] }
+      - { op: previous, effect: write, inputContractId: tori.conversation.version-move-input, outputContractId: tori.conversation.version-receipt, permissions: [tori.conversation.version.manage] }
+      - { op: next, effect: write, inputContractId: tori.conversation.version-move-input, outputContractId: tori.conversation.version-receipt, permissions: [tori.conversation.version.manage] }
+actions:
+  - { id: tori.conversation.version.save, revision: "1", kind: mutation, resourceId: tori.conversation.versions, resourceRevision: "1", op: save, inputContractId: tori.conversation.version-save-input, inputContractRevision: "1", outputContractId: tori.conversation.version-receipt, outputContractRevision: "1" }
+  - { id: tori.conversation.version.previous, revision: "1", kind: mutation, resourceId: tori.conversation.versions, resourceRevision: "1", op: previous, inputContractId: tori.conversation.version-move-input, inputContractRevision: "1", outputContractId: tori.conversation.version-receipt, outputContractRevision: "1" }
+  - { id: tori.conversation.version.next, revision: "1", kind: mutation, resourceId: tori.conversation.versions, resourceRevision: "1", op: next, inputContractId: tori.conversation.version-move-input, inputContractRevision: "1", outputContractId: tori.conversation.version-receipt, outputContractRevision: "1" }
+contractRefs:
+  - { id: tori.conversation.version-save-input, revision: "1" }
+  - { id: tori.conversation.version-move-input, revision: "1" }
+  - { id: tori.conversation.version-receipt, revision: "1" }
+purposes:
+  resource:tori.conversation.versions@1: Act on an owner chat's reachable native version or selected cursor, never copy its transcript.
+  action:tori.conversation.version.save: Replace an earlier user message in a new native version and admit one governed reply.
+  action:tori.conversation.version.previous: Select the previous version of this message inside the same chat without running an agent.
+  action:tori.conversation.version.next: Select the next version of this message inside the same chat without running an agent.

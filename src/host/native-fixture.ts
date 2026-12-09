@@ -26,6 +26,7 @@ import { modelSelectorAuthoringDescriptor } from './model-selector-authoring.ts'
 import { prepareExecutionVariant } from './execution-variant.ts';
 import { openInlinePaths } from './inline-path-review.ts';
 import { projectInlineVersions } from './inline-version-projection.ts';
+import { createInlineVersionAdapter,VERSION_RESOURCE,VERSION_PERMISSION,versionAuthoringContracts,versionContracts } from './inline-version-actions.ts';
 import { inspectNativeQualification } from './native-inspection.ts';
 import { openToriProductState } from './product-state.ts';
 import { createProviderConnectionsPort } from './provider-connections.ts';
@@ -144,7 +145,7 @@ type PlanSelection=ReturnType<typeof createPlanModelSelection>;
 type PlanSummary=Omit<Parameters<typeof createPlanSummaryPort>[0],'resolveWorkspaceId'>;
 type CompileInput=Parameters<typeof checked>[1];
 
-async function compileNativeConversation(directory:string,authorizedPlan?:Route,toolQualification=false,shared=false){
+async function compileNativeConversation(directory:string,authorizedPlan?:Route,toolQualification=false,shared=false,inlineReview=false){
   const nativeDraft=shared;
   const {aiConversationAuthoringDescriptors}=await import('@victframework/ui-ai-svelte/authoring-metadata');
   const root=mkdtempSync(join(directory,'native-release-'));
@@ -154,6 +155,7 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
     const appFile=join(root,'app.yaml');
     const manifest=parse(readFileSync(appFile,'utf8'));
     manifest.modules.push('declarations/chat-management.yaml');
+    if(inlineReview)manifest.modules.push('declarations/inline-versions.yaml');
     writeFileSync(appFile,stringify(manifest),'utf8');
   }
   if(authorizedPlan){
@@ -184,7 +186,7 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
   if(nativeDraft&&!draftState)throw new Error('TORI_NATIVE_DRAFT_DOCUMENT_UNAVAILABLE');
   const catalog:CompileInput={...conversationCompilerCatalog,
     contracts:[...conversationCompilerCatalog.contracts,...(nativeDraft?nativeDraftCompilerContracts:[]),
-      ...(shared?chatAuthoringContracts:[])],
+      ...(shared?chatAuthoringContracts:[]),...(inlineReview?versionAuthoringContracts:[])],
     uiExtensions:[...aiConversationAuthoringDescriptors,modelSelectorAuthoringDescriptor,composerOptionsDescriptor,...(nativeDraft?[agentDraftButtonDescriptor]:[])],
     ...(toolQualification?{capabilities:[...conversationCompilerCatalog.capabilities,...toolGrant.map(ref=>({id:ref.capabilityId,revision:ref.capabilityRevision}))]}:{}),
   };
@@ -200,6 +202,7 @@ async function prepareMount(context:{
   toolQualification?:boolean;
   draftAdapter?:ApplicationDataAdapter;
   chatAdapter?:ReturnType<typeof createChatManagementAdapter>;
+  versionAdapter?:ApplicationDataAdapter;
 }) {
   const {appId,alias,agents,build,instructions,route,installed}=context;
   const {candidate,plan}=build;
@@ -220,20 +223,21 @@ async function prepareMount(context:{
   const renderer:ApplicationRenderer={id:'tori.headless-fixture',revision:'1',supportedSurfaceRoles:[],
     render(){throw new Error('TORI_FIXTURE_HEADLESS');}};
   const fallback=createInMemoryApplicationData([]);
-  const {draftAdapter,chatAdapter}=context;
-  const dataAdapter:ApplicationDataAdapter=draftAdapter&&chatAdapter?{
+  const {draftAdapter,chatAdapter,versionAdapter}=context;
+  const adapters=new Map([[draftResource,draftAdapter],[CHAT_RESOURCE,chatAdapter],[VERSION_RESOURCE,versionAdapter]]);
+  const dataAdapter:ApplicationDataAdapter=versionAdapter||(draftAdapter&&chatAdapter)?{
     id:'tori.workspace.authoring-runtime',revision:'1',
     query:(request,authority)=>fallback.query(request,authority),
     mutate(request,authority){
-      if(request.resourceId===draftResource)return draftAdapter.mutate(request,authority);
-      if(request.resourceId===CHAT_RESOURCE)return chatAdapter.mutate(request,authority);
+      const adapter=adapters.get(request.resourceId);
+      if(adapter)return adapter.mutate(request,authority);
       return Promise.resolve({ok:false,code:'TORI_NATIVE_RESOURCE_UNAVAILABLE',message:'Resource is unavailable.'});
     },
   }:draftAdapter??chatAdapter??fallback;
   const noWorkflow=async()=>{throw new Error('TORI_FIXTURE_WORKFLOW_DENIED');};
   const mount:NativeApplicationMount={
     deploymentRef:alias,plan,renderer,dataAdapter,contracts:installed?[...conversationContracts,
-      ...(draftAdapter?nativeDraftContracts:[]),...(chatAdapter?chatContracts:[])]:[],workflows:[],
+      ...(draftAdapter?nativeDraftContracts:[]),...(chatAdapter?chatContracts:[]),...(versionAdapter?versionContracts:[])]:[],workflows:[],
     ...(installed?{agentActions:installed.registrations}:{}),
     releaseManifest:{schema:APPLICATION_RELEASE_SCHEMA,applicationId:appId,applicationRevision:candidate.declaration.revision,
       applicationVersion:plan.applicationVersion,renderer:{id:renderer.id,revision:renderer.revision},
@@ -439,19 +443,20 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   let mutateOwnerChat:((input:import('../workspace/store.ts').ChatMetadataMutation)=>boolean)|undefined;
   let branchPaths:ReturnType<typeof openInlinePaths>|undefined;
   try {
-    const generated=nativeConversation?await compileNativeConversation(options.directory,liveSelection?route:undefined,toolQualification,shared):undefined;
+    const generated=nativeConversation?await compileNativeConversation(options.directory,liveSelection?route:undefined,toolQualification,shared,inlineReview):undefined;
     const build=generated?.build??(plan
       ?compilePlanQualification(mkdtempSync(join(options.directory,'native-release-')),{appId,route})
       :checked(offlineDeclarationDirectory,{}));
     const source=plan&&!generated?undefined:offlineSourceCapture(build.sourceEvidence,generated?.root);
-    const installed=generated?prepareInstalledConversation({localState:generated.localState,draftState:generated.draftState,async readActor(){
+    const inline=inlineReview?createInlineVersionAdapter(ownerId):undefined;
+    const installed=generated?prepareInstalledConversation({localState:generated.localState,draftState:generated.draftState,inline,async readActor(){
       const record=await control?.actors.get(ownerId);
       const actor=authenticatedActorContext(record,ownerId);
-      return {actor:actor.actorId,permissions:shared?[...actor.scopes,CHAT_PERMISSION]:actor.scopes};
+      return {actor:actor.actorId,permissions:[...actor.scopes,...(shared?[CHAT_PERMISSION]:[]),...(inline?[VERSION_PERMISSION]:[])]};
     }}):undefined;
     const native=await prepareMount({
       appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
-      agents,route,build,installed,toolQualification,sharedConversation:shared,instructions:plan?planInstructions:activeInstructions,
+      agents,route,build,installed,toolQualification,sharedConversation:shared,versionAdapter:inline?.adapter,instructions:plan?planInstructions:activeInstructions,
       ...(generated?.draftState?{draftAdapter:makeNativeDraftAdapter({ownerActorId:ownerId,async write(input){
         if(!writeDraft)throw new Error('TORI_NATIVE_DRAFT_UNAVAILABLE');return writeDraft(input);
       }})}:{}),
