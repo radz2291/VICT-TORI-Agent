@@ -6,6 +6,7 @@ type Settings=Pick<ReturnType<typeof createOwnerSettings>,
 
 const fields={
   add:['label','routeId','modelIds','secret'],
+  'add-custom':['label','routeId','modelId','endpoint','secret'],
   test:['connectionId','modelId'],
   'set-enabled':['connectionId','enabled'],
   'set-models':['connectionId','modelIds'],
@@ -29,10 +30,10 @@ export function createProviderConnectionsPort(settings:Settings, options:Readonl
     const {routes,modes}=settings.catalog();
     return {
       revision:state.revision,
-      routes:routes.map(({id,models,label,probesWithModel})=>({id,...(label?{label}:{}),...(probesWithModel?{probesWithModel}:{}),models:models.map(({id,thinking})=>({id,thinking})),
+      routes:routes.map(({id,models,label,probesWithModel,customEndpoint})=>({id,...(label?{label}:{}),...(probesWithModel?{probesWithModel}:{}),...(customEndpoint?{customEndpoint}:{}),models:models.map(({id,thinking})=>({id,thinking})),
         ...(consentRoutes.has(id)?{authorization:'sign-in' as const}:{})})),
       modes:modes.map(({id,capabilities})=>({id,capabilities:capabilities.map(({capabilityId,capabilityRevision})=>({capabilityId,capabilityRevision}))})),
-      connections:state.connections.map(({id,revision,label,routeId,enabled,modelIds})=>({id,revision,label,routeId,enabled,modelIds})),
+      connections:state.connections.map(({id,revision,label,routeId,enabled,modelIds,endpoint})=>({id,revision,label,routeId,enabled,modelIds,...(endpoint?{endpoint}:{})})),
       ...(state.defaultSelection?{defaultSelection:{
         connectionId:state.defaultSelection.connectionId,modelId:state.defaultSelection.modelId,
         modeId:state.defaultSelection.modeId,thinking:state.defaultSelection.thinking,
@@ -65,6 +66,11 @@ export function createProviderConnectionsPort(settings:Settings, options:Readonl
         const routeId=string('routeId');
         if(consentRoutes.has(routeId))throw invalid();
         return {view:project(await settings.add(revision,{label:args.label,routeId,modelIds:args.modelIds},args.secret))};
+      }
+      case 'add-custom': {
+        const routeId=string('routeId');
+        if(consentRoutes.has(routeId)||!settings.catalog().routes.some(route=>route.id===routeId&&route.customEndpoint))throw invalid();
+        return {view:project(await settings.add(revision,{label:args.label,routeId,modelIds:[string('modelId')],endpoint:string('endpoint')},args.secret))};
       }
       case 'test': {
         const check=await settings.test(revision,string('connectionId'),string('modelId'));

@@ -264,10 +264,11 @@ type OwnerProviderAdapter = Readonly<{
   providerId:string;
   label?:string;
   probesWithModel?:boolean;
+  normalizeEndpoint?:(input:string)=>string;
   authorization?:'sign-in';
   models:SettingsCatalog['routes'][number]['models'];
-  probe(modelId:string,secret:string):Promise<CredentialCheck>;
-  prepare(modelId:string,secret:string,pin:ModelPin):ReturnType<NativeModelFactory>|Promise<ReturnType<NativeModelFactory>>;
+  probe(modelId:string,secret:string,endpoint?:string):Promise<CredentialCheck>;
+  prepare(modelId:string,secret:string,pin:ModelPin,endpoint?:string):ReturnType<NativeModelFactory>|Promise<ReturnType<NativeModelFactory>>;
 }>;
 
 /** Host-only registered adapters. A UI request selects IDs, not executable
@@ -320,16 +321,20 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
   const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
     ownerActorId:ownerId,catalog:switchProof?{
-      routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel})=>({id:routeId,models,label,probesWithModel})):
+      routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel,normalizeEndpoint})=>({id:routeId,models,label,probesWithModel,customEndpoint:!!normalizeEndpoint})):
         [{id:switchRouteId,models:switchModels.map(id=>({id}))}],
       modes:[{id:modeId,capabilities:[]}],
     }:{routes:[],modes:[]},
-    ...(ownerConfig?{async probe({credentialRef,routeId,modelId}){
+    ...(ownerConfig?{normalizeEndpoint(routeId,input){
+      const normalize=adapters.get(routeId)?.normalizeEndpoint;
+      if(!normalize)throw new Error('TORI_SELECTION_UNAVAILABLE');
+      return normalize(input);
+    },async probe({credentialRef,routeId,modelId,endpoint}){
       const adapter=adapters.get(routeId);
-      if(!adapter?.models.some(model=>model.id===modelId)) return 'unsupported';
+      if(!adapter||(adapter.normalizeEndpoint?!endpoint:!adapter.models.some(model=>model.id===modelId))) return 'unsupported';
       try{
         const credential=await product.credentials.get(credentialRef);
-        return credential===undefined?'invalid-credential':await adapter.probe(modelId,credential);
+        return credential===undefined?'invalid-credential':await adapter.probe(modelId,credential,endpoint);
       }
       catch{return 'unavailable';}
     }}:{}),
@@ -456,7 +461,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       const effective=await resolveOfflineSettings(revision);
       if(!effective) return;
       const adapter=adapters.get(effective.routeId);
-      if(ownerConfig?!adapter?.models.some(model=>model.id===effective.selection.modelId):effective.routeId!==switchRouteId) return;
+      if(ownerConfig?(!adapter||(adapter.normalizeEndpoint?!effective.endpoint:!adapter.models.some(model=>model.id===effective.selection.modelId))):effective.routeId!==switchRouteId) return;
       const route={routeId:effective.routeId,connectionRevision:effective.connectionRevision,credentialRef:effective.credentialRef,
         providerConnectionId:effective.selection.connectionId,providerId:adapter?.providerId??OFFLINE_MODEL_PROVIDER,
         modelId:effective.selection.modelId};
@@ -581,12 +586,12 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             if(modelPin.provider!==binding.providerId||modelPin.routerModel!==binding.providerId+'/'+binding.modelId||
               modelPin.providerCredentialVar!==undefined)return;
             let model:unknown;
-            try{model=await adapter.prepare(binding.modelId,credential,modelPin);}
+            try{model=await adapter.prepare(binding.modelId,credential,modelPin,configured.effective.endpoint);}
             catch{return; /* Do not expose a provider credential or upstream error. */}
             if(!model||typeof model!=='object'||!('provider' in model)||model.provider!==binding.providerId||
               !('modelId' in model)||model.modelId!==binding.modelId)return;
             const latest=await ownerRoute(Number(binding.settingsRevision));
-            if(!latest||latest.route.credentialRef!==configured.route.credentialRef||
+            if(!latest||latest.effective.endpoint!==configured.effective.endpoint||latest.route.credentialRef!==configured.route.credentialRef||
               latest.route.connectionRevision!==configured.route.connectionRevision||
               latest.route.modelId!==configured.route.modelId||
               latest.route.providerConnectionId!==configured.route.providerConnectionId)return;

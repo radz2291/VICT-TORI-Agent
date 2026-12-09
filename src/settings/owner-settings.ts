@@ -6,6 +6,7 @@ type Route = Readonly<{
   id: string;
   label?: string;
   probesWithModel?: boolean;
+  customEndpoint?: boolean;
   models: readonly Readonly<{ id: string; thinking?: readonly Thinking[] }>[];
 }>;
 type Mode = Readonly<{ id: string; capabilities: readonly Capability[] }>;
@@ -16,7 +17,7 @@ export type Selection = Readonly<{
 }>;
 type Connection = Readonly<{
   id: string; revision: number; label: string; routeId: string;
-  enabled: boolean; modelIds: readonly string[]; credentialRef: string;
+  enabled: boolean; modelIds: readonly string[]; credentialRef: string; endpoint?: string;
 }>;
 export type AppliedInstructions = Readonly<{ revision: number; text: string }>;
 export type SettingsRecord = Readonly<{
@@ -75,8 +76,8 @@ const bounded = (v: unknown, max: number) => typeof v === 'string' && v.trim().l
 const sensitive = (v: unknown): v is string => bounded(v, 32_768) && typeof v === 'string' && !/[\u0000\r\n]/.test(v);
 
 function publicConnection(connection: Connection) {
-  const { id, revision, label, routeId, enabled, modelIds } = connection;
-  return { id, revision, label, routeId, enabled, modelIds: [...modelIds] };
+  const { id, revision, label, routeId, enabled, modelIds, endpoint } = connection;
+  return { id, revision, label, routeId, enabled, modelIds: [...modelIds], ...(endpoint?{endpoint}:{}) };
 }
 function publicSettings(record: SettingsRecord) {
   return {
@@ -92,16 +93,23 @@ export type CredentialCheck = 'passed' | 'invalid-credential' | 'unsupported' | 
 
 type Options = Readonly<{
   repository: SettingsRepository; credentials: ProtectedCredentials; catalog: SettingsCatalog;
-  /** Trusted named-adapter probe; never receives a client URL or exposes upstream payloads. */
-  probe?: (input: Readonly<{ routeId: string; modelId: string; credentialRef: string }>) => Promise<CredentialCheck>;
+  normalizeEndpoint?: (routeId:string, input:string) => string;
+  /** Trusted adapter probe; uses only a saved, validated endpoint. */
+  probe?: (input: Readonly<{ routeId: string; modelId: string; credentialRef: string; endpoint?:string }>) => Promise<CredentialCheck>;
   /** Trusted governor may cancel exact affected runs on connection removal. */
   onRemove?: (input: Readonly<{ connectionId: string; credentialRef: string }>) => Promise<void>;
 }>;
 
 /** Invoke behind VICT's authenticated owner action/host boundary, never as an HTTP router. */
-export function createOwnerSettings({ repository, credentials, catalog, probe, onRemove }: Options) {
+export function createOwnerSettings({ repository, credentials, catalog, probe, normalizeEndpoint, onRemove }: Options) {
   const stableCatalog = structuredClone(catalog);
   const route = (id: string) => stableCatalog.routes.find(r => r.id === id);
+  function candidateModel(connection:Connection, id:string):Route['models'][number]|undefined {
+    const config=route(connection.routeId);
+    if(config?.customEndpoint)
+      return connection.endpoint && connection.modelIds.includes(id)? {id} : undefined;
+    return config?.models.find(model=>model.id===id);
+  }
   async function read() {
     try { return (await repository.load()) ?? base; }
     catch { return fail('TORI_SETTINGS_STORE_UNAVAILABLE'); }
@@ -117,7 +125,7 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, o
   function checked(state: SettingsRecord, value: unknown) {
     const choice = selectionInput(value);
     const chosen = connection(state, choice.connectionId);
-    const model = route(chosen.routeId)?.models.find(m => m.id === choice.modelId);
+    const model = candidateModel(chosen, choice.modelId);
     const mode = stableCatalog.modes.find(m => m.id === choice.modeId);
     if (!chosen.enabled || !chosen.modelIds.includes(choice.modelId) || !model || !mode ||
         (choice.thinking !== undefined && !model.thinking?.includes(choice.thinking)) ||
@@ -158,17 +166,25 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, o
     async view() { return publicSettings(await read()); },
     catalog() { return structuredClone(stableCatalog); },
     async add(expected: number, input: unknown, secret: unknown) {
-      strict(input, ['label', 'routeId', 'modelIds']);
-      const { label, routeId, modelIds } = input;
+      strict(input, ['label', 'routeId', 'modelIds', 'endpoint']);
+      const { label, routeId, modelIds, endpoint: rawEndpoint } = input;
       if (!bounded(label, 100) || typeof label !== 'string' || !validId(routeId) ||
           !sensitive(secret) || !Array.isArray(modelIds) || !modelIds.length ||
           modelIds.length > 128 || !modelIds.every(validId) || new Set(modelIds).size !== modelIds.length ||
-          modelIds.some(id => !route(routeId)?.models.some(m => m.id === id))) fail('TORI_SETTINGS_INVALID');
+          !route(routeId)) fail('TORI_SETTINGS_INVALID');
+      const config=route(routeId)!;
+      let endpoint:string|undefined;
+      if(config.customEndpoint){
+        if(typeof rawEndpoint!=='string'||!normalizeEndpoint||modelIds.length!==1) fail('TORI_SETTINGS_INVALID');
+        try { endpoint=normalizeEndpoint(routeId,rawEndpoint); } catch { fail('TORI_SETTINGS_INVALID'); }
+      } else if(rawEndpoint!==undefined||modelIds.some(id=>!config.models.some(m=>m.id===id))) {
+        fail('TORI_SETTINGS_INVALID');
+      }
       const state = await read();
       assertRevision(expected, state);
       const next: Connection = {
         id: randomUUID(), revision: 1, label: label.trim(), routeId, modelIds: [...modelIds],
-        credentialRef: newRef(), enabled: false,
+        credentialRef: newRef(), enabled: false, ...(endpoint?{endpoint}:{}),
       };
       await installSecret(next.credentialRef, secret);
       try { return await save(state, { ...state, connections: [...state.connections, next] }); }
@@ -191,7 +207,7 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, o
       const state = await read();
       assertRevision(expected, state);
       const current = connection(state, id);
-      if (modelIds.some(modelId => !route(current.routeId)?.models.some(m => m.id === modelId))) fail('TORI_SETTINGS_INVALID');
+      if (route(current.routeId)?.customEndpoint || modelIds.some(modelId => !candidateModel(current,modelId))) fail('TORI_SETTINGS_INVALID');
       const fallback = state.defaultSelection?.connectionId === id && !modelIds.includes(state.defaultSelection.modelId)
         ? clearDefault(state, id) : state;
       return save(state, {
@@ -229,11 +245,11 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, o
       const state = await read();
       assertRevision(expected, state);
       const current = connection(state, id);
-      if (!current.modelIds.includes(modelId) || !route(current.routeId)?.models.some(m => m.id === modelId)) return 'unsupported';
+      if (!current.modelIds.includes(modelId) || !candidateModel(current,modelId)) return 'unsupported';
       if (!probe) return 'unsupported';
       let outcome: CredentialCheck;
       try {
-        const result = await probe({ routeId: current.routeId, modelId, credentialRef: current.credentialRef });
+        const result = await probe({ routeId: current.routeId, modelId, credentialRef: current.credentialRef, ...(current.endpoint?{endpoint:current.endpoint}:{}) });
         outcome = result === 'passed' || result === 'invalid-credential' || result === 'unsupported' ? result : 'unavailable';
       } catch { outcome = 'unavailable'; }
       assertRevision(expected, await read());
@@ -287,7 +303,7 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, o
       }
       // Undefined means retain the mounted declaration's instruction artifact.
       return Object.freeze({ settingsRevision: state.revision, connectionRevision: chosen.revision,
-        routeId: chosen.routeId, credentialRef: chosen.credentialRef,
+        routeId: chosen.routeId, credentialRef: chosen.credentialRef, endpoint:chosen.endpoint,
         selection: Object.freeze({ ...choice, tools: Object.freeze(choice.tools.map(tool => Object.freeze(tool))) }),
         appliedInstructions: applied === undefined ? undefined : Object.freeze({ ...applied }),
       });

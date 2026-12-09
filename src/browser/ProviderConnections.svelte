@@ -28,6 +28,8 @@
   let addDialogPortals: HTMLDivElement | undefined = $state();
   let addRouteId = $state('');
   let addLabel = $state('');
+  let addEndpoint = $state('');
+  let addCustomModel = $state('');
   let addModels = $state<string[]>([]);
   let addSecret: HTMLInputElement | undefined = $state();
   let replacementSecret: HTMLInputElement | undefined = $state();
@@ -54,7 +56,7 @@
   const connection = $derived(view?.connections.find(item => item.id === selectedId));
   const connectionRoute = $derived(view?.routes.find(route => route.id === connection?.routeId));
   const mode = $derived(view?.modes.find(item => item.id === modeId));
-  const defaultModelSpec = $derived(connectionRoute?.models.find(model => model.id === defaultModel));
+  const defaultModelSpec = $derived(connectionRoute?.customEndpoint&&connection?.modelIds.includes(defaultModel) ? {id:defaultModel,thinking:undefined} : connectionRoute?.models.find(model => model.id === defaultModel));
   const providerLabel = (routeId: string) => view?.routes.find(route=>route.id===routeId)?.label ?? (routeId==='openai-api'?'OpenAI API key':routeId);
   const key = (tool: Capability) => JSON.stringify([tool.capabilityId,tool.capabilityRevision]);
 
@@ -137,7 +139,7 @@
       if (action.action==='remove') removeOpen = false;
       selectConnection(selectedId, result.view);
       if (action.action==='remove') { await tick(); listHeading?.focus(); }
-      if (action.action === 'add') { addOpen = false; addLabel = ''; addRouteId = ''; addModels = []; }
+      if (action.action === 'add' || action.action === 'add-custom') { addOpen = false; addLabel = ''; addRouteId = ''; addModels = []; addEndpoint = ''; addCustomModel = ''; }
       if (result.check && result.check !== 'passed') {
         noticeKind = 'warning';
       } else if (result.cleanup === 'pending') {
@@ -150,6 +152,7 @@
         unavailable: 'The provider could not be reached.',
       })[result.check] : {
         add: 'Connection added.',
+        'add-custom': 'Connection added.',
         test: 'Connection test did not return a result.',
         'set-enabled': action.action==='set-enabled' && action.enabled ? 'Connection enabled.' : 'Connection disabled.',
         'set-models': 'Allowed models saved.',
@@ -173,7 +176,13 @@
     event.preventDefault();
     const secret = addSecret?.value ?? '';
     if (addSecret) addSecret.value = '';
-    if (!secret || !addLabel.trim() || !addRoute || !addModels.length ||
+    if (!secret || !addLabel.trim() || !addRoute) return;
+    if (addRoute.customEndpoint) {
+      if (!addEndpoint.trim() || !addCustomModel.trim()) return;
+      void mutate({action:'add-custom',label:addLabel.trim(),routeId:addRoute.id,endpoint:addEndpoint.trim(),modelId:addCustomModel.trim(),secret});
+      return;
+    }
+    if (!addModels.length ||
         !addModels.every(id => addRoute.models.some(model => model.id === id))) return;
     void mutate({action:'add',label:addLabel.trim(),routeId:addRoute.id,modelIds:addModels,secret});
   }
@@ -221,7 +230,13 @@
               <Select.Item value={route.id} label={providerLabel(route.id)}>{providerLabel(route.id)}</Select.Item>
             {/each}</Select.Content></Select.Portal>
           </Select.Root>
-          {#if addRoute}
+          {#if addRoute?.customEndpoint}
+            <label for="provider-custom-endpoint">API base URL</label>
+            <input id="provider-custom-endpoint" type="url" placeholder="https://api.example.com/v1" bind:value={addEndpoint} required />
+            <label for="provider-custom-model">Model ID</label>
+            <input id="provider-custom-model" bind:value={addCustomModel} spellcheck="false" required />
+            <p>Use a public HTTPS endpoint that supports OpenAI Chat Completions.</p>
+          {:else if addRoute}
             <label for="provider-add-models">Allowed models</label>
             <Select.Root type="multiple" bind:value={addModels} disabled={busy}>
               <Select.Trigger id="provider-add-models">{addModels.join(', ') || 'Choose models'}</Select.Trigger>
@@ -232,7 +247,7 @@
           {/if}
           <label for="provider-secret">API key</label>
           <input id="provider-secret" bind:this={addSecret} type="password" autocomplete="new-password" spellcheck="false" required />
-          <Button.Root type="submit" class="provider-primary" disabled={busy || !addRoute || !addModels.length}>Save connection</Button.Root>
+          <Button.Root type="submit" class="provider-primary" disabled={busy || !addRoute || (addRoute.customEndpoint ? !addEndpoint.trim() || !addCustomModel.trim() : !addModels.length)}>Save connection</Button.Root>
         </form>
                 <div bind:this={addDialogPortals}></div>
               </Dialog.Content>
@@ -268,7 +283,7 @@
         {#if error && !removeOpen && !replaceOpen}<p class="provider-feedback" role="alert">{error}</p>{/if}
         <div class="connection-panel">
           <div class="connection-heading">
-            <div><h2 tabindex="-1" bind:this={detailHeading}>{connection.label}</h2><p>{providerLabel(connection.routeId)}</p></div>
+            <div><h2 tabindex="-1" bind:this={detailHeading}>{connection.label}</h2><p>{providerLabel(connection.routeId)}</p>{#if connection.endpoint}<p>{connection.endpoint}</p>{/if}</div>
             <div class="row">
               <span class="provider-badge" class:enabled={connection.enabled}>{view.defaultSelection?.connectionId===connection.id ? 'Default' : connection.enabled ? 'Enabled' : 'Disabled'}</span>
               <Button.Root type="button" disabled={busy} onclick={() => connection && mutate({action:'set-enabled',connectionId:connection.id,enabled:!connection.enabled})}>{connection.enabled ? 'Disable connection' : 'Enable connection'}</Button.Root>
@@ -294,7 +309,7 @@
           </section>
 
           {#if connectionRoute && connectionRoute.authorization !== 'sign-in'}
-            <section class="setting-row" aria-labelledby="allowed-models-title">
+            {#if !connectionRoute.customEndpoint}<section class="setting-row" aria-labelledby="allowed-models-title">
               <div><h3 id="allowed-models-title">Allowed models</h3><p>Only these models can be selected for this connection.</p></div>
               <div class="setting-input">
                 <Select.Root type="multiple" bind:value={editModels} disabled={busy}>
@@ -307,7 +322,7 @@
                   mutate({action:'set-models',connectionId:connection.id,modelIds:editModels})}>Save models</Button.Root>
               </div>
             </section>
-            <section class="setting-row" aria-labelledby="credential-title">
+            {/if}<section class="setting-row" aria-labelledby="credential-title">
               <div><h3 id="credential-title">Credential</h3><p>The saved credential is never shown here.</p></div>
               <div class="setting-input">
                 <Dialog.Root bind:open={replaceOpen}>

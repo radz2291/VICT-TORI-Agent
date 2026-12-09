@@ -19,6 +19,7 @@ export function openToriProductState(options:{
   readonly vaultKey:Uint8Array;
   readonly catalog:SettingsCatalog;
   readonly probe?:SettingsOptions['probe'];
+  readonly normalizeEndpoint?:SettingsOptions['normalizeEndpoint'];
   readonly onRemove?:SettingsOptions['onRemove'];
 }){
   if(!isAbsolute(options.directory)) throw new Error('TORI_STATE_DIRECTORY_INVALID');
@@ -51,7 +52,7 @@ export function openToriProductState(options:{
     const personal=abc.ensureDefaultWorkspace({actorId:options.ownerActorId});
     const settings=createOwnerSettings({
       repository:createSqliteSettingsRepository(metadata,personal.id), credentials, catalog:options.catalog,
-      ...(options.probe===undefined?{}:{probe:options.probe}),
+      ...(options.probe===undefined?{}:{probe:options.probe}), ...(options.normalizeEndpoint?{normalizeEndpoint:options.normalizeEndpoint}:{}),
       ...(options.onRemove===undefined?{}:{onRemove:options.onRemove}),
     });
     let closed=false;

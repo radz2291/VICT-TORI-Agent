@@ -6,12 +6,13 @@ export type ConnectionSelection = Readonly<{
 export interface ProviderConnectionsView {
   readonly revision: number;
   readonly canSignIn?:boolean;
-  readonly routes: readonly Readonly<{id: string; label?:string; probesWithModel?:boolean; authorization?:'sign-in'; models: readonly Readonly<{id: string; thinking?: readonly Thinking[]}>[]}>[];
+  readonly routes: readonly Readonly<{id: string; label?:string; probesWithModel?:boolean; customEndpoint?:boolean; authorization?:'sign-in'; models: readonly Readonly<{id: string; thinking?: readonly Thinking[]}>[]}>[];
   readonly modes: readonly Readonly<{id: string; capabilities: readonly Capability[]}>[];
-  readonly connections: readonly Readonly<{id: string; revision: number; label: string; routeId: string; enabled: boolean; modelIds: readonly string[]}>[];
+  readonly connections: readonly Readonly<{id: string; revision: number; label: string; routeId: string; enabled: boolean; modelIds: readonly string[]; endpoint?:string}>[];
   readonly defaultSelection?: ConnectionSelection;
 }
 export type ProviderConnectionAction =
+  | {action: 'add-custom'; label:string; routeId:string; modelId:string; endpoint:string; secret:string}
   | {action: 'add'; label: string; routeId: string; modelIds: readonly string[]; secret: string}
   | {action: 'test'; connectionId: string; modelId: string}
   | {action: 'set-enabled'; connectionId: string; enabled: boolean}
@@ -59,6 +60,7 @@ export function createProviderConnectionsPort(onDisconnect: () => void): Provide
       // or error text. The host still validates the whitelist and exact revision.
       let fields: ProviderConnectionAction;
       switch (action.action) {
+        case 'add-custom': fields={action:action.action,label:action.label,routeId:action.routeId,modelId:action.modelId,endpoint:action.endpoint,secret:action.secret}; break;
         case 'add': fields={action:'add',label:action.label,routeId:action.routeId,modelIds:action.modelIds,secret:action.secret}; break;
         case 'test': fields={action:'test',connectionId:action.connectionId,modelId:action.modelId}; break;
         case 'set-enabled': fields={action:'set-enabled',connectionId:action.connectionId,enabled:action.enabled}; break;
