@@ -19,10 +19,11 @@
     readonly providerConnections?: ProviderConnectionsPort;
     readonly active?: boolean;
     readonly simulated?: boolean;
+    readonly blockAccountSignIn?:boolean;
     readonly modelSelection?: ModelSelectionView;
     readonly selectModel?: (id: string, revision: number) => Promise<void>;
   }
-  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, agentProfiles, agentInstructions }: Props = $props();
+  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions }: Props = $props();
   let selectedProfile=$state<string>();
   let profile=$derived(agentProfiles?.find(agent=>agent.id===selectedProfile)??agentProfiles?.[0]);
   let legacyDraft=$state('');
@@ -184,7 +185,7 @@
       </Tabs.List>
       {#if providerConnections || modelSelection}
         <Tabs.Content value="models" forceMount hidden={section !== 'models'} class="settings-panel">
-          {#if providerConnections}<ProviderConnections port={providerConnections} active={!!active && section==='models'} {simulated} />{/if}
+          {#if providerConnections}<ProviderConnections port={providerConnections} active={!!active && section==='models'} {simulated} {blockAccountSignIn} />{/if}
     {#if modelSelection}
       <div class="model-setting">
         <label for="environment-model">Model</label>

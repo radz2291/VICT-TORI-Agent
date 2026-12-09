@@ -6,6 +6,7 @@ import { createDeterministicOfflineModel } from '@victframework/mastra';
 import { openOwnerConfiguredNativeConversation } from '../src/host/native-fixture.ts';
 import { createWorkspacePorts } from '../src/host/workspace-projection.ts';
 import { startLocalWorkspaceServer } from '../src/host/local-http.ts';
+import { createMastraApiCatalogAdapters } from '../src/host/mastra-api-catalog.ts';
 
 if(process.argv.length!==3||process.argv[2]!=='--synthetic-shared-conversation')
   throw Error('Explicit no-network preview required.');
@@ -13,13 +14,17 @@ const root=fileURLToPath(new URL('../var/',import.meta.url));
 mkdirSync(root,{recursive:true,mode:0o700});
 const directory=mkdtempSync(join(root,'shared-conversation-'));
 const key=randomBytes(32);
-const runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey:key,sharedConversation:true,
-  modeId:'chat-only',adapters:[{
-    routeId:'shared-preview',providerId:'offline-fixture',label:'Local preview',models:[{id:'deterministic-1'},{id:'deterministic-2'}],
-    async probe(){return 'passed';},
-    prepare(modelId){
-      const tori=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
-        get:()=>({kind:'text',text:'The plan is to bring a blue notebook and review it before lunch.'}),
+function previewModel(modelId:string,provider='offline-fixture'){
+      const plan=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
+        get:()=>({kind:'text',text:modelId==='deterministic-2'
+          ? '1. Bring a blue notebook. 2. Review it before lunch.'
+          : 'The plan is to bring a blue notebook and review it before lunch.'}),
+      })});
+      const followUp=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
+        get:()=>({kind:'text',text:'The notebook and review deadline are now on the checklist.'}),
+      })});
+      const introduction=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
+        get:()=>({kind:'text',text:'This is a simulated reply. Try “Make a review plan,” then switch to Reviewer and ask it to review the plan.'}),
       })});
       const reviewer=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
         get:()=>({kind:'text',text:'I can see the blue notebook plan. I would add a clear review deadline.'}),
@@ -27,15 +32,24 @@ const runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey:ke
       const notSeen=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
         get:()=>({kind:'text',text:'I do not see that detail in this conversation yet.'}),
       })});
-      return {...tori,modelId,doStream(request:Parameters<typeof tori.doStream>[0]){
+      return {...plan,provider,modelId,doStream(request:Parameters<typeof plan.doStream>[0]){
         const system=JSON.stringify(request.prompt.filter(item=>item.role==='system'));
         const history=JSON.stringify(request.prompt.filter(item=>item.role==='assistant'));
         return /Review the user-visible|reviewer|REVIEWER/i.test(system)
           ? (/blue notebook/.test(history)?reviewer:notSeen).doStream(request)
-          : tori.doStream(request);
+          : (/blue notebook/.test(history)
+            ? followUp : /plan|notebook|checklist/i.test(JSON.stringify(request.prompt.at(-1))) ? plan : introduction).doStream(request);
       }};
-    },
-  }],
+}
+const runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey:key,sharedConversation:true,
+  modeId:'chat-only',adapters:[{
+    routeId:'shared-preview',providerId:'offline-fixture',label:'Local preview',models:[{id:'deterministic-1'},{id:'deterministic-2'}],
+    async probe(){return 'passed';},
+    prepare:modelId=>previewModel(modelId),
+  },...createMastraApiCatalogAdapters().map(adapter=>({...adapter,
+    async probe(){return 'passed' as const;},
+    prepare:(modelId:string)=>previewModel(modelId,adapter.providerId),
+  }))],
 }).finally(()=>key.fill(0));
 try {
   const settings=runtime.providerConnections!;
@@ -47,6 +61,8 @@ try {
     selection:{connectionId,modelId:'deterministic-1',modeId:'chat-only',tools:[]}});
   const server=await startLocalWorkspaceServer({assetsDir:join(root,'browser-build'),instructions:runtime.instructions,
     agentInstructions:runtime.agentInstructions,providerConnections:settings,inspectNative:runtime.inspectNative,
+    providerSignIn:{async start(){throw Error('Account sign-in is disabled in the simulated preview.');},
+      async finish(){return false;},close(){}},
     createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'synthetic',installedConversation:runtime.installedConversation})});
   async function close(){await server.close();await runtime.close();}
   for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>void close());

@@ -11,7 +11,9 @@ type RunView = NonNullable<WorkspaceView['run']>;
 type Tool = RunView['tools'][number];
 
 export interface WorkspaceRuntime {
-  sessions(): readonly {id:string;title:string;profileId:string;responderRevision?:number}[];
+  sessions(): readonly {id:string;title:string;profileId:string;responderRevision?:number;modelPreferenceId?:string|null}[];
+  selectConversationModel?(sessionId:string,id:string|null,revision:number,stillCurrent:()=>boolean):Promise<void>;
+  createConversation?():Promise<string>;
   selectResponder?(sessionId:string,profileId:string,expectedRevision:number):Promise<void>;
   readonly agents:readonly {id:string;title:string}[];
   readonly hub:AgentStreamHub;
@@ -108,6 +110,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         ...(opts.qualificationMode===undefined?{}:{qualificationMode:opts.qualificationMode}),
         sessions:sessions.map(({id,title})=>({id,title})),agents:runtime.agents,
         sessionId:id,agentId:session?.profileId??null,responderRevision:session?.responderRevision,
+        ...(session?.modelPreferenceId===undefined?{}:{conversationModel:{id:session.modelPreferenceId}}),
         messages,
         run:run?{id:run.turn.turnId,phase:run.phase,activity:[
           {id:run.turn.turnId+':admitted',label:'Admitted by VICT'},
@@ -185,6 +188,16 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
     return {
       read,
       refreshAfterSettingsChange:changed,
+      ...(runtime.selectConversationModel?{async selectConversationModel(input:{
+        sessionId:string;id:string|null;settingsRevision:number;projectionRevision:number;
+      }){
+        const id=selected;
+        const isCurrent=()=>id!==null&&selected===id&&input.sessionId===id&&
+          input.projectionRevision===revision&&!starting.has(id)&&runs.get(id)?.phase!=='running';
+        if(id===null||!isCurrent())throw new Error('TORI_MODEL_SELECTION_STALE');
+        await runtime.selectConversationModel!(id,input.id,input.settingsRevision,isCurrent);
+        changed();
+      }}:{}),
       ...(opts.modelSelection?{async selectModel(id:string,expectedRevision:number){
         await opts.modelSelection!.select(id,expectedRevision);
         changed();
@@ -244,6 +257,10 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         publish();
         return ()=>{active=false;listeners.delete(publish);};
       },
+      ...(runtime.createConversation?{async createConversation(){
+        selected=await runtime.createConversation!();
+        changed();
+      }}:{}),
       async selectSession(id){
         if(!runtime.sessions().some(s=>s.id===id))throw new Error('TORI_SESSION_UNAVAILABLE');
         selected=id;changed();

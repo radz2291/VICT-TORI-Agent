@@ -18,7 +18,7 @@
   import { Combobox } from '@victframework/ui-svelte/catalog/combobox';
   import type { ProviderConnectionAction, ProviderConnectionsPort, ProviderConnectionsView, Thinking, Capability } from './provider-connections-port';
 
-  let { port, active = true, simulated = false }: {port: ProviderConnectionsPort; active?: boolean; simulated?: boolean} = $props();
+  let { port, active = true, simulated = false, blockAccountSignIn = false }: {port: ProviderConnectionsPort; active?: boolean; simulated?: boolean; blockAccountSignIn?:boolean} = $props();
   let view = $state.raw<ProviderConnectionsView>();
   let available = $state<boolean>();
   let busy = $state(false);
@@ -220,7 +220,7 @@
   }
 
   async function signIn(){
-    if(busy||!view?.canSignIn||!port.beginSignIn)return;
+    if(busy||blockAccountSignIn||!view?.canSignIn||!port.beginSignIn)return;
     busy=true;error='';
     try{window.location.assign(await port.beginSignIn());}
     catch{error='Could not start ChatGPT sign-in.';busy=false;}
@@ -295,8 +295,8 @@
                   <h3 class="entry-step-title" tabindex="-1" bind:this={addStepTitle}>Account sign-in</h3>
                   {#if accountSignInAvailable}
                     <div class="entry-options">
-                      <Button.Root type="button" class="entry-choice" onclick={signIn} disabled={busy}>
-                        <UserRound size={17} aria-hidden="true" /><span><strong>ChatGPT</strong><small>{busy ? 'Opening ChatGPT sign-in…' : 'Continue to ChatGPT to sign in.'}</small></span><ChevronRight size={16} aria-hidden="true" />
+                      <Button.Root type="button" class="entry-choice" onclick={signIn} disabled={busy||blockAccountSignIn}>
+                        <UserRound size={17} aria-hidden="true" /><span><strong>ChatGPT</strong><small>{blockAccountSignIn ? 'Unavailable in this simulated preview.' : busy ? 'Opening ChatGPT sign-in.' : 'Continue to ChatGPT to sign in.'}</small></span><ChevronRight size={16} aria-hidden="true" />
                       </Button.Root>
                     </div>
                   {/if}

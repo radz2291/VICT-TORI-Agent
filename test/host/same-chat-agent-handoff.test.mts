@@ -14,18 +14,19 @@ test('installed Tori performs one chat and two prompt scopes across an exact res
   const directory=mkdtempSync(join(tmpdir(),'tori-handoff-'));
   const vaultKey=randomBytes(32);
   const observed:string[]=[];
+  const observedModels:string[]=[];
   let markProviderEntered!:()=>void;
   const providerEntered=new Promise<void>(resolve=>{markProviderEntered=resolve;});
   const baseOptions={
     directory,vaultKey,modeId:'chat-only',sharedConversation:true,
     adapters:[{
-      routeId:'handoff-qualification',providerId:'offline-fixture',models:[{id:'deterministic-1'}],
+      routeId:'handoff-qualification',providerId:'offline-fixture',models:[{id:'deterministic-1'},{id:'deterministic-2'}],
       async probe(){return 'passed' as const;},
-      prepare(){
+      prepare(modelId:string){
         const model=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
           get:()=>({kind:'text',text:'A blue notebook.'}),
         })});
-                return {...model,async doStream(request:Parameters<typeof model.doStream>[0]){
+                return {...model,modelId,async doStream(request:Parameters<typeof model.doStream>[0]){
           if(JSON.stringify(request.prompt.at(-1)).includes('Hold before provider reply')){
             markProviderEntered();
             await new Promise<void>((resolve,_reject)=>{
@@ -34,7 +35,7 @@ test('installed Tori performs one chat and two prompt scopes across an exact res
             });
             request.abortSignal?.throwIfAborted();
           }
-          observed.push(JSON.stringify(request.prompt));return model.doStream(request);
+          observed.push(JSON.stringify(request.prompt));observedModels.push(modelId);return model.doStream(request);
         }};
       },
     }],
@@ -64,7 +65,7 @@ test('installed Tori performs one chat and two prompt scopes across an exact res
   try {
     const settings=runtime.providerConnections!;
     const connected=await settings.mutate({action:'add',revision:0,routeId:'handoff-qualification',
-      label:'Fixture connection',modelIds:['deterministic-1'],secret:'synthetic-handoff-only'});
+      label:'Fixture connection',modelIds:['deterministic-1','deterministic-2'],secret:'synthetic-handoff-only'});
     const connectionId=connected.view.connections[0]!.id;
     const enabled=await settings.mutate({action:'set-enabled',revision:connected.view.revision,connectionId,enabled:true});
     await settings.mutate({action:'set-default',revision:enabled.view.revision,
@@ -79,6 +80,17 @@ test('installed Tori performs one chat and two prompt scopes across an exact res
     const draft=await reviewer.setInstructions(0,'REVIEWER_ONLY_OVERRIDE');
     await reviewer.applyInstructions(draft.revision);
     assert.equal((await tori.view()).appliedInstructionsRevision,undefined);
+    const model2=initial.oneMessageModels!.models.find(item=>item.title.startsWith('deterministic-2'))!;
+    const savedModel={sessionId,id:model2.id,settingsRevision:initial.oneMessageModels!.revision,projectionRevision:initial.revision};
+    await port.selectConversationModel!(savedModel);
+    await assert.rejects(()=>port.selectConversationModel!(savedModel),'model selection CAS rejects a stale projection');
+    await port.createConversation!();
+    const separate=await port.read();
+    assert.notEqual(separate.sessionId,sessionId);
+    assert.equal(separate.conversationModel?.id,null);
+    assert.equal(separate.oneMessageModels?.selectedModelId,initial.oneMessageModels?.selectedModelId);
+    await port.selectSession(sessionId);
+    assert.equal((await port.read()).conversationModel?.id,model2.id);
     const first=await send('Pick a stationery item.');
     assert.equal(first.run?.phase,'completed');
     await assert.rejects(()=>port.selectAgent('not-an-installed-profile',{sessionId,responderRevision:0}));
@@ -105,6 +117,8 @@ test('installed Tori performs one chat and two prompt scopes across an exact res
     assert.equal(reopened.sessionId,sessionId);
     assert.equal(reopened.agentId,'tori.reviewer');
     assert.deepEqual(reopened.messages,third.messages);
+    assert.equal(reopened.conversationModel?.id,model2.id);
+    assert.deepEqual(observedModels,['deterministic-2','deterministic-2','deterministic-2']);
     assert.ok((await runtime.agentInstructions!('tori.reviewer').view()).appliedInstructionsRevision);
     assert.equal((await runtime.agentInstructions!('tori').view()).appliedInstructionsRevision,undefined);
     const frozen=(await port.read()).nativeConversation!.projection!;
@@ -132,6 +146,17 @@ test('installed Tori performs one chat and two prompt scopes across an exact res
     const retry=(await port.read()).nativeConversation!.projection!;
     assert.equal(await port.dispatchInstalledConversation!({...pending,projectionRevision:retry.revision}),true);
     assert.equal(observed.length,3,'cancelled prior request must not redispatch');
+    const currentSettings=await runtime.providerConnections!.view();
+    await runtime.providerConnections!.mutate({action:'set-models',revision:currentSettings.revision,
+      connectionId,modelIds:['deterministic-1']});
+    const blocked=await port.read();
+    assert.equal(blocked.conversationModel?.id,model2.id);
+    assert.equal(blocked.nativeConversation?.projection?.canSend,false,'stale chat choice does not fall back');
+    await port.selectConversationModel!({sessionId,id:null,settingsRevision:blocked.oneMessageModels!.revision,
+      projectionRevision:blocked.revision});
+    const recovered=await send('Use the workspace default now.');
+    assert.equal(recovered.conversationModel?.id,null);
+    assert.equal(observedModels.at(-1),'deterministic-1');
   } finally {
     vaultKey.fill(0);
     await runtime.close();

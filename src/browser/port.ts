@@ -67,6 +67,8 @@ export interface WorkspaceView {
   sessionId: string | null;
   agentId: string | null;
   readonly responderRevision?:number;
+  /** Presence enables per-conversation model choice; null follows workspace default. */
+  readonly conversationModel?:Readonly<{id:string|null}>;
   messages: readonly { id: string; role: 'user' | 'assistant'; text: string; author?: string; completion?: 'provider-output-limit' | 'provider-stream-dropped' }[];
   run: {
     id: string;
@@ -89,8 +91,10 @@ export interface WorkspacePort {
   subscribe(onView: (view: WorkspaceView) => void, onDisconnected?: () => void,
     onReasoning?: (frame:BrowserReasoningFrame|null)=>void): () => void;
   selectSession(id: string): Promise<void>;
+  createConversation?():Promise<void>;
   selectAgent(id: string, context?:{sessionId:string;responderRevision:number}): Promise<void>;
   selectModel?(id: string, revision: number): Promise<void>;
+  selectConversationModel?(input:{sessionId:string; id:string|null; settingsRevision:number; projectionRevision:number}):Promise<void>;
   /** Resolves on admission, not after the response. */
   send(text: string, request?:TurnSendRequest): Promise<void>;
   stop(): Promise<void>;

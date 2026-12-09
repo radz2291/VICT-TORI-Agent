@@ -18,7 +18,7 @@
 ## Product experience
 
 - Tori opens into the conversation, not the provider or runtime console. Keep conversation navigation quiet, preserve the draft when visiting Settings, and keep provider connections and persistent agent instructions in Settings. Put only useful public run state in the conversation; keep detailed activity available on demand. Do not advertise actions that the installed release cannot perform.
-- Keep the temporary model choice in the stock VICT composer footer. Its scope is one admitted message; persistent defaults, credentials and agent instructions stay in Settings. The [three-pass visual review](docs/evidence/01/three-pass-ui-review.md) documents that distinction and the provider setup workflow.
+- Keep the model choice in the stock VICT composer footer. In opt-in shared conversations it stays with that chat until explicitly changed or switched to the workspace default. The prior Stage 01 separate-chat lane retains its qualified one-message behavior. Credentials, workspace defaults and per-agent instructions stay in Settings.
 - The owner chose [same-chat agent handoff](docs/architecture/SAME-CHAT-AGENT-HANDOFF.md): keep one visible transcript, switch the next responder, and edit instructions per agent. This is a pending Q03 product slice, not a Stage 01 UI shortcut.
 - Use VICT App Development UI discovery and test the rendered empty, blocked, running and populated journeys before declaring product quality. See the [Stage 01 workspace review](docs/evidence/01/workspace-ui-review.md).
 

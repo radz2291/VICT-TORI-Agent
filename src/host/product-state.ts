@@ -67,6 +67,10 @@ export function openToriProductState(options:{
         return Object.freeze({workspace:personal,settings,
           listSessions:()=>{assertOwner(actor);return abc.listSessions(actor,personal.id);},
           readResponder:(sessionId:string)=>{assertOwner(actor);return abc.readResponder(actor,{workspaceId:personal.id,sessionId});},
+          readSession:(sessionId:string)=>{assertOwner(actor);return abc.resolveSession(actor,{workspaceId:personal.id,sessionId});},
+          setSessionModel:(sessionId:string,selectionId:string|null)=>{
+            assertOwner(actor);return abc.setDefaultSelection(actor,{workspaceId:personal.id,sessionId,selectionId});
+          },
           selectResponder:(sessionId:string,profileId:string,expectedRevision:number)=>{
             assertOwner(actor);return abc.selectResponder(actor,{workspaceId:personal.id,sessionId,profileId,expectedRevision});
           },

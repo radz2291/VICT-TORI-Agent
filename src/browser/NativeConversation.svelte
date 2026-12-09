@@ -22,12 +22,14 @@
     readonly modelChoice?: OneMessageModelChoice;
     readonly setupRequired?: boolean;
     readonly oneMessageModels?: ModelSelectionView;
+    readonly conversationModel?:Readonly<{id:string|null}>;
+    readonly modelChanging?:boolean;
     readonly onModelChoice?: (choice: OneMessageModelChoice | undefined) => void;
     readonly onModelUsed?: (choice:OneMessageModelChoice)=>void;
     readonly hostDispatch?: NativeConversationDispatch;
   }
 
-  let { release, document, projection, agentId, hostDispatch, modelChoice, setupRequired, oneMessageModels, onModelChoice, onModelUsed }: Props = $props();
+  let { release, document, projection, agentId, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed }: Props = $props();
 
   const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1']);
   const descriptors = aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision));
@@ -79,16 +81,23 @@
   const defaultTitle = $derived(oneMessageModels?.models.find(item => item.id === oneMessageModels?.selectedModelId)?.title);
   const chosen = $derived(modelChoice?.settingsRevision === oneMessageModels?.revision
     ? oneMessageModels?.models.find(item => item.id === modelChoice?.id) : undefined);
+  const conversationChoice = $derived(oneMessageModels?.models.find(item=>item.id===conversationModel?.id));
+  const unavailableConversationModel = $derived(!!conversationModel?.id&&!conversationChoice);
   const modelData = $derived(JSON.stringify({ version:1, models:[
-    { id:'default', label:defaultTitle ? 'Default · ' + defaultTitle : 'Use workspace default', group:'' },
-    ...(oneMessageModels?.models.map(item => ({ id:item.id, label:'This message only · ' + item.title, group:'This message only' })) ?? []),
+    { id:'default', label:conversationModel ? ('Use workspace default'+(defaultTitle?' · '+defaultTitle:'')) :
+      (defaultTitle?'Default · '+defaultTitle:'Use workspace default'),group:'' },
+    ...(oneMessageModels?.models.map(item => conversationModel
+      ? {id:item.id,label:item.title,group:'Models for this chat'}
+      : {id:item.id,label:'This message only · '+item.title,group:'This message only'}) ?? []),
   ] }));
   let stateValues = $derived({
     composerPlaceholder:setupRequired ? 'Draft a message; set up a model to send.' : 'Write a message.',
     modelOptions:modelData,
-    modelSelection:modelChoice ? chosen?.id ?? 'Choose model again' : 'default',
-    modelVisible:!!(oneMessageModels?.models.length || modelChoice),
-    modelEnabled:!!(onModelChoice && !selected?.projection.activeRunId),
+    modelSelection:conversationModel
+      ? (conversationChoice?.id ?? (unavailableConversationModel?'Choose model again':'default'))
+      : (modelChoice ? chosen?.id ?? 'Choose model again' : 'default'),
+    modelVisible:!!(oneMessageModels?.models.length || modelChoice || unavailableConversationModel),
+    modelEnabled:!!(onModelChoice && !selected?.projection.activeRunId && !modelChanging),
     transcriptData: selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',
     running: typeof selected?.projection.activeRunId === 'string' && selected.projection.activeRunId.length > 0,
     sendEnabled: !!(hostDispatch && agentId && selected?.projection.sessionId && !selected.projection.activeRunId &&
@@ -154,6 +163,7 @@
 
 {#if selected}
   {#key documentKey}
+    {#if unavailableConversationModel}<p role="alert">The model saved for this chat is unavailable. Choose another model or use the workspace default. Your draft stays here.</p>{/if}
     {#if modelUnavailableAt===scopeKey}<p role="alert">That model is no longer available for this message. Your draft is still here. Choose a model again, or use your default.</p>{/if}
     {#if oversizedAt===scopeKey}<p role="alert">This message is too large to send. Your draft is unchanged. Split it into smaller messages.</p>{/if}
     <DocumentHost

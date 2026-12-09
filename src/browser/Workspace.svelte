@@ -76,6 +76,18 @@
       ? {sessionId:view.sessionId,responderRevision:view.responderRevision}:undefined;
     void request(() => kind === 'agent' ? host.selectAgent(id,context) : host.selectSession(id), 'Could not change the selection.');
   }
+  function chooseComposerModel(choice:OneMessageModelChoice|undefined){
+    if(!view?.conversationModel){ oneMessageChoice=choice;return; }
+    const snapshot=view;
+    const id=choice?.id??null;
+    if(!snapshot.sessionId||!snapshot.oneMessageModels||!port?.selectConversationModel||
+       id===snapshot.conversationModel?.id || (choice && choice.settingsRevision!==snapshot.oneMessageModels.revision)) return;
+    const select=port.selectConversationModel;
+    const sessionId=snapshot.sessionId;
+    const settingsRevision=snapshot.oneMessageModels.revision;
+    void request(()=>select({id,sessionId,settingsRevision,projectionRevision:snapshot.revision}),
+      'Could not change the model for this chat. Check the available models and try again.');
+  }
   function send(text: string) {
     const host = port;
     if (!host || !session || !agent || running) return;
@@ -109,7 +121,7 @@
     }
   }
   let hasSettings = $derived(!!(port?.instructions || port?.providerConnections || view?.modelSelection));
-  let setupRequired = $derived(nativeConversationRequired && hasSettings && !running && !view?.run &&
+  let setupRequired = $derived(nativeConversationRequired && hasSettings && !running && !view?.run && !view?.conversationModel?.id &&
     !view?.messages.length && !!view?.nativeConversation?.projection &&
     !view.nativeConversation.projection.canSend && !view.nativeConversation.projection.canChooseModel);
   let defaultModel = $derived(view?.oneMessageModels?.models.find(item => item.id === view?.oneMessageModels?.selectedModelId));
@@ -124,7 +136,14 @@
       <div class="brand"><span class="brand-mark" aria-hidden="true">T</span><span>Tori</span></div>
       {#if view}
         <nav class="conversation-nav" aria-label="Conversations">
-          <p class="eyebrow">Conversations</p>
+          <div class="chat-nav-heading"><p class="eyebrow">Conversations</p>
+            {#if view.conversationModel && port?.createConversation}
+              <Button.Root type="button" class="conversation-new" disabled={pending}
+                onclick={()=>{if(port?.createConversation)void request(async()=>{await port?.createConversation?.(); showEnvironment=false;},'Could not start a new chat.');}}>
+                + New chat
+              </Button.Root>
+            {/if}
+          </div>
           {#each view.sessions as item (item.id)}
             <Button.Root type="button" class="conversation-link" aria-current={!showEnvironment && item.id === session?.id ? 'page' : undefined}
               disabled={pending} onclick={() => {showEnvironment = false; if(item.id !== session?.id) select('session',item.id);}}>
@@ -144,6 +163,7 @@
         <div class="heading">
           <span class="mobile-brand" aria-hidden="true">T</span>
           <h1>{showEnvironment && view ? 'Settings' : session?.title ?? 'Tori'}</h1>
+          {#if !showEnvironment && view?.conversationModel && view.qualificationMode==='synthetic'}<small class="chat-preview-label">Isolated preview · Simulated replies</small>{/if}
         </div>
         {#if view}
           <div class="quick-controls">
@@ -173,7 +193,8 @@
             <Environment active={showEnvironment} providerConnections={port.providerConnections} port={port.instructions}
               agentProfiles={view.responderRevision===undefined?undefined:view.agents}
               agentInstructions={view.responderRevision===undefined?undefined:port.agentInstructions}
-              modelSelection={view.modelSelection} selectModel={port.selectModel} simulated={view.qualificationMode === 'synthetic'} />
+              modelSelection={view.modelSelection} selectModel={port.selectModel} simulated={view.qualificationMode === 'synthetic'}
+              blockAccountSignIn={!!view.conversationModel && view.qualificationMode==='synthetic'} />
             {#if view.qualificationMode}<p class="preview-note">{view.qualificationMode === 'synthetic' ? 'Local test workspace. Replies use a simulated provider.' : 'Local test workspace. Connections and chats belong to this preview.'}</p>{/if}
           </div>
         {/if}
@@ -206,7 +227,8 @@
                 ? native.projection : undefined}
               <NativeConversation release={native?.release} document={native?.document} {projection}
                 agentId={view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
-                oneMessageModels={view.oneMessageModels} onModelChoice={choice => oneMessageChoice = choice} {setupRequired}
+                oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
+                conversationModel={view.conversationModel} modelChanging={pending}
                 onModelUsed={choice=>{if(oneMessageChoice?.id===choice.id&&oneMessageChoice.settingsRevision===choice.settingsRevision)oneMessageChoice=undefined;}} />
             {:else}
               <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'How can I help?' : 'Choose a conversation to begin.'}>
@@ -286,6 +308,9 @@
   .brand{font-size:1.22rem;font-weight:690;letter-spacing:-.035em;padding:.125rem .4rem}
   .brand-mark,.mobile-brand{display:grid;place-items:center;width:2rem;height:2rem;border-radius:.65rem;background:#34423a;color:#fff;font:600 1rem Georgia,serif}
   .mobile-brand,.mobile-switcher{display:none}
+  .chat-nav-heading{display:flex;justify-content:space-between;align-items:center;gap:.25rem}
+  .chat-nav-heading :global(.conversation-new){min-height:1.8rem;border:0;background:transparent;color:#425448;padding-inline:.25rem;font-size:.73rem;white-space:nowrap}
+  .chat-preview-label{font-size:.72rem;font-weight:500;color:#546059;margin-inline-start:.55rem;white-space:nowrap;}
   .eyebrow{margin:0 .55rem .55rem;color:var(--muted);font-size:.72rem;font-weight:640;letter-spacing:.07em;text-transform:uppercase}
   .conversation-nav{display:grid;gap:.25rem}
   .sidebar :global(.conversation-link),.sidebar :global(.settings-link){display:flex;justify-content:flex-start;min-width:0;width:100%;min-height:2.55rem;padding:.45rem .55rem;background:transparent;border:1px solid transparent;border-radius:.6rem;color:var(--ink);font-size:.875rem;box-shadow:none;text-align:left}

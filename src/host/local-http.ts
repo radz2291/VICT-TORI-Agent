@@ -26,7 +26,9 @@ type Action = { action: 'select-session'; id: string } |
   {action:'select-agent';id:string;context?:{sessionId:string;responderRevision:number}}
   | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' }
   | { action: 'native-conversation'; request: NativeConversationRequest }
-  | { action: 'select-model'; modelId:string;settingsRevision:number };
+  | { action: 'create-conversation' }
+  | { action: 'select-model'; modelId:string;settingsRevision:number }
+  | { action: 'select-conversation-model'; input:{sessionId:string;id:string|null;settingsRevision:number;projectionRevision:number} };
 
 function actionFrom(input: unknown): Action | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
@@ -36,11 +38,18 @@ function actionFrom(input: unknown): Action | undefined {
       typeof obj.settingsRevision==='number' && Number.isSafeInteger(obj.settingsRevision) && obj.settingsRevision>=0) {
     return {action:'select-model',modelId:obj.modelId,settingsRevision:obj.settingsRevision};
   }
+  if (obj.action==='select-conversation-model'&&keys.length===5&&localId(obj.sessionId)&&
+      (obj.id===null||localId(obj.id))&&
+      typeof obj.settingsRevision==='number'&&Number.isSafeInteger(obj.settingsRevision)&&obj.settingsRevision>=0&&
+      typeof obj.projectionRevision==='number'&&Number.isSafeInteger(obj.projectionRevision)&&obj.projectionRevision>=0)
+    return {action:'select-conversation-model',input:{sessionId:obj.sessionId,id:obj.id,
+      settingsRevision:obj.settingsRevision,projectionRevision:obj.projectionRevision}};
   if (obj.action === 'native-conversation') {
     const request = nativeConversationAction(obj);
     return request ? { action: 'native-conversation', request } : undefined;
   }
   if (obj.action === 'stop' && keys.length === 1) return { action: 'stop' };
+  if(obj.action==='create-conversation'&&keys.length===1)return {action:'create-conversation'};
   if (obj.action==='send' && keys.length===4 &&
       typeof obj.text==='string' && obj.text.trim() &&
       typeof obj.sessionId==='string' && /^[a-zA-Z0-9._:-]{1,128}$/.test(obj.sessionId) &&
@@ -345,8 +354,17 @@ export async function startLocalWorkspaceServer(options: {
         const action = parsed.kind === 'valid' ? actionFrom(parsed.value) : undefined;
         if (!action) { res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_ACTION' }); return; }
         switch (action.action) {
+          case 'create-conversation':
+            if(!port.createConversation){respond(res,409,{error:'CONVERSATION_ACTION_UNAVAILABLE'});return;}
+            await port.createConversation();
+            break;
           case 'select-session': await port.selectSession(action.id); break;
           case 'select-agent': await port.selectAgent(action.id,action.context); break;
+          case 'select-conversation-model':
+            if(!port.selectConversationModel){respond(res,409,{error:'MODEL_SELECTION_UNAVAILABLE'});return;}
+            try{await port.selectConversationModel(action.input);}
+            catch{respond(res,409,{error:'MODEL_SELECTION_REJECTED'});return;}
+            break;
           case 'select-model':
             if (!port.selectModel) {respond(res,409,{error:'MODEL_SELECTION_UNAVAILABLE'});return;}
             try { await port.selectModel(action.modelId,action.settingsRevision); }

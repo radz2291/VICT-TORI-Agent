@@ -442,15 +442,14 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         });
       }
     }
-    const selectedSessions=(shared?[agents[0]!]:agents).map(agent=>{
-      const matches=owner.listSessions().filter(s=>s.profileId===agent.id);
-      if(matches.length>1) throw new Error('TORI_FIXTURE_STATE_DENIED');
-      return matches[0]??owner.createSession(agent.id,agent.title+' workspace');
-    });
-    // Preserve existing conversations and their IDs when opting in.
-    if(shared) for(const existing of owner.listSessions()) {
-      if(!selectedSessions.some(session=>session.id===existing.id)) selectedSessions.push(existing);
-    }
+    const existing=owner.listSessions();
+    const selectedSessions=shared
+      ? (existing.length?[...existing]:[owner.createSession(agents[0]!.id,'Conversation 1')])
+      : agents.map(agent=>{
+          const matches=existing.filter(s=>s.profileId===agent.id);
+          if(matches.length>1) throw new Error('TORI_FIXTURE_STATE_DENIED');
+          return matches[0]??owner.createSession(agent.id,agent.title+' workspace');
+        });
     const sessionById=new Map(selectedSessions.map(session=>[session.id,session]));
     const availableProfile=(id:string)=>agents.some(a=>a.id===id) &&
       readMount()?.agentActivations.some(a=>a.id===id) === true;
@@ -827,7 +826,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         async turnAvailable(sessionId:string){
           const session=requireSession(sessionId);
           const state=await owner.settings.view();
-          const configured=await ownerRoute(state.revision);
+          const configured=await ownerRoute(state.revision,
+            shared?owner.readSession(session.id).defaultSelectionId??undefined:undefined);
           return !!configured && modeTools(configured.effective.selection.modeId,shared?owner.readResponder(session.id).profileId:session.profileId)!==undefined;
         },
       }:{}),
@@ -846,6 +846,21 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       }),
             ...(shared?{
         listAgentInstructions:()=>agents.filter(agent=>availableProfile(agent.id)),
+        async createConversation(){
+          if(closed||!availableProfile(agents[0]!.id))throw new Error('TORI_SESSION_UNAVAILABLE');
+          const next=owner.createSession(agents[0]!.id,'Conversation '+(selectedSessions.length+1));
+          sessionById.set(next.id,next);
+          selectedSessions.push(next);
+          return next.id;
+        },
+        async selectConversationModel(sessionId:string,id:string|null,revision:number,stillCurrent:()=>boolean){
+          requireSession(sessionId);
+          const state=await owner.settings.view();
+          if(!stillCurrent()||state.revision!==revision||
+             (id!==null&&!eligibleOneMessageModels(state).some(item=>item.id===id)))
+            throw new Error('TORI_MODEL_SELECTION_STALE');
+          owner.setSessionModel(sessionId,id);
+        },
         agentInstructions:participantInstructions,
         async selectResponder(sessionId:string,profileId:string,expectedRevision:number){
           requireSession(sessionId);
@@ -855,7 +870,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       }:{}),
       sessions:()=>selectedSessions.map(({id,profileId,title})=>{
         const responder=shared?owner.readResponder(id):undefined;
-        return {id,profileId:responder?.profileId??profileId,title,responderRevision:responder?.revision};
+        return {id,profileId:responder?.profileId??profileId,title,responderRevision:responder?.revision,
+          ...(shared?{modelPreferenceId:owner.readSession(id).defaultSelectionId}:{}),
+        };
       }),
       modelSwitch:switchProof?Object.freeze({
         async select(expected:number,modelId:typeof switchModels[number]){
@@ -875,10 +892,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       async start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string;selectionId?:string}){
         const session=requireSession(sessionId);
         if(typeof text!=='string'||!text.trim()) throw new Error('TORI_FIXTURE_INPUT_INVALID');
+        if(shared&&request?.selectionId)throw new Error('TORI_ONE_MESSAGE_OVERRIDE_UNAVAILABLE');
+        const selectionId=shared?owner.readSession(session.id).defaultSelectionId??undefined:request?.selectionId;
+        const settingsRevision=shared?String((await owner.settings.view()).revision):request?.expectedSettingsRevision;
         return track(service.startTurn(actor,{threadId:session.threadId,input:text,idempotencyKey:request?.idempotencyKey??randomUUID(),
-          ...(request?.selectionId?{selectionId:request.selectionId}:{}),
-          ...((switchProof||liveSelection) && request?.expectedSettingsRevision!==undefined?
-            {expectedSettingsRevision:request.expectedSettingsRevision}:{})}).then(result=>{
+          ...(selectionId?{selectionId}:{}),
+          ...((switchProof||liveSelection) && settingsRevision!==undefined?
+            {expectedSettingsRevision:settingsRevision}:{})}).then(result=>{
           track(result.outcomePromise);
           return result;
         }));

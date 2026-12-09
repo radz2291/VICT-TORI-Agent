@@ -5,7 +5,8 @@ import { parseBrowserReasoning } from './reasoning-view.ts';
 import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
 
 const endpoint = '/api/workspace';
-type Action = { action: 'select-model'; modelId: string; settingsRevision: number } |
+type Action = {action:'create-conversation'} | { action: 'select-model'; modelId: string; settingsRevision: number } |
+  { action: 'select-conversation-model'; sessionId:string;id:string|null;settingsRevision:number;projectionRevision:number } |
   { action: 'select-session'; id: string } |
   { action: 'select-agent'; id: string;sessionId?:string;responderRevision?:number } |
   ({ action: 'send'; text: string } & Partial<TurnSendRequest>) | { action: 'stop' } | ({ action: 'native-conversation' } & NativeConversationRequest);
@@ -90,8 +91,10 @@ export function createHttpWorkspacePort(): WorkspacePort {
       };
     },
     selectSession: id => mutate({ action: 'select-session', id }),
+    createConversation:()=>mutate({action:'create-conversation'}),
     selectAgent: (id,context) => mutate({ action: 'select-agent', id, ...context }),
     selectModel: (modelId, settingsRevision) => mutate({ action: 'select-model', modelId, settingsRevision }),
+    selectConversationModel: input=>mutate({action:'select-conversation-model',...input}),
     send: (text,request) => mutate({ action: 'send', text, ...request }),
     stop: () => mutate({ action: 'stop' }),
     async dispatchNativeConversation(request) {
