@@ -11,6 +11,16 @@ The owner accepted the architecture subject to five amendments and added native 
 - The [reasoning baseline](docs/evidence/00/README.md#reasoning-stream-baseline) confirmed incrementally emitted reasoning events in pinned Mastra using a synthetic fixture, their exclusion from VICT v1, and the existing Reasoning UI. Live display eligibility depends on the exact provider route.
 - Framework baseline is [VICT CF03 at 4bfac02691539cb9f02aef3b7753a1030e99b2cf](https://github.com/radz2291/vict-02/commit/4bfac02691539cb9f02aef3b7753a1030e99b2cf). Exact pack integrity and reproduction commands live in the [evidence record](docs/evidence/00/README.md).
 
+## Current Stage 01 disposition (10 December 2026 MYT)
+
+The original Stage 01 core qualified. The owner later added product requirements. **Stage 01 remains open for the revised ordinary build; do not advance to Stage 02.**
+
+- **Verified in the revised Tori browser:** live provider and model controls, same-chat agent handoff, rename/archive/restore, and provider-approved Thinking that streams and stays on its exact completed reply for the lifetime of the tab. The baseline does not persist that text to storage.
+- **Inline message versions:** the isolated browser passed first-message and nested edits, Cancel, failure with draft retention, retry, exact previous/next restoration, and reload. One logical chat throughout. The same browser flow also passed with live GLM in a disposable workspace. Maintained package adoption and ordinary-host integration remain open; do not expose the experimental patch in the regular workspace.
+- **Permanent Delete:** the isolated named-confirmation UI and actual disposable-host restart passed on generated chats only. Ordinary-host Delete must stay off until VICT-Mastra can verify the native branch scope and hold the erasure fence across restart. No real owner chat was used for test deletion.
+
+See the [current integration evidence](docs/evidence/01/combined-live-review.md). No push, merge, deployment or Stage 02 work is represented by these tests.
+
 ## Stage 01 qualification verified; owner review next
 
 Exact Tori candidate 760dee1 on MyTingkap passed clean Windows and Linux x64 installation and full regression (98 Windows passes; 97 Linux passes plus one Windows-only skip). See the [current checklist](docs/evidence/01/stage01-checklist.md).
