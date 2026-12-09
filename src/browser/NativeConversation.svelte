@@ -2,6 +2,7 @@
   import { setContext,tick } from 'svelte';
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import * as Textarea from '@victframework/ui-ai-svelte/components/textarea';
+  import * as Bubble from '@victframework/ui-ai-svelte/components/bubble';
   import Pencil from '@lucide/svelte/icons/pencil';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -229,7 +230,14 @@
 {#snippet userEditor(message:{id:string;text:string})}
   {#if editing && editActive(message.id)}
     <div class="tori-edit-message">
-      <Textarea.Root aria-label="Edit message" disabled={editBusy} bind:value={editing.text}/>
+      <Bubble.Root align="end" variant="muted" class="tori-edit-bubble">
+        <Bubble.Content class="tori-edit-bubble-content">
+          <div class="tori-edit-bubble-text">
+            <span aria-hidden="true">{editing.text}{editing.text.length===0||editing.text.endsWith('\n')?'\u200b':''}</span>
+            <Textarea.Root class="tori-edit-bubble-input" aria-label="Edit message" disabled={editBusy} bind:value={editing.text}/>
+          </div>
+        </Bubble.Content>
+      </Bubble.Root>
       <div class="tori-version-actions">
         <Button.Root variant="ghost" class="tori-edit-control" type="button" disabled={editBusy} onclick={()=>{editing=undefined;editError='';}}>Cancel</Button.Root>
         <Button.Root variant="secondary" class="tori-edit-control" type="button" disabled={editBusy||!editing.text.trim()||editing.text===message.text} onclick={()=>void changeVersion(message.id,'save')}>Save</Button.Root>
@@ -258,11 +266,21 @@
   {/if}
 {/snippet}
 <style>
-  .tori-edit-message{box-sizing:border-box;inline-size:min(32rem,100%);min-inline-size:0;max-inline-size:100%;margin-inline-start:auto}
+  .tori-edit-message{display:flex;flex-direction:column;box-sizing:border-box;inline-size:100%;min-inline-size:0}
+  .tori-edit-message :global(.tori-edit-bubble-content:focus-within){border-color:var(--tori-focus)}
+  .tori-edit-bubble-text{position:relative;min-inline-size:0;white-space:normal}
+  .tori-edit-bubble-text > span{display:block;visibility:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+  .tori-edit-bubble-text :global(textarea.tori-edit-bubble-input){
+    position:absolute;inset:0;display:block;box-sizing:border-box;inline-size:100%;block-size:100%;
+    min-inline-size:0;min-block-size:0;margin:0;padding:0;border:0;border-radius:0;background:transparent;
+    color:inherit;font:inherit;letter-spacing:inherit;white-space:pre-wrap;overflow-wrap:anywhere;
+    outline:none;box-shadow:none;resize:none;
+  }
   .tori-edit-message :global(.tori-edit-control){min-block-size:2rem;padding-inline:.65rem;border-radius:var(--tori-radius)}
   .tori-edit-message :global(button.tori-edit-control:last-child){background:var(--tori-secondary);color:var(--tori-ink)}
   .tori-edit-message :global(button.tori-edit-control:last-child:hover:not(:disabled)){background:var(--tori-selected)}
   .tori-edit-message :global(button.tori-edit-control:last-child:disabled){color:var(--tori-muted-ink)}
+  .tori-edit-bubble-text :global(textarea.tori-edit-bubble-input:focus-visible){border:0;outline:none;box-shadow:none;background:transparent}
   .tori-version-actions{display:inline-flex;align-items:center;gap:.2rem}
   .tori-edit-message .tori-version-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.35rem;margin-top:.3rem}
 </style>
