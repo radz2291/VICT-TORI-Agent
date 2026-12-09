@@ -959,7 +959,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         chatMetadata:()=>selectedSessions.map(session=>owner.readChatMetadata(session.id)),
         async createConversation(){
           if(closed||!availableProfile(agents[0]!.id))throw new Error('TORI_SESSION_UNAVAILABLE');
-          const next=owner.createSession(agents[0]!.id,'Conversation '+(selectedSessions.length+1));
+          const next=owner.createOwnerChat(agents[0]!.id,'Conversation '+(selectedSessions.length+1));
           sessionById.set(next.id,next);
           selectedSessions.push(next);
           registerRoot(next);

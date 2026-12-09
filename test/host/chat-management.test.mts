@@ -10,6 +10,7 @@ import { createWorkspacePorts } from '../../src/host/workspace-projection.ts';
 import { startLocalWorkspaceServer } from '../../src/host/local-http.ts';
 import { createChatManagementAdapter, CHAT_PERMISSION, CHAT_RESOURCE } from '../../src/host/chat-management.ts';
 import type { WorkspaceView } from '../../src/browser/port.ts';
+import { openWorkspaceStore } from '../../src/workspace/store.ts';
 
 test('native adapter rejects foreign actor, grants, resource, malformed and destructive requests',async()=>{
   let writes=0;
@@ -143,6 +144,13 @@ test('installed local owner lifecycle preserves chat ID, responder, model and tr
     const newChat=await read();
     assert.notEqual(newChat.sessionId,id);
     assert.equal(newChat.sessions.length,2);
+    const actor={actorId:'tori.native.owner'};
+    const store=openWorkspaceStore(join(directory,'workspaces.sqlite'),{ownerActorId:actor.actorId,sharedConversation:true});
+    try{
+      const {id:workspaceId}=store.ensureDefaultWorkspace(actor);
+      assert.equal(store.readChatCreationOrigin(actor,{workspaceId,sessionId:id}),'unverified');
+      assert.equal(store.readChatCreationOrigin(actor,{workspaceId,sessionId:newChat.sessionId!}),'owner-created');
+    }finally{store.close();}
     assert.equal((await post({action:'select-session',id})).status,200);
     assert.deepEqual((await read()).messages,previous.messages);
   }finally{

@@ -59,6 +59,7 @@ const sessionFields = `id, workspace_id AS workspaceId, thread_id AS threadId,
  */
 export function openWorkspaceStore(path: string, options: { ownerActorId: string; sharedConversation?: boolean }) {
   const owner = identifier(options.ownerActorId);
+  const sharedConversation = options.sharedConversation === true;
   const db = new DatabaseSync(path);
   try {
     db.exec(`
@@ -97,6 +98,9 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
         archived INTEGER NOT NULL CHECK (archived IN (0,1)),
         revision INTEGER NOT NULL CHECK (revision > 0)
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS tori_owner_created_chat (
+        session_id TEXT PRIMARY KEY NOT NULL REFERENCES tori_work_session(id) ON DELETE CASCADE
+      ) STRICT;
       CREATE INDEX IF NOT EXISTS tori_work_session_workspace
         ON tori_work_session(workspace_id, created_at, id);
     `);
@@ -109,7 +113,7 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
         throw new WorkspaceError('STORE_OWNER_MISMATCH');
       }
       const mode=db.prepare('SELECT mode FROM tori_workspace_storage_mode WHERE singleton=1').get()?.mode;
-      if (options.sharedConversation) {
+      if (sharedConversation) {
         if (!mode && db.prepare('SELECT 1 FROM tori_work_session LIMIT 1').get())
           throw new Error('TORI_SHARED_WORKSPACE_MIGRATION_REQUIRED');
         db.prepare("INSERT INTO tori_workspace_storage_mode VALUES (1, 'shared-conversation') ON CONFLICT(singleton) DO NOTHING").run();
@@ -152,8 +156,34 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
     const row=db.prepare('SELECT archived,revision FROM tori_chat_lifecycle WHERE session_id=?').get(session.id);
     return Object.freeze({id:session.id,title:session.title,archived:row?.archived===1,revision:Number(row?.revision??0)});
   }
+  type NewSession = { workspaceId: string; profileId: string; title: string };
+  function createSession(actor:WorkspaceActor, input:NewSession, ownerCreated:boolean):WorkSession {
+    requireWorkspace(actor,input.workspaceId);
+    const id=randomUUID();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(`INSERT INTO tori_work_session
+        (id, workspace_id, thread_id, profile_id, title, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+        .run(id,input.workspaceId,'vict-conv-'+randomUUID(),identifier(input.profileId),
+          sessionTitle(input.title),new Date().toISOString());
+      if(ownerCreated)db.prepare('INSERT INTO tori_owner_created_chat VALUES(?)').run(id);
+      const session=resolveSession(actor,{workspaceId:input.workspaceId,sessionId:id});
+      db.exec('COMMIT');
+      return session;
+    } catch(error){db.exec('ROLLBACK');throw error;}
+  }
+
   return {
     readChatMetadata,
+    readChatCreationOrigin(actor:WorkspaceActor,scope:SessionScope):'owner-created'|'unverified' {
+      const session=resolveSession(actor,scope);
+      return db.prepare('SELECT 1 FROM tori_owner_created_chat WHERE session_id=?').get(session.id)
+        ?'owner-created':'unverified';
+    },
+    createOwnerChat(actor:WorkspaceActor,input:NewSession):WorkSession {
+      if(!sharedConversation)throw new WorkspaceError('SCOPE_DENIED');
+      return createSession(actor,input,true);
+    },
     mutateChatMetadata(actor:WorkspaceActor, input:ChatMetadataMutation & {workspaceId:string}):ChatMetadata|undefined{
       const revision=input.expectedRevision;
       if(!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)
@@ -182,14 +212,8 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
       return Object.freeze(db.prepare(`SELECT id, owner_actor_id AS ownerActorId, title, created_at AS createdAt
         FROM tori_workspace WHERE owner_actor_id = ?`).get(owner)) as unknown as Workspace;
     },
-    createSession(actor: WorkspaceActor, input: { workspaceId: string; profileId: string; title: string }): WorkSession {
-      requireWorkspace(actor, input.workspaceId);
-      const id = randomUUID();
-      db.prepare(`INSERT INTO tori_work_session
-        (id, workspace_id, thread_id, profile_id, title, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(id, input.workspaceId, 'vict-conv-' + randomUUID(), identifier(input.profileId),
-          sessionTitle(input.title), new Date().toISOString());
-      return resolveSession(actor, { workspaceId: input.workspaceId, sessionId: id });
+    createSession(actor:WorkspaceActor,input:NewSession):WorkSession {
+      return createSession(actor,input,false);
     },
     listSessions(actor: WorkspaceActor, workspaceId: string): readonly WorkSession[] {
       requireWorkspace(actor, workspaceId);

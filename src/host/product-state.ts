@@ -101,6 +101,7 @@ export function openToriProductState(options:{
           },
           resolveThread:(threadId:string)=>{assertOwner(actor);return abc.resolveThread(actor,{workspaceId:personal.id,threadId});},
           createSession:(profileId:string,title:string)=>{assertOwner(actor);return abc.createSession(actor,{workspaceId:personal.id,profileId,title});},
+          createOwnerChat:(profileId:string,title:string)=>{assertOwner(actor);return abc.createOwnerChat(actor,{workspaceId:personal.id,profileId,title});},
         });
       },
       /** Server-side credential port; never part of the owner-facing projection. */
