@@ -11,7 +11,8 @@ type RunView = NonNullable<WorkspaceView['run']>;
 type Tool = RunView['tools'][number];
 
 export interface WorkspaceRuntime {
-  sessions(): readonly {id:string;title:string;profileId:string}[];
+  sessions(): readonly {id:string;title:string;profileId:string;responderRevision?:number}[];
+  selectResponder?(sessionId:string,profileId:string,expectedRevision:number):Promise<void>;
   readonly agents:readonly {id:string;title:string}[];
   readonly hub:AgentStreamHub;
   turnAvailable?(sessionId:string):Promise<boolean>;
@@ -33,6 +34,7 @@ interface Run {
   baseline:readonly Message[];
   user:Message;
   answer:string;
+  author?:string;
   phase:RunView['phase'];
   tools:Map<string,Tool>;
   subscriberId:string;
@@ -80,7 +82,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const run=id===null?undefined:runs.get(id);
       const running=run?.phase==='running';
       const history=id===null?[]:running?run.baseline:await runtime.history(id);
-      const draft = running && run.answer !== '' ? [{id:run.turn.turnId+':assistant',role:'assistant' as const,text:run.answer}] : [];
+      const draft = running && run.answer !== '' ? [{id:run.turn.turnId+':assistant',role:'assistant' as const,text:run.answer,...(run.author?{author:run.author}:{})}] : [];
       const turnAvailable=id!==null&&(!runtime.turnAvailable||await runtime.turnAvailable(id));
       const messages=running?[...history,run.user,...draft]:history;
       const document=opts.installedConversation?.current();
@@ -105,7 +107,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         }}:{}),
         ...(opts.qualificationMode===undefined?{}:{qualificationMode:opts.qualificationMode}),
         sessions:sessions.map(({id,title})=>({id,title})),agents:runtime.agents,
-        sessionId:id,agentId:session?.profileId??null,
+        sessionId:id,agentId:session?.profileId??null,responderRevision:session?.responderRevision,
         messages,
         run:run?{id:run.turn.turnId,phase:run.phase,activity:[
           {id:run.turn.turnId+':admitted',label:'Admitted by VICT'},
@@ -128,6 +130,9 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           // The next turn is admitted against the settings that existed at Send,
           // not a later selection racing the durable history read.
           const settingsRevision=request?.modelChoice?.settingsRevision??opts.modelSelection?.view().revision;
+          const author=runtime.selectResponder
+            ? runtime.agents.find(agent=>agent.id===runtime.sessions().find(session=>session.id===id)?.profileId)?.title
+            : undefined;
           const baseline=await runtime.history(id);
           const {turn,outcomePromise}=await runtime.start(id,text,request?{idempotencyKey:request.requestId,
             ...(request.modelChoice?{selectionId:request.modelChoice.id}:{}),
@@ -139,7 +144,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
             return turn.turnId;
           }
           const run:Run={turn,baseline,user:{id:turn.turnId+':user',role:'user',text},
-            answer:'',phase:'running',tools:new Map(),subscriberId:randomUUID(),
+            answer:'',author,phase:'running',tools:new Map(),subscriberId:randomUUID(),
             ...(request&&digest?{request:{id:request.requestId,digest}}:{})};
           runs.set(id,run);changed();
           async function settle(settled:AgentTurnRecord|undefined){
@@ -189,11 +194,13 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         const document=binding.current();
         const id=selected;
         if(!document||id===null||id!==request.sessionId||request.projectionRevision>revision||
-           !sameRelease(document.release,request.release))return false;
+           !sameRelease(document.release,request.release)||
+           (runtime.selectResponder&&request.actionId==='tori.conversation.send'&&request.projectionRevision!==revision))return false;
         let invoked=false;
         const accepted=await binding.dispatch(request,async()=>{
           const current=binding.current();
-          if(invoked||!current||selected!==id||!sameRelease(current.release,request.release))
+          if(invoked||!current||selected!==id||!sameRelease(current.release,request.release)||
+             (runtime.selectResponder&&request.actionId==='tori.conversation.send'&&request.projectionRevision!==revision))
             throw new Error('TORI_NATIVE_CONVERSATION_STALE');
           invoked=true;
           // A newer stream delta does not invalidate Stop; the exact active run must still match.
@@ -241,7 +248,15 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         if(!runtime.sessions().some(s=>s.id===id))throw new Error('TORI_SESSION_UNAVAILABLE');
         selected=id;changed();
       },
-      async selectAgent(id){
+      async selectAgent(id,context){
+        if(runtime.selectResponder){
+          const sessionId=selected;
+          if(!context||sessionId===null||context.sessionId!==sessionId||starting.has(sessionId)||
+             runs.get(sessionId)?.phase==='running') throw new Error('TORI_RESPONDER_UNAVAILABLE');
+          await runtime.selectResponder(sessionId,id,context.responderRevision);
+          changed();
+          return;
+        }
         if(!runtime.agents.some(a=>a.id===id))throw new Error('TORI_AGENT_UNAVAILABLE');
         const session=runtime.sessions().find(s=>s.profileId===id);
         if(!session)throw new Error('TORI_AGENT_UNAVAILABLE');

@@ -14,13 +14,19 @@
 
   interface Props {
     readonly port?: InstructionsPort;
+    readonly agentProfiles?: readonly {id:string;title:string}[];
+    readonly agentInstructions?: (id:string)=>InstructionsPort;
     readonly providerConnections?: ProviderConnectionsPort;
     readonly active?: boolean;
     readonly simulated?: boolean;
     readonly modelSelection?: ModelSelectionView;
     readonly selectModel?: (id: string, revision: number) => Promise<void>;
   }
-  let { port, modelSelection, selectModel, providerConnections, active, simulated }: Props = $props();
+  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, agentProfiles, agentInstructions }: Props = $props();
+  let selectedProfile=$state<string>();
+  let profile=$derived(agentProfiles?.find(agent=>agent.id===selectedProfile)??agentProfiles?.[0]);
+  let legacyDraft=$state('');
+  let port=$derived(profile&&agentInstructions?agentInstructions(profile.id):globalPort);
   let section = $state('models');
   $effect(() => { if(!providerConnections && !modelSelection && port) section='instructions'; });
   let savingModel = $state(false);
@@ -65,8 +71,32 @@
   onMount(() => {
     mounted = true;
     if (port) void reload();
+    if (agentProfiles && globalPort) void globalPort.read().then(value=>{if(mounted)legacyDraft=value.instructions;},()=>undefined);
     return () => { mounted = false; };
   });
+
+  async function selectProfile(id:string){
+    if(busy||dirty||profile?.id===id||!agentProfiles?.some(item=>item.id===id))return;
+    selectedProfile=id; saved=undefined; confirmedApplied=undefined; draft=''; conflict=false;
+    await reload();
+  }
+
+  async function useBuiltIn(){
+    const editor=port;
+    if(!editor?.apply || !saved || busy || dirty)return;
+    busy=true;
+    error=''; notice='';
+    try{
+      const cleared=await editor.save({revision:saved.revision,instructions:''});
+      if(cleared.state!=='saved'){conflict=true;return;}
+      const applied=await editor.apply(cleared.draft.revision);
+      if(applied.state!=='saved'){conflict=true;return;}
+      saved=applied.draft;draft='';notice='Built-in instructions restored.';
+      if(saved.appliedInstructionsRevision!==undefined)
+        confirmedApplied={revision:saved.appliedInstructionsRevision,text:''};
+    }catch{error='Could not restore the built-in instructions. Reload the saved draft before trying again.';}
+    finally{if(mounted)busy=false;}
+  }
 
   async function reload() {
     if (!port || busy) return;
@@ -149,7 +179,7 @@
           <Tabs.Trigger value="models"><Plug size={16} aria-hidden="true" /> Models &amp; providers</Tabs.Trigger>
         {/if}
         {#if port}
-          <Tabs.Trigger value="instructions"><Bot size={16} aria-hidden="true" /> Agent instructions</Tabs.Trigger>
+          <Tabs.Trigger value="instructions"><Bot size={16} aria-hidden="true" /> {agentProfiles?'Agents':'Agent instructions'}</Tabs.Trigger>
         {/if}
       </Tabs.List>
       {#if providerConnections || modelSelection}
@@ -183,14 +213,22 @@
           <section class="instructions-card" aria-labelledby="instructions-title">
             <div class="instruction-header">
               <div>
-                <h2 id="instructions-title">Agent instructions</h2>
-                <p id="draft-scope">{saved?.canApply ? 'Guide how Tori responds. Applied instructions stay in use until you apply a different version.' : 'Save a draft for later. This workspace cannot apply it to replies.'}</p>
+                <h2 id="instructions-title">{profile ? profile.title + ' instructions' : 'Agent instructions'}</h2>
+                {#if profile && agentProfiles}
+                  <Select.Root type="single" value={profile.id} onValueChange={selectProfile} disabled={busy || dirty}>
+                    <Select.Trigger aria-label="Agent to configure">{profile.title}</Select.Trigger>
+                    <Select.Portal><Select.Content>
+                      {#each agentProfiles as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}
+                    </Select.Content></Select.Portal>
+                  </Select.Root>
+                {/if}
+                <p id="draft-scope">{profile ? 'Applies only to '+profile.title+' in future replies across its chats. Save a draft, then apply it.' : saved?.canApply ? 'Guide how Tori responds. Applied instructions stay in use until you apply a different version.' : 'Save a draft for later. This workspace cannot apply it to replies.'}</p>
               </div>
-              {#if saved}<span class="instruction-status" class:instruction-active={appliedThisText && !dirty}>{instructionStatus}</span>{/if}
+              {#if saved}<span class="instruction-status" class:instruction-active={appliedThisText && !dirty}>{profile&&appliedThisText&&!saved.instructions?'Built-in':instructionStatus}</span>{/if}
             </div>
             {#if saved}
               <form onsubmit={save}>
-                <label class="sr-only" for="agent-instructions">Tori instructions</label>
+                <label class="sr-only" for="agent-instructions">{profile?.title??"Tori"} instructions</label>
                 <textarea id="agent-instructions" aria-describedby="draft-scope" bind:value={draft} maxlength={32768} rows="8"
                   placeholder="For example: Keep replies concise and explain trade-offs." readonly={busy}></textarea>
                 <div class="instruction-footer">
@@ -200,6 +238,10 @@
                     saved.appliedInstructionsRevision !== undefined ? 'Apply the saved text to replace the active version.' :
                     saved.instructions ? (saved.canApply ? 'The draft does not affect replies until you apply it.' : 'This draft is saved locally.') : 'Write instructions to get started.'}</p>
                   <div class="actions">
+                    {#if profile && saved.appliedInstructionsRevision!==undefined && !dirty && !conflict &&
+                        !(appliedThisText && !saved.instructions)}
+                      <Button.Root type="button" onclick={useBuiltIn} disabled={busy}>Restore built-in</Button.Root>
+                    {/if}
                     {#if conflict}
                       <Button.Root type="button" onclick={reload} disabled={busy}>Discard edits and load saved draft</Button.Root>
                     {:else if dirty}
@@ -219,6 +261,9 @@
             {/if}
             {#if error}<p role="alert">{error}</p>{/if}
             <SettingsNotice message={notice} dismiss={() => notice = ''} />
+            {#if profile && legacyDraft}
+              <details><summary>Previous shared draft (not active)</summary><pre class="legacy-draft">{legacyDraft}</pre></details>
+            {/if}
           </section>
         </Tabs.Content>
       {/if}
@@ -233,6 +278,7 @@
   .settings :global(.settings-tabs [data-state="active"]){box-shadow:inset 0 -2px #34483a;color:#243127;font-weight:650}
   .settings :global(.settings-panel:not([hidden])){display:grid;gap:.8rem;min-width:0}
   @media(max-width:420px){.settings :global(.settings-tabs [data-tabs-trigger]){font-size:.8rem;padding-inline:.55rem}}
+  .legacy-draft{white-space:pre-wrap;overflow-wrap:anywhere;}
   .instructions-card,.model-setting{box-sizing:border-box;border:1px solid #e4e5df;border-radius:.85rem;background:#fff;padding:1rem 1.15rem;min-width:0}
   h2{margin:0;font-size:1rem;letter-spacing:-.015em}
   .instruction-header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:.55rem 1rem;margin-bottom:.95rem}

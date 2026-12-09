@@ -13,9 +13,11 @@ export interface InstructionsPort {
   apply?(revision: number): Promise<DraftSave>;
 }
 
-export function createInstructionsPort(onDisconnect: () => void): InstructionsPort {
+export function createInstructionsPort(onDisconnect: () => void, profileId?:string): InstructionsPort {
+  const root=profileId===undefined?'/api/environment/instructions':
+    '/api/environment/agents/'+encodeURIComponent(profileId)+'/instructions';
   async function request(draft?: {revision:number;instructions?:string}, apply=false): Promise<Response> {
-    const response = await fetch('/api/environment/instructions' + (apply ? '/apply' : ''), {
+    const response = await fetch(root + (apply ? '/apply' : ''), {
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',

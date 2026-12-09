@@ -53,7 +53,7 @@ const sessionFields = `id, workspace_id AS workspaceId, thread_id AS threadId,
  * stored here. The host passes its authenticated actor, not values claimed by a
  * browser, and resolves eligible profiles and selections through VICT.
  */
-export function openWorkspaceStore(path: string, options: { ownerActorId: string }) {
+export function openWorkspaceStore(path: string, options: { ownerActorId: string; sharedConversation?: boolean }) {
   const owner = identifier(options.ownerActorId);
   const db = new DatabaseSync(path);
   try {
@@ -79,13 +79,38 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
         default_selection_id TEXT,
         created_at TEXT NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS tori_workspace_storage_mode (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        mode TEXT NOT NULL CHECK (mode = 'shared-conversation')
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS tori_session_responder (
+        session_id TEXT PRIMARY KEY NOT NULL REFERENCES tori_work_session(id),
+        profile_id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK (revision > 0)
+      ) STRICT;
       CREATE INDEX IF NOT EXISTS tori_work_session_workspace
         ON tori_work_session(workspace_id, created_at, id);
     `);
-    db.prepare('INSERT INTO tori_workspace_owner VALUES (1, ?) ON CONFLICT(singleton) DO NOTHING').run(owner);
-    if (db.prepare('SELECT owner_actor_id FROM tori_workspace_owner WHERE singleton = 1').get()?.owner_actor_id !== owner) {
-      throw new WorkspaceError('STORE_OWNER_MISMATCH');
+    // Opt-in requires its own workspace. Do not make unstamped legacy
+    // messages look like eligible shared history or misattribute old replies.
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare('INSERT INTO tori_workspace_owner VALUES (1, ?) ON CONFLICT(singleton) DO NOTHING').run(owner);
+      if (db.prepare('SELECT owner_actor_id FROM tori_workspace_owner WHERE singleton = 1').get()?.owner_actor_id !== owner) {
+        throw new WorkspaceError('STORE_OWNER_MISMATCH');
+      }
+      const mode=db.prepare('SELECT mode FROM tori_workspace_storage_mode WHERE singleton=1').get()?.mode;
+      if (options.sharedConversation) {
+        if (!mode && db.prepare('SELECT 1 FROM tori_work_session LIMIT 1').get())
+          throw new Error('TORI_SHARED_WORKSPACE_MIGRATION_REQUIRED');
+        db.prepare("INSERT INTO tori_workspace_storage_mode VALUES (1, 'shared-conversation') ON CONFLICT(singleton) DO NOTHING").run();
+      } else if (mode) throw new Error('TORI_SHARED_WORKSPACE_REQUIRED');
+      db.exec('COMMIT');
+    } catch(error) {
+      db.exec('ROLLBACK');
+      throw error;
     }
+
   } catch (err) {
     db.close();
     throw err;
@@ -137,6 +162,25 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
         .map((row) => Object.freeze(row) as unknown as WorkSession));
     },
     resolveSession,
+    readResponder(actor: WorkspaceActor, scope: SessionScope) {
+      const session = resolveSession(actor, scope);
+      const row = db.prepare('SELECT profile_id AS profileId, revision FROM tori_session_responder WHERE session_id = ?').get(session.id);
+      return row ? { profileId: String(row.profileId), revision: Number(row.revision) } : { profileId: session.profileId, revision: 0 };
+    },
+    selectResponder(actor: WorkspaceActor, input: SessionScope & {
+      profileId: string; expectedRevision: number;
+    }) {
+      const session = resolveSession(actor, input);
+      if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) {
+        throw new WorkspaceError('INVALID_INPUT');
+      }
+      const next = identifier(input.profileId);
+      const result = input.expectedRevision === 0
+        ? db.prepare('INSERT INTO tori_session_responder VALUES (?, ?, 1) ON CONFLICT(session_id) DO NOTHING').run(session.id, next)
+        : db.prepare('UPDATE tori_session_responder SET profile_id = ?, revision = revision + 1 WHERE session_id = ? AND revision = ?')
+            .run(next, session.id, input.expectedRevision);
+      return result.changes === 1;
+    },
     resolveThread(actor: WorkspaceActor, scope: { workspaceId: string; threadId: string }): WorkSession {
       requireWorkspace(actor, scope.workspaceId);
       const row = typeof scope.threadId === 'string' && scope.threadId.length <= 128

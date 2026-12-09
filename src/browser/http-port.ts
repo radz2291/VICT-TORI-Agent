@@ -6,7 +6,8 @@ import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts'
 
 const endpoint = '/api/workspace';
 type Action = { action: 'select-model'; modelId: string; settingsRevision: number } |
-  { action: 'select-session' | 'select-agent'; id: string } |
+  { action: 'select-session'; id: string } |
+  { action: 'select-agent'; id: string;sessionId?:string;responderRevision?:number } |
   ({ action: 'send'; text: string } & Partial<TurnSendRequest>) | { action: 'stop' } | ({ action: 'native-conversation' } & NativeConversationRequest);
 export class WorkspaceDisconnected extends Error {
   constructor() { super('Workspace not connected'); this.name = 'WorkspaceDisconnected'; }
@@ -73,6 +74,7 @@ export function createHttpWorkspacePort(): WorkspacePort {
   };
   return {
     instructions: createInstructionsPort(disconnect),
+    agentInstructions: profileId=>createInstructionsPort(disconnect,profileId),
     providerConnections: createProviderConnectionsPort(disconnect),
     read: () => read(),
     subscribe(onView, onDisconnected, onReasoning) {
@@ -88,7 +90,7 @@ export function createHttpWorkspacePort(): WorkspacePort {
       };
     },
     selectSession: id => mutate({ action: 'select-session', id }),
-    selectAgent: id => mutate({ action: 'select-agent', id }),
+    selectAgent: (id,context) => mutate({ action: 'select-agent', id, ...context }),
     selectModel: (modelId, settingsRevision) => mutate({ action: 'select-model', modelId, settingsRevision }),
     send: (text,request) => mutate({ action: 'send', text, ...request }),
     stop: () => mutate({ action: 'stop' }),

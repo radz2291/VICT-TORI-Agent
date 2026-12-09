@@ -4,7 +4,7 @@ agents:
     id: tori.reviewer
     revision: "1"
     instructions:
-      id: tori.fixture.instructions
+      id: tori.reviewer.instructions
       revision: "1"
     memoryPolicy:
       id: tori.fixture.memory

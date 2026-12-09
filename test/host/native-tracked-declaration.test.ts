@@ -25,6 +25,7 @@ test('the offline native host executes both tracked Foundry profiles without gen
   const registry = new AgentProfileRegistry();
   registry.installArtifacts([
     { kind: 'instructions', id: 'tori.fixture.instructions', revision: '1', text: 'Synthetic qualification only. No live provider or external tools.' },
+    { kind: 'instructions', id: 'tori.reviewer.instructions', revision: '1', text: 'Review the user-visible conversation. Identify gaps and suggest improvements.' },
     { kind: 'memory-policy', id: 'tori.fixture.memory', revision: '1',
       config: { lastMessages: 4, workingMemory: { enabled: false }, semanticRecall: false } },
   ]);

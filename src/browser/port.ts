@@ -66,6 +66,7 @@ export interface WorkspaceView {
   agents: readonly { id: string; title: string }[];
   sessionId: string | null;
   agentId: string | null;
+  readonly responderRevision?:number;
   messages: readonly { id: string; role: 'user' | 'assistant'; text: string; author?: string; completion?: 'provider-output-limit' | 'provider-stream-dropped' }[];
   run: {
     id: string;
@@ -81,13 +82,14 @@ export interface TurnSendRequest {
 
 export interface WorkspacePort {
   readonly instructions?: InstructionsPort;
+  readonly agentInstructions?: (profileId:string)=>InstructionsPort;
   readonly providerConnections?: ProviderConnectionsPort;
   readonly dispatchNativeConversation?: NativeConversationDispatch;
   read(): Promise<WorkspaceView>;
   subscribe(onView: (view: WorkspaceView) => void, onDisconnected?: () => void,
     onReasoning?: (frame:BrowserReasoningFrame|null)=>void): () => void;
   selectSession(id: string): Promise<void>;
-  selectAgent(id: string): Promise<void>;
+  selectAgent(id: string, context?:{sessionId:string;responderRevision:number}): Promise<void>;
   selectModel?(id: string, revision: number): Promise<void>;
   /** Resolves on admission, not after the response. */
   send(text: string, request?:TurnSendRequest): Promise<void>;

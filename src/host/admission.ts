@@ -8,6 +8,7 @@ export interface SessionBinding {
   readonly workspaceId: string;
   readonly threadId: string;
   readonly profileId: string;
+  readonly responderRevision?: number;
 }
 
 export interface MountBinding {
@@ -72,7 +73,7 @@ function toolKey(tool: Tool): string {
 
 function sameSession(a: SessionBinding, b: SessionBinding | undefined): boolean {
   return b !== undefined && a.id === b.id && a.workspaceId === b.workspaceId &&
-    a.threadId === b.threadId && a.profileId === b.profileId;
+    a.threadId === b.threadId && a.profileId === b.profileId && a.responderRevision === b.responderRevision;
 }
 
 /**
@@ -136,7 +137,7 @@ export function createToriAdmissionResolver(inputs: ToriAdmissionInputs): AgentT
     const authorized = await inputs.authorizeSession(request.actor, request.threadId);
     if (!authorized || authorized.threadId !== request.threadId) return;
     const session = Object.freeze({id:authorized.id,workspaceId:authorized.workspaceId,
-      threadId:authorized.threadId,profileId:authorized.profileId});
+      threadId:authorized.threadId,profileId:authorized.profileId,responderRevision:authorized.responderRevision});
     const binding = await readBinding(request, session);
     if (!binding) return;
     const executor = await inputs.prepareExecutor(binding, session);

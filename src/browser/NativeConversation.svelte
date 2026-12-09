@@ -54,7 +54,8 @@
   });
 
   const denied = { ok: false, code: 'CONVERSATION_ACTION_UNAVAILABLE' };
-  let scopeKey = $derived(JSON.stringify([release?.applicationVersion, release?.selectionOccurrence, release?.conversationSourceDigest, projection?.sessionId, agentId]));
+  let documentKey = $derived(JSON.stringify([release?.applicationVersion, release?.selectionOccurrence, release?.conversationSourceDigest, projection?.sessionId]));
+  let scopeKey = $derived(JSON.stringify([documentKey, agentId]));
   // Scope pending state to this Conversation occurrence. A response from an old
   // scope cannot unlock the current composer.
   const pendingScopes = new SvelteSet<string>();
@@ -152,7 +153,7 @@
 </script>
 
 {#if selected}
-  {#key scopeKey}
+  {#key documentKey}
     {#if modelUnavailableAt===scopeKey}<p role="alert">That model is no longer available for this message. Your draft is still here. Choose a model again, or use your default.</p>{/if}
     {#if oversizedAt===scopeKey}<p role="alert">This message is too large to send. Your draft is unchanged. Split it into smaller messages.</p>{/if}
     <DocumentHost

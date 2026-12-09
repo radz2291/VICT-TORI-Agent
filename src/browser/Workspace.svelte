@@ -40,6 +40,7 @@
     const accept = (next: WorkspaceView) => {
       if (!mounted || disconnected || (view && next.revision <= view.revision)) return;
       if (view?.sessionId !== next.sessionId) { draft = ''; oneMessageChoice=undefined; }
+      else if(view?.agentId!==next.agentId) oneMessageChoice=undefined;
       if(next.run?.id!==view?.run?.id||next.run?.phase!=='running')reasoning=undefined;
       if (next.nativeConversation !== undefined) nativeConversationRequired = true;
       view = next;
@@ -71,7 +72,9 @@
   function select(kind: 'agent' | 'session', id: string) {
     const host = port;
     if (!host || !id) return;
-    void request(() => kind === 'agent' ? host.selectAgent(id) : host.selectSession(id), 'Could not change the selection.');
+    const context=view?.sessionId&&view.responderRevision!==undefined
+      ? {sessionId:view.sessionId,responderRevision:view.responderRevision}:undefined;
+    void request(() => kind === 'agent' ? host.selectAgent(id,context) : host.selectSession(id), 'Could not change the selection.');
   }
   function send(text: string) {
     const host = port;
@@ -168,6 +171,8 @@
         {#if hasSettings && openedEnvironment}
           <div class="settings-page" hidden={!showEnvironment}>
             <Environment active={showEnvironment} providerConnections={port.providerConnections} port={port.instructions}
+              agentProfiles={view.responderRevision===undefined?undefined:view.agents}
+              agentInstructions={view.responderRevision===undefined?undefined:port.agentInstructions}
               modelSelection={view.modelSelection} selectModel={port.selectModel} simulated={view.qualificationMode === 'synthetic'} />
             {#if view.qualificationMode}<p class="preview-note">{view.qualificationMode === 'synthetic' ? 'Local test workspace. Replies use a simulated provider.' : 'Local test workspace. Connections and chats belong to this preview.'}</p>{/if}
           </div>
@@ -175,7 +180,7 @@
         <div class="chat-page" class:setup-required={setupRequired} class:chat-empty={!view.messages.length} hidden={showEnvironment}>
           {#if view.agents.length > 1}
             <div class="agent-controls">
-              <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending}>
+              <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending || (view.responderRevision!==undefined && running)}>
                 <Select.Trigger aria-label="Agent" class="chat-picker">
                   <span class="picker-meta">Agent</span><span class="picker-value">{agent?.title ?? 'Choose agent'}</span>
                   <ChevronDown size={14} aria-hidden="true" />

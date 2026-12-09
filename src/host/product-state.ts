@@ -16,6 +16,7 @@ type SettingsOptions=Parameters<typeof createOwnerSettings>[0];
 export function openToriProductState(options:{
   readonly directory:string;
   readonly ownerActorId:string;
+  readonly sharedConversation?:boolean;
   readonly vaultKey:Uint8Array;
   readonly catalog:SettingsCatalog;
   readonly probe?:SettingsOptions['probe'];
@@ -44,7 +45,7 @@ export function openToriProductState(options:{
   let vault:ReturnType<typeof openCredentialVault>|undefined;
   try{
     vault=openCredentialVault(credentialsPath,{key:options.vaultKey});
-    workspace=openWorkspaceStore(workspacePath,{ownerActorId:options.ownerActorId});
+    workspace=openWorkspaceStore(workspacePath,{ownerActorId:options.ownerActorId,sharedConversation:options.sharedConversation});
     settingsDatabase=new DatabaseSync(settingsPath);
     const abc=workspace;
     const credentials=vault;
@@ -55,6 +56,7 @@ export function openToriProductState(options:{
       ...(options.probe===undefined?{}:{probe:options.probe}), ...(options.normalizeEndpoint?{normalizeEndpoint:options.normalizeEndpoint}:{}),
       ...(options.onRemove===undefined?{}:{onRemove:options.onRemove}),
     });
+    const perAgent=new Map<string, ReturnType<typeof createOwnerSettings>>();
     let closed=false;
     function assertOwner(actor:WorkspaceActor){
       if(closed||actor.actorId!==personal.ownerActorId) throw new Error('TORI_STATE_SCOPE_DENIED');
@@ -64,6 +66,23 @@ export function openToriProductState(options:{
         assertOwner(actor);
         return Object.freeze({workspace:personal,settings,
           listSessions:()=>{assertOwner(actor);return abc.listSessions(actor,personal.id);},
+          readResponder:(sessionId:string)=>{assertOwner(actor);return abc.readResponder(actor,{workspaceId:personal.id,sessionId});},
+          selectResponder:(sessionId:string,profileId:string,expectedRevision:number)=>{
+            assertOwner(actor);return abc.selectResponder(actor,{workspaceId:personal.id,sessionId,profileId,expectedRevision});
+          },
+          agentInstructions(profileId:string){
+            assertOwner(actor);
+            if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(profileId)) throw new Error('TORI_PROFILE_UNAVAILABLE');
+            let scoped=perAgent.get(profileId);
+            if(!scoped){
+              scoped=createOwnerSettings({
+                repository:createSqliteSettingsRepository(metadata,personal.id+':agent:'+profileId),
+                credentials,catalog:{routes:[],modes:[]},
+              });
+              perAgent.set(profileId,scoped);
+            }
+            return scoped;
+          },
           resolveThread:(threadId:string)=>{assertOwner(actor);return abc.resolveThread(actor,{workspaceId:personal.id,threadId});},
           createSession:(profileId:string,title:string)=>{assertOwner(actor);return abc.createSession(actor,{workspaceId:personal.id,profileId,title});},
         });

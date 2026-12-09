@@ -94,15 +94,17 @@ const switchModels = Object.freeze(['switch-a','switch-b'] as const);
 const switchRouteId = 'offline-switch-catalog';
 const switchMode = 'offline-switch-no-tools';
 const offlineInstructions = 'Synthetic qualification only. No live provider or external tools.';
+const reviewerInstructions = 'Review the user-visible conversation. Identify gaps and suggest improvements.';
 
-function createFixtureRegistry(instructions:string,toolQualification=false){
+function createFixtureRegistry(instructions:string,toolQualification=false,sharedConversation=false){
   const registry=new AgentProfileRegistry(toolQualification?{
     resolveCapabilityRevision:(id,revision)=>fixtureTools.some(tool=>tool.id===id&&tool.revision===revision),
   }:undefined);
   registry.installArtifacts([
     {kind:'instructions',...common.instructions,text:instructions},
+    {kind:'instructions',id:'tori.reviewer.instructions',revision:'1',text:reviewerInstructions},
     {kind:'memory-policy',...common.memoryPolicy,
-      config:{lastMessages:4,workingMemory:{enabled:false},semanticRecall:false}},
+      config:{lastMessages:sharedConversation?false:4,workingMemory:{enabled:false},semanticRecall:false}},
   ]);
   return registry;
 }
@@ -172,6 +174,7 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
 }
 
 async function prepareMount(context:{
+  sharedConversation?:boolean;
   appId:string; alias:string; agents:readonly {id:string; title:string}[];
   route:Route; instructions:string; build:ReturnType<typeof checked>;
   installed?:ReturnType<typeof prepareInstalledConversation>;
@@ -188,7 +191,7 @@ async function prepareMount(context:{
     throw new Error('TORI_FIXTURE_DECLARATION_MISMATCH');
   }
   const refs=candidate.assembly.agents.map(({id,revision})=>({id,revision}));
-  const registry=createFixtureRegistry(instructions,context.toolQualification);
+  const registry=createFixtureRegistry(instructions,context.toolQualification,context.sharedConversation);
   const activations=candidate.assembly.agents.map(profile=>{
     registry.registerProfile(profile);
     return registry.activateAgentProfile({id:profile.id,revision:profile.revision});
@@ -326,6 +329,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
   adapters:readonly OwnerProviderAdapter[];
   modeId:string;
   providerApprovedSummary?:PlanSummary;
+  sharedConversation?:boolean;
 }){
   const seen=new Set<string>();
   for(const adapter of options.adapters){
@@ -338,7 +342,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
     provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
   },{ownerConfig:{adapters:Object.freeze(options.adapters.map(adapter=>Object.freeze({...adapter,
     models:Object.freeze(adapter.models.map(model=>Object.freeze({id:model.id}))),
-  }))),modeId:options.modeId}},true,undefined,options.providerApprovedSummary);
+  }))),modeId:options.modeId,sharedConversation:options.sharedConversation}},true,undefined,options.providerApprovedSummary);
 }
 
 /** No provider network access; exercises the same host registry as the ordinary route. */
@@ -356,7 +360,7 @@ export function openNativeProviderConfigurationQualification(options:RuntimeOpti
 }
 
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
-  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string}>;
+  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean}>;
   readonly observeDispatch?: (modelId:string)=>void;
 },nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary,toolQualification=false){
   const plan=route.createModel!==undefined;
@@ -366,11 +370,12 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const ownerId=plan?'tori.qualification.owner':nativeConversation?'tori.native.owner':'tori.fixture.owner';
   const database=plan?'plan-control.sqlite':switchProof?'switch-control.sqlite':'fixture-control.sqlite';
   const ownerConfig=switchProof?.ownerConfig;
+  const shared=ownerConfig?.sharedConversation===true;
   const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));
   const modeId=ownerConfig?.modeId??switchMode;
   const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
   const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
-    ownerActorId:ownerId,catalog:switchProof?{
+    ownerActorId:ownerId,sharedConversation:shared,catalog:switchProof?{
       routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel,normalizeEndpoint})=>({id:routeId,models,label,probesWithModel,customEndpoint:!!normalizeEndpoint})):
         [{id:switchRouteId,models:switchModels.map(id=>({id}))}],
       modes:[{id:modeId,capabilities:[]},...(toolQualification?[{id:toolMode,capabilities:toolGrant}]:[])],
@@ -404,7 +409,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     }}):undefined;
     const native=await prepareMount({
       appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
-      agents,route,build,installed,toolQualification,instructions:plan?planInstructions:activeInstructions,
+      agents,route,build,installed,toolQualification,sharedConversation:shared,instructions:plan?planInstructions:activeInstructions,
     });
     const controlPath=join(options.directory,database);
     const previous=lstatSync(controlPath,{throwIfNoEntry:false});
@@ -415,7 +420,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       dataDir:options.directory,retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
     });
     const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:dedicated.store,actorId:ownerId});
-    const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:ownerId,threadCoordinator,includeCompletionState:true});
+    const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:ownerId,threadCoordinator,includeCompletionState:true,includeSharedConversationIdentity:shared});
     const actorRecord={actorId:ownerId,status:'active' as const,roles:[],createdAt:Date.now(),
       scopes:nativeConversation?['agent.turn.start','agent.turn.cancel','run.read']:['agent.turn.start','run.read']};
     const existingActor=await stores.actors.get(ownerId);
@@ -437,12 +442,49 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         });
       }
     }
-    const selectedSessions=agents.map(agent=>{
+    const selectedSessions=(shared?[agents[0]!]:agents).map(agent=>{
       const matches=owner.listSessions().filter(s=>s.profileId===agent.id);
       if(matches.length>1) throw new Error('TORI_FIXTURE_STATE_DENIED');
       return matches[0]??owner.createSession(agent.id,agent.title+' workspace');
     });
+    // Preserve existing conversations and their IDs when opting in.
+    if(shared) for(const existing of owner.listSessions()) {
+      if(!selectedSessions.some(session=>session.id===existing.id)) selectedSessions.push(existing);
+    }
     const sessionById=new Map(selectedSessions.map(session=>[session.id,session]));
+    const availableProfile=(id:string)=>agents.some(a=>a.id===id) &&
+      readMount()?.agentActivations.some(a=>a.id===id) === true;
+    function participantInstructions(profileId:string){
+      if(!shared||!availableProfile(profileId))throw new Error('TORI_PROFILE_UNAVAILABLE');
+      return owner.agentInstructions(profileId);
+    }
+    async function settledTranscript(sessionId:string):Promise<FixtureMessage[]> {
+      const session=requireSession(sessionId);
+      const conversationId=conversationIdForThreadId(session.threadId);
+      if(!conversationId)throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+      const archived=await exportPort.exportConversationThread(conversationId);
+      if(!archived)return [];
+      if(archived.actorId!==actor.actorId||archived.conversationId!==conversationId)throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+      const receipts = new Map<string, Awaited<ReturnType<typeof service.getTurn>>>();
+      const messages:FixtureMessage[]=[];
+      for(const row of archived.messages){
+        if((row.role!=='user'&&row.role!=='assistant')||!row.text)continue;
+        const pin=row.sharedConversation;
+        if(!pin)continue;
+        let receipt=receipts.get(pin.turnId);
+        if(!receipt){
+          try{receipt=await service.getTurn(actor,pin.turnId);}catch{continue;}
+          receipts.set(pin.turnId,receipt);
+        }
+        const label=agents.find(agent=>agent.id===pin.participantId)?.title;
+        if(!label||receipt.status!=='completed'||receipt.threadId!==session.threadId||
+           receipt.agentProfileVersion!==pin.agentProfileVersion||
+           receipt.admission?.activationVersion!==pin.activationVersion)continue;
+        messages.push({id:session.id+':'+row.seq,role:row.role,text:row.text,
+          ...(row.role==='assistant'?{author:label}:{})});
+      }
+      return messages;
+    }
     const planSummary=(liveSelection||ownerConfig)&&summary?createPlanSummaryPort({...summary,resolveWorkspaceId(turn){
       if(turn.actorId!==actor.actorId)return;
       try{
@@ -590,9 +632,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       if(!permittedTools)return;
       return prepareExecutionVariant({
         ...input,parent:activation,route:appliedRoute,
-        policy:{revision:'1',settingsRevision:String(effective.settingsRevision),activeRoute:appliedRoute,
+        policy:{revision:shared?input.choice.policyRevision:'1',settingsRevision:String(effective.settingsRevision),activeRoute:appliedRoute,
           behaviorModes:[effective.selection.modeId],permittedTools},
-        appliedInstructions:effective.appliedInstructions,createRegistry:()=>createFixtureRegistry(activeInstructions,toolQualification),
+                appliedInstructions:shared
+          ? (input.choice.appliedInstructionsRevision===undefined?undefined:
+              await participantInstructions(input.session.profileId).readAppliedInstructions(input.choice.appliedInstructionsRevision))
+          : effective.appliedInstructions,
+        createRegistry:()=>createFixtureRegistry(activeInstructions,toolQualification,shared),
       })?.activation;
     }
     async function readSelection(requester:Parameters<ToriAdmissionInputs['readSelection']>[0],
@@ -619,7 +665,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const {effective,route:appliedRoute}=configured;
         const permittedTools=modeTools(effective.selection.modeId,session.profileId);
         if(!permittedTools)return;
-        return {selectionId:selectionId?.startsWith('once.')?selectionId:'switch.'+session.id,settingsRevision:String(effective.settingsRevision),policyRevision:'1',
+                const profileSettings=shared?await participantInstructions(session.profileId).view():undefined;
+        return {selectionId:selectionId?.startsWith('once.')?selectionId:'switch.'+session.id,settingsRevision:String(effective.settingsRevision),
+          policyRevision:shared?'1.'+session.responderRevision+'.'+profileSettings!.revision:'1',
+          ...(profileSettings?.appliedInstructionsRevision===undefined?{}:{appliedInstructionsRevision:profileSettings.appliedInstructionsRevision}),
           profileId:session.profileId,targetActivationVersion:activation.activationVersion,executionVariant:true as const,
           providerConnectionId:appliedRoute.providerConnectionId,providerId:appliedRoute.providerId,
           modelId:appliedRoute.modelId,behaviorMode:effective.selection.modeId,requestedTools:effective.selection.tools,permittedTools};
@@ -636,7 +685,11 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         if(requester.actorId!==actor.actorId) return;
         try {
           const session=owner.resolveThread(threadId);
-          return sessionById.has(session.id)?session:undefined;
+          if(!sessionById.has(session.id))return;
+          if(!shared)return session;
+          const responder=owner.readResponder(session.id);
+          if(!availableProfile(responder.profileId))return;
+          return {...session,profileId:responder.profileId,responderRevision:responder.revision};
         } catch { return; }
       },
       readSelection,
@@ -694,6 +747,17 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               ...(planSummary?.binding.route.provider===binding.providerId&&
                 planSummary.binding.route.model===binding.modelId?{providerSummary:planSummary.binding}:{}),
               agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
+                ...(shared?{sharedConversation:{
+                  participantId:session.profileId,
+                  async readPublicMessages(request){
+                    if(request.actorId!==actor.actorId||request.threadId!==session.threadId)
+                      throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+                    const turn=await service.getTurn(actor,request.turnId);
+                    if(turn.threadId!==session.threadId||turn.admission?.activationVersion!==derived.activationVersion||
+                       turn.status!=='running')throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+                    return (await settledTranscript(session.id)).map(({role,text})=>({role,content:text}));
+                  },
+                }}:{}),
                 modelFactory(pin){
                   if(pin.id!==modelPin.id||pin.revision!==modelPin.revision||pin.provider!==modelPin.provider||
                     pin.routerModel!==modelPin.routerModel||pin.providerCredentialVar!==undefined)
@@ -764,7 +828,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           const session=requireSession(sessionId);
           const state=await owner.settings.view();
           const configured=await ownerRoute(state.revision);
-          return !!configured && modeTools(configured.effective.selection.modeId,session.profileId)!==undefined;
+          return !!configured && modeTools(configured.effective.selection.modeId,shared?owner.readResponder(session.id).profileId:session.profileId)!==undefined;
         },
       }:{}),
       ...(planSummary?{subscribeReasoning:planSummary.subscribe}:{}),
@@ -780,7 +844,19 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         setInstructions:(revision:number,instructions:string)=>owner.settings.setInstructions(revision,instructions),
         ...(liveSelection||switchProof?.ownerConfig?{applyInstructions:(revision:number)=>owner.settings.applyInstructions(revision)}:{}),
       }),
-      sessions:()=>selectedSessions.map(({id,profileId,title})=>({id,profileId,title})),
+            ...(shared?{
+        listAgentInstructions:()=>agents.filter(agent=>availableProfile(agent.id)),
+        agentInstructions:participantInstructions,
+        async selectResponder(sessionId:string,profileId:string,expectedRevision:number){
+          requireSession(sessionId);
+          if(!availableProfile(profileId)||!owner.selectResponder(sessionId,profileId,expectedRevision))
+            throw new Error('TORI_RESPONDER_UNAVAILABLE');
+        },
+      }:{}),
+      sessions:()=>selectedSessions.map(({id,profileId,title})=>{
+        const responder=shared?owner.readResponder(id):undefined;
+        return {id,profileId:responder?.profileId??profileId,title,responderRevision:responder?.revision};
+      }),
       modelSwitch:switchProof?Object.freeze({
         async select(expected:number,modelId:typeof switchModels[number]){
           if(closed || !switchModels.includes(modelId)) throw new Error('TORI_SWITCH_QUALIFICATION_DENIED');
@@ -819,6 +895,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         })());
       },
       async history(sessionId:string):Promise<FixtureMessage[]> {
+        if(shared)return track(settledTranscript(sessionId));
         const session=requireSession(sessionId);
         return track((async()=>{
           const conversationId=conversationIdForThreadId(session.threadId);

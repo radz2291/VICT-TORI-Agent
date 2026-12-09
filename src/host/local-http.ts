@@ -22,7 +22,8 @@ const TYPES: Record<string, string> = {
 };
 const nonce = () => randomBytes(32).toString('base64url');
 
-type Action = { action: 'select-session' | 'select-agent'; id: string }
+type Action = { action: 'select-session'; id: string } |
+  {action:'select-agent';id:string;context?:{sessionId:string;responderRevision:number}}
   | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' }
   | { action: 'native-conversation'; request: NativeConversationRequest }
   | { action: 'select-model'; modelId:string;settingsRevision:number };
@@ -46,6 +47,11 @@ function actionFrom(input: unknown): Action | undefined {
       typeof obj.requestId==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(obj.requestId)) {
     return {action:'send',text:obj.text,request:{sessionId:obj.sessionId,requestId:obj.requestId}};
   }
+  if(obj.action==='select-agent'&&keys.length===4&&typeof obj.id==='string'&&obj.id.length<=128&&
+     /^[a-zA-Z0-9_.:-]+$/.test(obj.id)&&typeof obj.sessionId==='string'&&obj.sessionId.length<=128&&
+     /^[a-zA-Z0-9_.:-]+$/.test(obj.sessionId)&&typeof obj.responderRevision==='number'&&
+     Number.isSafeInteger(obj.responderRevision)&&obj.responderRevision>=0)
+    return {action:'select-agent',id:obj.id,context:{sessionId:obj.sessionId,responderRevision:obj.responderRevision}};
   if (keys.length !== 2) return;
   if ((obj.action === 'select-session' || obj.action === 'select-agent')
       && typeof obj.id === 'string' && obj.id.length <= 128 && /^[a-zA-Z0-9_.:-]+$/.test(obj.id)) {
@@ -120,6 +126,13 @@ export interface LocalWorkspacePort extends WorkspacePort {
     Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
 }
 
+type LocalInstructionsState = {revision:number;instructions:string;appliedInstructionsRevision?:number};
+interface LocalInstructionsSettings {
+  view():Promise<LocalInstructionsState>;
+  setInstructions(revision:number,instructions:string):Promise<LocalInstructionsState>;
+  applyInstructions?(revision:number):Promise<LocalInstructionsState>;
+}
+
 /** Trusted local launcher: never publish the returned bootstrap URL. */
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
@@ -129,11 +142,8 @@ export async function startLocalWorkspaceServer(options: {
   inspectNative?: () => Promise<NativeInspectionResult>;
   createWorkspacePort: (sessionId: string) => LocalWorkspacePort | Promise<LocalWorkspacePort>;
   // Explicit narrow owner port, not the settings repository or credential vault.
-  instructions?: {
-    view(): Promise<{revision:number;instructions:string;appliedInstructionsRevision?:number}>;
-    setInstructions(revision:number,instructions:string): Promise<{revision:number;instructions:string;appliedInstructionsRevision?:number}>;
-    applyInstructions?(revision:number): Promise<{revision:number;instructions:string;appliedInstructionsRevision?:number}>;
-  };
+  instructions?: LocalInstructionsSettings;
+  agentInstructions?: (profileId:string)=>LocalInstructionsSettings;
   port?: number;
 }) {
   if (!isAbsolute(options.assetsDir)) throw new Error('TORI_ASSETS_UNAVAILABLE');
@@ -222,8 +232,17 @@ export async function startLocalWorkspaceServer(options: {
       return;
     }
 
-    if ((raw === '/api/environment/instructions' || raw === '/api/environment/instructions/apply') && options.instructions) {
-      const settings = options.instructions;
+    const profileInstructionsPath=/^\/api\/environment\/agents\/([A-Za-z0-9._:-]{1,128})\/instructions(?:\/apply)?$/u.exec(raw);
+    if(profileInstructionsPath || raw === '/api/environment/instructions' || raw === '/api/environment/instructions/apply') {
+      let settings=options.instructions;
+      if(profileInstructionsPath){
+        try{settings=options.agentInstructions?.(profileInstructionsPath[1]!);}
+        catch{respond(res,404,{error:'NOT_FOUND'});return;}
+      } else if(options.agentInstructions && req.method!=='GET'){
+        respond(res,404,{error:'NOT_FOUND'});return;
+      }
+      if(!settings){respond(res,404,{error:'NOT_FOUND'});return;}
+
       const isApply = raw.endsWith('/apply');
       if (isApply && !settings.applyInstructions) { respond(res, 404, { error: 'NOT_FOUND' }); return; }
       const project = ({revision,instructions,appliedInstructionsRevision}:Awaited<ReturnType<typeof settings.view>>) => ({
@@ -327,7 +346,7 @@ export async function startLocalWorkspaceServer(options: {
         if (!action) { res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_ACTION' }); return; }
         switch (action.action) {
           case 'select-session': await port.selectSession(action.id); break;
-          case 'select-agent': await port.selectAgent(action.id); break;
+          case 'select-agent': await port.selectAgent(action.id,action.context); break;
           case 'select-model':
             if (!port.selectModel) {respond(res,409,{error:'MODEL_SELECTION_UNAVAILABLE'});return;}
             try { await port.selectModel(action.modelId,action.settingsRevision); }

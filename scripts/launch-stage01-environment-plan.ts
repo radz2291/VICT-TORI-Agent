@@ -14,8 +14,10 @@ import {createWorkspacePorts} from '../src/host/workspace-projection.ts';
 import {openWindowsQualificationWorkspace} from '../src/host/windows-qualification-workspace.ts';
 
 const persistent=process.argv[2]==='--local-owner-restart-qualification';
-const summaryEnabled=process.argv[3]==='--provider-approved-summary';
-if((process.argv.length!==3&&!(process.argv.length===4&&summaryEnabled))||
+const switches=process.argv.slice(3);
+const summaryEnabled=switches.includes('--provider-approved-summary');
+const sharedConversation=switches.includes('--shared-conversation');
+if(new Set(switches).size!==switches.length||switches.some(flag=>flag!=='--provider-approved-summary'&&flag!=='--shared-conversation')||
   (!persistent&&process.argv[2]!=='--local-owner-consent-qualification'))
   throw new Error('TORI_EXPLICIT_PLAN_QUALIFICATION_REQUIRED');
 const varDir=fileURLToPath(new URL('../var/',import.meta.url));
@@ -36,12 +38,12 @@ const provider=createChatGptPlanProvider(providerApprovedSummary?{createModel:op
   })}:{});
 mkdirSync(varDir,{recursive:true,mode:0o700});
 const {directory,key}=persistent
-  ?openWindowsQualificationWorkspace(varDir,'environment-plan-restart-qualification')
+  ?openWindowsQualificationWorkspace(varDir,sharedConversation?'shared-conversation-restart-qualification':'environment-plan-restart-qualification')
   :{directory:mkdtempSync(join(varDir,'environment-plan-qualification-')),key:randomBytes(32)};
 let runtime:Awaited<ReturnType<typeof openOwnerConfiguredNativeConversation>>;
 try{
   runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey:key,
-    adapters:[createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),provider.adapter],modeId:'chat-only',
+    adapters:[createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),provider.adapter],modeId:'chat-only',sharedConversation,
     ...(providerApprovedSummary?{providerApprovedSummary}:{}),
   });
 }finally{key.fill(0);}
@@ -53,6 +55,7 @@ try{
   });
   const server=await startLocalWorkspaceServer({
     assetsDir:join(varDir,'browser-product-review'),instructions:runtime.instructions,
+    agentInstructions:runtime.agentInstructions,
     providerConnections:runtime.providerConnections,providerSignIn:signIn,inspectNative:runtime.inspectNative,
     createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'chatgpt-plan',
       installedConversation:runtime.installedConversation}),
