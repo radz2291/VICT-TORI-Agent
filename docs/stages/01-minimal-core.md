@@ -63,3 +63,11 @@ Record each relevant Tori, VICT and Mastra bound and classify it under D11. Stag
 ## Handoff boundary
 
 One stage owner carries this slice through candidate, verification and bounded fixes. If the public VICT path needs an amendment, commit it upstream and test the packaged change from Tori. Keep product-specific scope in Tori. Submit the exact revisions and stop at Stage 01 review.
+
+### Thinking summaries in the conversation
+
+While an eligible model is responding, show its provider-approved summary incrementally in the stock VICT Thinking presentation. A successful final reply must keep its own Thinking summary directly with it in the transcript. A later turn, selecting another conversation and returning, or opening Settings must not detach, replace, or erase that reply's summary within the same open tab. Match by exact authorized chat and reply identity, not by message order. Use a quiet disclosure where the installed stock controls support it. Copying the answer copies only the answer.
+
+This revision does not authorize storing raw reasoning or treating summaries as model input. The existing no-persistence rule remains: completion retains only the approved text already delivered to this tab in memory. No disk, local storage, logs, receipts, model history, export, or other viewers; reload/reopen does not restore it. Retention after reopen is a separate decision and must be specified before changing that boundary. Stop and interrupted, failed, or unauthorized turns do not get a retained summary. A provider that sends none shows no empty Thinking disclosure.
+
+Verify with an eligible live connection: see real summary text update before the final answer; finish the turn and reopen its Thinking disclosure; send a later reply and confirm both summaries are attached only to their own replies; switch chats and back; confirm that Stop, a provider without a summary, and reload do not falsely display or recreate Thinking text.
