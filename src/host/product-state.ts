@@ -1,6 +1,7 @@
 import { lstatSync, mkdirSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { assertDedicatedDeletionStartup,type DedicatedDeletionStartupPermit } from './dedicated-deletion-startup.ts';
 import { createOwnerSettings, type SettingsCatalog } from '../settings/owner-settings.ts';
 import { createSqliteSettingsRepository } from '../settings/sqlite-settings-repository.ts';
 import { openWorkspaceStore, type ChatMetadataMutation, type WorkspaceActor } from '../workspace/store.ts';
@@ -18,6 +19,7 @@ export function openToriProductState(options:{
   readonly directory:string;
   readonly ownerActorId:string;
   readonly sharedConversation?:boolean;
+  readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
   readonly vaultKey:Uint8Array;
   readonly catalog:SettingsCatalog;
   readonly probe?:SettingsOptions['probe'];
@@ -32,6 +34,7 @@ export function openToriProductState(options:{
      (process.platform!=='win32'&&(directory.mode&0o077)!==0)) {
     throw new Error('TORI_STATE_DIRECTORY_INVALID');
   }
+  assertDedicatedDeletionStartup(dir,options.dedicatedDeletionStartup,options.sharedConversation===true);
   function dbPath(name:string){
     const p=join(dir,name);
     const file=lstatSync(p,{throwIfNoEntry:false});

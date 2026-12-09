@@ -1,3 +1,4 @@
+import type { DedicatedDeletionStartupPermit } from './dedicated-deletion-startup.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, lstatSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -265,6 +266,7 @@ export interface FixtureMessage {
 interface RuntimeOptions {
   readonly directory:string;
   readonly vaultKey:Uint8Array;
+  readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
   /** Synthetic test barrier. The actual turn cancellation signal must reach the model. */
   readonly beforeStream?:(profileId:string,signal:AbortSignal|undefined)=>Promise<void>;
 }
@@ -417,7 +419,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const modeId=ownerConfig?.modeId??switchMode;
   const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
   const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
-    ownerActorId:ownerId,sharedConversation:shared,catalog:switchProof?{
+    ownerActorId:ownerId,sharedConversation:shared,dedicatedDeletionStartup:options.dedicatedDeletionStartup,catalog:switchProof?{
       routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel,normalizeEndpoint})=>({id:routeId,models,label,probesWithModel,customEndpoint:!!normalizeEndpoint})):
         [{id:switchRouteId,models:switchModels.map(id=>({id}))}],
       modes:[{id:modeId,capabilities:[]},...(toolQualification?[{id:toolMode,capabilities:toolGrant}]:[])],
