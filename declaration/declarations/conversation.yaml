@@ -68,6 +68,9 @@ documents:
         definitionId: vict.ai.prompt-input
         revision: "3"
         props:
+          placeholder:
+            type: ref
+            path: state.composerPlaceholder
           value:
             type: ref
             path: state.message
@@ -128,6 +131,10 @@ documents:
             setState:
               key: modelSelection
     localState:
+      composerPlaceholder:
+        key: composerPlaceholder
+        type: string
+        initial: Write a message.
       message:
         key: message
         type: string

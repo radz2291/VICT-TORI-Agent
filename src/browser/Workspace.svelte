@@ -201,7 +201,7 @@
                 ? native.projection : undefined}
               <NativeConversation release={native?.release} document={native?.document} {projection}
                 agentId={view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
-                oneMessageModels={view.oneMessageModels} onModelChoice={choice => oneMessageChoice = choice}
+                oneMessageModels={view.oneMessageModels} onModelChoice={choice => oneMessageChoice = choice} {setupRequired}
                 onModelUsed={choice=>{if(oneMessageChoice?.id===choice.id&&oneMessageChoice.settingsRevision===choice.settingsRevision)oneMessageChoice=undefined;}} />
             {:else}
               <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'How can I help?' : 'Choose a conversation to begin.'}>
@@ -312,8 +312,13 @@
   .thread :global(.vict-ai-empty){margin:clamp(1rem,14vh,8rem) auto 0;padding:.75rem;color:var(--ink);font-weight:650;font-size:clamp(1.6rem,5vw,2.35rem);letter-spacing:-.05em}
   .thread :global(.vict-ai-composer){border-color:#d9ddd4;border-radius:1rem;background:var(--paper);box-shadow:0 4px 18px #2527220b}
   .thread :global(.tori-inline-model){min-width:0;max-width:100%}
-  .thread :global(.tori-inline-model button[aria-haspopup="menu"]){max-width:min(27rem,calc(100vw - 7rem));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .thread :global(.tori-inline-model button[aria-haspopup="menu"] svg){flex:none}
+  .thread :global(.tori-inline-model button[data-ui-part="model-trigger"]){
+    display:block;position:relative;max-width:min(23rem,calc(100vw - 6.5rem));overflow:hidden;text-align:start;
+    text-overflow:ellipsis;white-space:nowrap;padding-inline-end:1.85rem
+  }
+  .thread :global(.tori-inline-model button[data-ui-part="model-trigger"] svg){position:absolute;inset-inline-end:.57rem;top:50%;transform:translateY(-50%)}
+  :global([data-ui-node="model-selector"][data-ui-part="model-menu"]){width:min(22rem,calc(100vw - 2rem));max-width:calc(100vw - 2rem)}
+  :global([data-ui-node="model-selector"][data-ui-part="model-menu"] [data-dropdown-menu-radio-item]::before){display:none}
   .first-use{display:grid;justify-items:center;align-content:center;gap:.6rem;text-align:center;padding:.7rem}
   .first-use h2{margin:0;font-size:clamp(1.35rem,5vw,1.9rem);font-weight:650;letter-spacing:-.045em}
   .first-use p,.response-status p{margin:0}
@@ -343,6 +348,13 @@
   .preview-note,.workspace-message,.workspace-error{color:var(--muted);font-size:.88rem}
   .workspace-message,.workspace-error{margin:1rem 1.5rem}
   .tori-shell :global(:focus-visible){outline:2px solid #3d654c;outline-offset:2px}
+  /* A wrapped mobile header can be taller than its minimum. Let the actual
+     header consume space and give the transcript the only chat scrollport. */
+  @media(min-height:28rem){
+    .surface:has(>.chat-page:not([hidden])){height:100dvh;min-height:0}
+    .surface:has(>.chat-page:not([hidden])) .topbar{flex:none}
+    .chat-page{flex:1;min-height:0;height:auto}
+  }
   @media(max-width:700px){
     .tori-shell{grid-template-columns:minmax(0,1fr)}
     .sidebar{display:none}

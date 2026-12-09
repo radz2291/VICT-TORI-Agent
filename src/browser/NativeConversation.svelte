@@ -20,13 +20,14 @@
     readonly projection?: NativeConversationProjection;
     readonly agentId?: string | null;
     readonly modelChoice?: OneMessageModelChoice;
+    readonly setupRequired?: boolean;
     readonly oneMessageModels?: ModelSelectionView;
     readonly onModelChoice?: (choice: OneMessageModelChoice | undefined) => void;
     readonly onModelUsed?: (choice:OneMessageModelChoice)=>void;
     readonly hostDispatch?: NativeConversationDispatch;
   }
 
-  let { release, document, projection, agentId, hostDispatch, modelChoice, oneMessageModels, onModelChoice, onModelUsed }: Props = $props();
+  let { release, document, projection, agentId, hostDispatch, modelChoice, setupRequired, oneMessageModels, onModelChoice, onModelUsed }: Props = $props();
 
   const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1']);
   const descriptors = aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision));
@@ -78,10 +79,11 @@
   const chosen = $derived(modelChoice?.settingsRevision === oneMessageModels?.revision
     ? oneMessageModels?.models.find(item => item.id === modelChoice?.id) : undefined);
   const modelData = $derived(JSON.stringify({ version:1, models:[
-    { id:'default', label:defaultTitle ? 'Default · ' + defaultTitle : 'Use workspace default', group:'Workspace default' },
+    { id:'default', label:defaultTitle ? 'Default · ' + defaultTitle : 'Use workspace default', group:'' },
     ...(oneMessageModels?.models.map(item => ({ id:item.id, label:'Next reply · ' + item.title, group:'This message only' })) ?? []),
   ] }));
   let stateValues = $derived({
+    composerPlaceholder:setupRequired ? 'Draft a message; set up a model to send.' : 'Write a message.',
     modelOptions:modelData,
     modelSelection:modelChoice ? chosen?.id ?? 'Choose model again' : 'default',
     modelVisible:!!(oneMessageModels?.models.length || modelChoice),

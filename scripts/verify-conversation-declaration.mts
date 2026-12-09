@@ -48,7 +48,7 @@ export async function verifyConversationDeclaration(metadataFile: string) {
     assert.deepEqual(plan.extensions.map(({ extensionId, revision }) => extensionId + '@' + revision).sort(),
       ['vict.ai.model-selector@1', 'vict.ai.prompt-input@3', 'vict.ai.transcript@1']);
     assert.deepEqual(Object.keys(fragment.documents[0].localState).sort(),
-      ['message', 'modelEnabled', 'modelOptions', 'modelSelection', 'modelVisible', 'running', 'sendEnabled', 'stopEnabled', 'transcriptData']);
+      ['composerPlaceholder', 'message', 'modelEnabled', 'modelOptions', 'modelSelection', 'modelVisible', 'running', 'sendEnabled', 'stopEnabled', 'transcriptData']);
 
     assert.equal(build.candidate.assembly.agents.length, 2);
     assert.ok(build.sourceEvidence.entries.some(({ key, span }) => key === 'document:tori.conversation@1' && span.file === modulePath));
