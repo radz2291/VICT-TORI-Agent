@@ -7,6 +7,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import KeyRound from '@lucide/svelte/icons/key-round';
   import Plug from '@lucide/svelte/icons/plug';
+  import UserRound from '@lucide/svelte/icons/user-round';
   import Plus from '@lucide/svelte/icons/plus';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import X from '@lucide/svelte/icons/x';
@@ -27,6 +28,20 @@
   let notice = $state('');
   let error = $state('');
   let addOpen = $state(false);
+  let addStep = $state<'methods' | 'account' | 'api'>('methods');
+  let addStepTitle: HTMLHeadingElement | undefined = $state();
+
+  async function chooseAddStep(next: typeof addStep) {
+    if (busy) return;
+    if (addSecret) addSecret.value = '';
+    hasAddSecret = false;
+    providerQuery = '';
+    modelQuery = '';
+    error = '';
+    addStep = next;
+    await tick();
+    addStepTitle?.focus({preventScroll:true});
+  }
   let addRouteId = $state('');
   let providerQuery = $state('');
   let modelQuery = $state('');
@@ -57,6 +72,8 @@
     unsupported:'This model could not be verified.',
     unavailable:'The provider could not be reached. Try again.',
   };
+  const accountSignInAvailable = $derived(!!view?.canSignIn && !!port.beginSignIn);
+  const connectionMethod = (routeId: string) => view?.routes.find(route => route.id === routeId)?.authorization === 'sign-in' ? 'Account sign-in' : 'API key';
   const manualRoutes=$derived(view?.routes.filter(route=>route.authorization!=='sign-in')??[]);
   const addRoute = $derived(manualRoutes.find(route => route.id === addRouteId));
   const connection = $derived(view?.connections.find(item => item.id === selectedId));
@@ -176,7 +193,7 @@
       if (action.action==='remove') removeOpen = false;
       selectConnection(selectedId, result.view);
       if (action.action==='remove') { await tick(); listHeading?.focus(); }
-      if (action.action === 'add' || action.action === 'add-custom') { addOpen = false; addLabel = ''; addRouteId = ''; addModels = []; addEndpoint = ''; addCustomModel = ''; }
+      if (action.action === 'add' || action.action === 'add-custom') { addOpen = false; addStep = 'methods'; addLabel = ''; addRouteId = ''; addModels = []; addEndpoint = ''; addCustomModel = ''; }
       if (result.check && result.check !== 'passed') {
         noticeKind = 'warning';
       } else if (result.cleanup === 'pending') {
@@ -250,15 +267,45 @@
       <div><h2 id="provider-connections-title" tabindex="-1" bind:this={listHeading}>Provider connections</h2>{#if savedDefault && view.defaultSelection}<p class="default-summary">Default model: <strong>{view.defaultSelection.modelId}</strong> · {savedDefault.label}</p>{/if}</div>
       <div class="header-actions">
         <Button.Root type="button" class="provider-icon" aria-label="Refresh provider connections" title="Refresh connections" onclick={() => load(true)} disabled={busy}><RefreshCw size={16} aria-hidden="true" /></Button.Root>
-        {#if manualRoutes.length}
-          <Dialog.Root bind:open={addOpen} onOpenChange={(open) => { if (!open) { hasAddSecret = false; providerQuery = ''; modelQuery = ''; if (addSecret) addSecret.value = ''; } }}>
-            <Dialog.Trigger class="provider-primary" disabled={busy}><Plus size={16} aria-hidden="true" /> Add API connection</Dialog.Trigger>
+        {#if manualRoutes.length || accountSignInAvailable}
+          <Dialog.Root bind:open={addOpen} onOpenChange={(open) => { if (!open) { addStep = 'methods'; hasAddSecret = false; providerQuery = ''; modelQuery = ''; if (addSecret) addSecret.value = ''; } else { addStep = 'methods'; error = ''; } }}>
+            <Dialog.Trigger class="provider-primary" disabled={busy}><Plus size={16} aria-hidden="true" /> Add connection</Dialog.Trigger>
             <Dialog.Portal>
               <Dialog.Overlay />
               <Dialog.Content class="provider-dialog provider-add-dialog">
                 <div class="dialog-head"><Dialog.Title>Add a provider connection</Dialog.Title><Dialog.Close class="provider-icon" aria-label="Close add connection" title="Close"><X size={16} aria-hidden="true" /></Dialog.Close></div>
-                <Dialog.Description>Connect a provider with an API key.</Dialog.Description>
+                <Dialog.Description>{addStep === 'methods' ? 'Choose how you want to connect.' : addStep === 'account' ? 'Choose an account to sign in with.' : 'Connect a provider with an API key.'}</Dialog.Description>
                 {#if error}<p role="alert">{error}</p>{/if}
+                {#if addStep === 'methods'}
+                  <h3 class="visually-hidden" tabindex="-1" bind:this={addStepTitle}>Connection method</h3>
+                  <div class="entry-options">
+                    {#if accountSignInAvailable}
+                      <Button.Root type="button" class="entry-choice" onclick={() => chooseAddStep('account')}>
+                        <UserRound size={17} aria-hidden="true" /><span><strong>Sign in with an account</strong><small>Connect using a provider account.</small></span><ChevronRight size={16} aria-hidden="true" />
+                      </Button.Root>
+                    {/if}
+                    {#if manualRoutes.length}
+                      <Button.Root type="button" class="entry-choice" onclick={() => chooseAddStep('api')}>
+                        <KeyRound size={17} aria-hidden="true" /><span><strong>Use an API key</strong><small>Choose a provider and enter your key.</small></span><ChevronRight size={16} aria-hidden="true" />
+                      </Button.Root>
+                    {/if}
+                  </div>
+                  <div class="dialog-actions"><Dialog.Close disabled={busy}>Cancel</Dialog.Close></div>
+                {:else if addStep === 'account'}
+                  <h3 class="entry-step-title" tabindex="-1" bind:this={addStepTitle}>Account sign-in</h3>
+                  {#if accountSignInAvailable}
+                    <div class="entry-options">
+                      <Button.Root type="button" class="entry-choice" onclick={signIn} disabled={busy}>
+                        <UserRound size={17} aria-hidden="true" /><span><strong>ChatGPT</strong><small>{busy ? 'Opening ChatGPT sign-in…' : 'Continue to ChatGPT to sign in.'}</small></span><ChevronRight size={16} aria-hidden="true" />
+                      </Button.Root>
+                    </div>
+                  {/if}
+                  <div class="dialog-actions">
+                    <Button.Root type="button" disabled={busy} onclick={() => chooseAddStep('methods')}>Back</Button.Root>
+                    <Dialog.Close disabled={busy}>Cancel</Dialog.Close>
+                  </div>
+                {:else}
+                  <h3 class="entry-step-title" tabindex="-1" bind:this={addStepTitle}>API key setup</h3>
                 <form class="add-form" onsubmit={add}>
                   <div class="add-fields">
                     <div class="field">
@@ -316,10 +363,12 @@
                     {/if}
                   </div>
                   <div class="dialog-actions">
+                    <Button.Root type="button" disabled={busy} onclick={() => chooseAddStep('methods')}>Back</Button.Root>
                     <Dialog.Close disabled={busy}>Cancel</Dialog.Close>
                     <Button.Root type="submit" class="provider-primary" disabled={busy || !addRoute || !addLabel.trim() || !hasAddSecret || (addRoute.customEndpoint ? !addEndpoint.trim() || !addCustomModel.trim() : !addModels.length)}>Save connection</Button.Root>
                   </div>
                 </form>
+                {/if}
               </Dialog.Content>
             </Dialog.Portal>
           </Dialog.Root>
@@ -328,12 +377,6 @@
     </div>
 
     {#if error && !addOpen}<p class="provider-feedback" role="alert">{error}</p>{/if}
-    {#if view.canSignIn && port.beginSignIn}
-      <div class="provider-method">
-        <div class="method-title"><KeyRound size={17} aria-hidden="true" /><div><strong>ChatGPT plan</strong><p>Sign in with your ChatGPT account instead of entering an API key.</p></div></div>
-        <Button.Root type="button" onclick={signIn} disabled={busy}>Sign in with ChatGPT</Button.Root>
-      </div>
-    {/if}
     {#if !view.connections.length}
       <div class="provider-empty"><Plug size={22} aria-hidden="true" /><div><strong>No connections yet</strong><p>Connect a provider, then choose the model for your chats.</p></div></div>
     {:else}
@@ -341,7 +384,7 @@
         {#each view.connections as item (item.id)}
           <li>
             <Button.Root type="button" class="provider-row" data-connection={item.id} onclick={() => openConnection(item.id)} disabled={busy}>
-              <span class="method-title"><Plug size={16} aria-hidden="true" /><span><span class="connection-label">{item.label}</span><small>{providerLabel(item.routeId)}</small></span></span>
+              <span class="method-title"><Plug size={16} aria-hidden="true" /><span><span class="connection-label">{item.label}</span><small>{providerLabel(item.routeId)} <span aria-hidden="true">·</span> {connectionMethod(item.routeId)}</small></span></span>
               <span class="row-trailing"><span class="provider-badge" class:enabled={item.enabled}>{view.defaultSelection?.connectionId===item.id ? 'Default' : item.enabled ? 'Enabled' : 'Disabled'}</span><ChevronRight size={16} aria-hidden="true" /></span>
             </Button.Root>
           </li>
@@ -353,7 +396,7 @@
         {#if error && !removeOpen && !replaceOpen}<p class="provider-feedback" role="alert">{error}</p>{/if}
         <div class="connection-panel">
           <div class="connection-heading">
-            <div><h2 tabindex="-1" bind:this={detailHeading}>{connection.label}</h2><p>{providerLabel(connection.routeId)}{#if view.defaultSelection?.connectionId===connection.id} · Default model: <strong>{view.defaultSelection.modelId}</strong>{/if}</p>{#if connection.endpoint}<p>{connection.endpoint}</p>{/if}</div>
+            <div><h2 tabindex="-1" bind:this={detailHeading}>{connection.label}</h2><p>{providerLabel(connection.routeId)} <span aria-hidden="true">·</span> {connectionMethod(connection.routeId)}{#if view.defaultSelection?.connectionId===connection.id} · Default model: <strong>{view.defaultSelection.modelId}</strong>{/if}</p>{#if connection.endpoint}<p>{connection.endpoint}</p>{/if}</div>
             <div class="row">
               <span class="provider-badge" class:enabled={connection.enabled}>{view.defaultSelection?.connectionId===connection.id ? 'Default' : connection.enabled ? 'Enabled' : 'Disabled'}</span>
               {#if !connection.enabled}<Button.Root type="button" class="provider-primary" disabled={busy} onclick={() => connection && mutate({action:'set-enabled',connectionId:connection.id,enabled:true})}>Enable connection</Button.Root>{/if}
@@ -497,10 +540,9 @@
   section.providers{display:grid;gap:.9rem;min-width:0;border:1px solid #e3e6de;border-radius:.9rem;background:#fff;padding:clamp(.85rem,3vw,1.25rem)}
   h2,h3,p{margin:0}
   h2{font-size:1rem;font-weight:600}h3{font-size:.9rem;font-weight:580}
-  .provider-header,.provider-method,.method-title,.row-trailing,.row,.header-actions{display:flex;align-items:center;gap:.65rem}
-  .provider-header,.provider-method{justify-content:space-between;flex-wrap:wrap}
-  .provider-header p,.provider-method p,.provider-empty p,.connection-heading p{font-size:.83rem;color:#646a61;margin-top:.2rem;line-height:1.45}
-  .provider-method{border:1px solid #e4e8e0;border-radius:.7rem;padding:.8rem}
+  .provider-header,.method-title,.row-trailing,.row,.header-actions{display:flex;align-items:center;gap:.65rem}
+  .provider-header{justify-content:space-between;flex-wrap:wrap}
+  .provider-header p,.provider-empty p,.connection-heading p{font-size:.83rem;color:#646a61;margin-top:.2rem;line-height:1.45}
   .provider-empty{display:flex;align-items:center;justify-content:center;gap:.8rem;color:#4b5b50;background:#f8f9f6;border:1px dashed #dde3d9;border-radius:.7rem;padding:1.15rem}
   .provider-list{list-style:none;padding:0;margin:0;display:grid;border:1px solid #e4e8e0;border-radius:.7rem;overflow:hidden}
   .provider-list li+li{border-top:1px solid #e4e8e0}
@@ -547,5 +589,10 @@
   .setting-input :global([data-select-trigger]){display:flex;justify-content:space-between;align-items:center;gap:.65rem}
   .setting-input :global([data-select-trigger] svg){flex:none;color:#586358}
   .default-summary strong,.connection-heading strong{font-weight:620}
+  .entry-step-title{font-size:.875rem;font-weight:620;outline:none}
+  .entry-options{display:grid;gap:.45rem}
+  .entry-options :global(.entry-choice){width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.7rem;text-align:left;white-space:normal;min-height:3.25rem;padding:.55rem .7rem;box-shadow:none}
+  :global(.entry-choice) strong,:global(.entry-choice) small{display:block}
+  :global(.entry-choice) small{margin-top:.15rem;color:#586358;line-height:1.3;font-weight:400}
   .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
 </style>
