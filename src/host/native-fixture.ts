@@ -274,7 +274,7 @@ interface RuntimeOptions {
   readonly directory:string;
   readonly vaultKey:Uint8Array;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
-  readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>;developmentGlm?:true}>;
+  readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>;developmentGlm?:true;ownerLocalSettings?:true}>;
   /** Synthetic test barrier. The actual turn cancellation signal must reach the model. */
   readonly beforeStream?:(profileId:string,signal:AbortSignal|undefined)=>Promise<void>;
 }
@@ -377,7 +377,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
   modeId:string;
   providerApprovedSummary?:PlanSummary;
   sharedConversation?:boolean;
-  experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen';
+  experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings';
 }){
   const seen=new Set<string>();
   for(const adapter of options.adapters){
@@ -408,7 +408,7 @@ export function openNativeProviderConfigurationQualification(options:RuntimeOpti
 }
 
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
-  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'}>;
+  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings'}>;
   readonly observeDispatch?: (modelId:string)=>void;
 },nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary,toolQualification=false){
   const plan=route.createModel!==undefined;
@@ -421,11 +421,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const shared=ownerConfig?.sharedConversation===true;
   const inlineReview=ownerConfig?.experimentalInlineVersionReview!==undefined;
   const glmReview=ownerConfig?.experimentalInlineVersionReview==='approved-development-glm';
+  const ownerLocal=ownerConfig?.experimentalInlineVersionReview==='guarded-owner-local-settings';
+  if(ownerLocal!==(options.guardedTreeDelete?.ownerLocalSettings===true))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
   const guardedInline=ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-fresh'?'initialize-fresh':
     ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-reopen'?'reopen-existing':undefined;
   if(options.guardedTreeDelete&&(!inlineReview||glmReview!==(options.guardedTreeDelete.developmentGlm===true)||guardedInline||!options.dedicatedDeletionStartup||
      !verifyDedicatedBranchTreeReview(options.directory,options.dedicatedDeletionStartup)))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
-  if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
+  if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>ownerLocal?adapter.providerId===OFFLINE_MODEL_PROVIDER:glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
     throw new Error('TORI_INLINE_REVIEW_OFFLINE_ONLY');
   const guardedMode=options.guardedTreeDelete?.mode??guardedInline;
   const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));

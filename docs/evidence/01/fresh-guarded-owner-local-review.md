@@ -1,0 +1,10 @@
+# Fresh guarded local owner review
+
+This is a generated-only local launcher for the combined guarded conversation tree, declared inline actions and confirmed archive deletion. It is not the existing owner workspace, preview conversion, a model demo, or a shipping decision.
+
+- Fresh: run pinned Node 24.22.3 with `scripts/preview-disposable-branch-tree.mts --fresh-owner-local <existing-built-assets>`.
+- Resume that same generated workspace: `... --resume-owner-local <existing-built-assets> <exact-generated-directory>`. Startup checks a canonical direct directory and both existing startup and provider-mode seals before opening a state DB. The generated sandbox key is for the existing encrypted vault, not a provider key.
+- The fresh workspace opens with zero connections or default. Use the ordinary Settings -> Add connection (real Mastra provider catalog, custom endpoint, or actual ChatGPT sign-in). It does not read a provider file/env secret, register deterministic adapters, silently create a connection, or synthesize replies. Unconfigured send is refused.
+- It retains the same qualified package closure as the combined 32cda73 review and uses its already-built browser assets; nominal product dependency lock and ordinary owner launch do not change. No production or migrated data. Generated temporary storage is a review constraint, not a durable product location. Do not move or manually mark an existing directory to make it mount.
+
+Verified with `node test/host/fresh-guarded-owner-local.proof.mts <existing-built-assets>`: normal authenticated Settings route lists 317 registered real provider choices including the existing ChatGPT sign-in capability, no configured/default provider or fixture adapter, no run/transcript and no external fetch on unconfigured Send, same logical chat and release after close/reopen; malformed/non-generated/directory alias and wrong-mode directories and a provider credential callback all refused before writes. The test does not add any credential, perform OAuth, call a model, or qualify provider output. Those are separate owner-approved checks on the pinned candidate.

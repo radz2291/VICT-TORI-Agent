@@ -1,7 +1,7 @@
-import { createHash,randomBytes } from 'node:crypto';
+import { createHash,randomBytes,randomUUID } from 'node:crypto';
 import { lstatSync,readFileSync,realpathSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join,resolve } from 'node:path';
 import { authenticatedActorContext } from '@victframework/runtime';
 import { OwnerConversationDeleteCommand,type OwnerConversationDeleteTreeTarget,type OwnerConversationDeleteTransaction } from '@victframework/control';
 import { openDatabase } from '@victframework/store-sqlite';
@@ -11,6 +11,9 @@ import { openOwnerConfiguredNativeConversation } from './native-fixture.ts';
 import { createWorkspacePorts } from './workspace-projection.ts';
 import { startLocalWorkspaceServer } from './local-http.ts';
 import { createMastraApiCatalogAdapters } from './mastra-api-catalog.ts';
+import { createCustomProviderAdapter } from './custom-provider.ts';
+import { createChatGptPlanProvider } from './chatgpt-plan-provider.ts';
+import { createEnvironmentPlanSignIn } from './environment-plan-sign-in.ts';
 import { bindArchivedDeletePort } from './archived-delete.ts';
 import { openWorkspaceStore } from '../workspace/store.ts';
 import { createDedicatedBranchTreeCleanup } from './dedicated-branch-tree-cleanup.ts';
@@ -23,26 +26,30 @@ const actor=authenticatedActorContext({actorId:ownerId,status:'active',roles:[],
 const unavailable=()=>Error('TORI_DEDICATED_TREE_DELETE_UNAVAILABLE');
 const realRoot=(root:string)=>/^tori-guarded-tree-[a-f0-9]{24}$/.test(root.split(/[\\/]/).at(-1)??'')&&
   realpathSync(join(root,'..'))===realpathSync(tmpdir());
-const keyName='synthetic-tree.key';
+const keyName=(mode:ReviewMode)=>mode==='owner-local'?'owner-local-vault.key':'synthetic-tree.key';
 const routeMarker='dedicated-review-provider-mode';
-type ReviewMode='synthetic'|'glm-development';
+type ReviewMode='synthetic'|'glm-development'|'owner-local';
 type ReviewOptions=Readonly<{mode:ReviewMode;readDevelopmentCredential?:()=>Promise<string>}>;
 const acceptedName='selected-irreversible-tree-release.json';
 const sourceId=()=> 'sha256:'+createHash('sha256').update(readFileSync(new URL('../../declaration/declarations/archived-tree-delete.yaml',import.meta.url))).digest('hex');
 
 export function createDisposableBranchTreeReviewDirectory(mode:ReviewMode='synthetic') {
+  if(mode!=='synthetic'&&mode!=='glm-development'&&mode!=='owner-local')throw unavailable();
   const root=createDedicatedDeletionWorkspace(join(realpathSync(tmpdir()),'tori-guarded-tree-'+randomBytes(12).toString('hex')),'branch-tree-review');
-  writeFileSync(join(root,keyName),randomBytes(32),{flag:'wx',mode:0o600});
+  writeFileSync(join(root,keyName(mode)),randomBytes(32),{flag:'wx',mode:0o600});
   writeFileSync(join(root,routeMarker),mode,{flag:'wx',mode:0o600});
   return root;
 }
 
 export async function startDisposableBranchTreeReview(directory:string,assetsDir:string,review:ReviewOptions={mode:'synthetic'}) {
+  const original=lstatSync(directory);
   const root=realpathSync(directory);
-  if(!realRoot(root))throw unavailable();
+  if(!original.isDirectory()||original.isSymbolicLink()||resolve(directory)!==root||!realRoot(root))throw unavailable();
   const modePath=join(root,routeMarker),marker=lstatSync(modePath);
   if(!marker.isFile()||marker.isSymbolicLink()||marker.size>16||readFileSync(modePath,'utf8')!==review.mode)throw unavailable();
   const live=review.mode==='glm-development';
+  const ownerLocal=review.mode==='owner-local';
+  if(ownerLocal&&review.readDevelopmentCredential)throw unavailable();
   const developmentRoute='mastra-api:zai-coding-plan',developmentModel='glm-5.3-flash';
   const modelId=live?developmentModel:OFFLINE_MODEL_ID;
   const workPath=join(root,'workspaces.sqlite');
@@ -146,10 +153,12 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
         try{return await active.withCapture(input,()=>resolveCapture!(input),()=>active.command.confirm(actor,selection));}
         catch{return {status:'refused'};}
       }});
-      const keyPath=join(root,keyName),keyFile=lstatSync(keyPath);
+      const keyPath=join(root,keyName(review.mode)),keyFile=lstatSync(keyPath);
       if(!keyFile.isFile()||keyFile.isSymbolicLink()||keyFile.size!==32)throw unavailable();
       const key=readFileSync(keyPath);
-      const adapters=live?createMastraApiCatalogAdapters().flatMap(adapter=>{
+      const plan=ownerLocal?createChatGptPlanProvider():undefined;
+      const adapters=plan?[createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),plan.adapter]:
+        live?createMastraApiCatalogAdapters().flatMap(adapter=>{
         if(adapter.routeId!==developmentRoute)return [];
         const models=adapter.models.filter(model=>model.id===developmentModel);
         return models.length===1?[{...adapter,models}]:[];
@@ -158,10 +167,10 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
         async probe(){return 'passed' as const;},
         prepare(){return createDeterministicOfflineModel({script:new Proxy({},{get:()=>({kind:'text',text:'Local tree qualification response.'})})});},
       }];
-      if(adapters.length!==1){key.fill(0);throw unavailable();}
+      if(ownerLocal?adapters.length<2:adapters.length!==1){key.fill(0);throw unavailable();}
       const runtime=await openOwnerConfiguredNativeConversation({directory:root,vaultKey:key,
-        dedicatedDeletionStartup:permit,guardedTreeDelete:{binding,mode:prior?'reopen-existing':'initialize-fresh',...(live?{developmentGlm:true as const}:{})},
-        experimentalInlineVersionReview:live?'approved-development-glm':true,
+        dedicatedDeletionStartup:permit,guardedTreeDelete:{binding,mode:prior?'reopen-existing':'initialize-fresh',...(ownerLocal?{ownerLocalSettings:true as const}:live?{developmentGlm:true as const}:{})},
+        experimentalInlineVersionReview:ownerLocal?'guarded-owner-local-settings':live?'approved-development-glm':true,
         modeId:'chat-only',sharedConversation:true,adapters,
       }).finally(()=>key.fill(0));
       try{
@@ -180,7 +189,7 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
         };
         const provider=runtime.providerConnections;
         const settings=await provider.view();
-        if(settings.connections.length===0){
+        if(!ownerLocal&&settings.connections.length===0){
           const raw=live?await review.readDevelopmentCredential?.():'generated-offline-guarded-review';
           if(!raw||(live&&!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(raw)))throw unavailable();
           const added=await provider.mutate({action:'add',revision:settings.revision,routeId:adapters[0]!.routeId,
@@ -189,7 +198,7 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
           const enabled=await provider.mutate({action:'set-enabled',revision:added.view.revision,connectionId,enabled:true});
           await provider.mutate({action:'set-default',revision:enabled.view.revision,selection:{connectionId,modelId,modeId:'chat-only',tools:[]}});
         }
-        const ports=createWorkspacePorts(runtime,{...(live?{}:{qualificationMode:'synthetic' as const}),installedConversation:runtime.installedConversation});
+        const ports=createWorkspacePorts(runtime,{...(live||ownerLocal?{}:{qualificationMode:'synthetic' as const}),installedConversation:runtime.installedConversation});
         const deletion=bindArchivedDeletePort({owner:actor,workspaceId,verifiedHostCapability:()=>verifyDedicatedBranchTreeReview(root,permit)&&readRelease()===release,
           eligible:()=>runtime.chatMetadata?.().flatMap(chat=>{
             if(!chat.archived)return [];
@@ -210,7 +219,9 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
             },
           },notifyWorkspaceChanged:ports.notifyWorkspaceChanged,
         });
+        const providerSignIn=plan?createEnvironmentPlanSignIn({hostId:'urn:uuid:'+randomUUID(),connections:provider,begin:plan.start}):undefined;
         const server=await startLocalWorkspaceServer({assetsDir,instructions:runtime.instructions,inspectNative:runtime.inspectNative,
+          ...(providerSignIn?{providerSignIn}:{}),
           providerConnections:provider,agentManagement:runtime.agentManagement,agentInstructions:runtime.agentInstructions,
           createWorkspacePort:session=>{
             const port=ports(session);
