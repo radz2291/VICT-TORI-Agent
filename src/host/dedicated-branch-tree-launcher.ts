@@ -10,6 +10,7 @@ import { createDedicatedDeletionWorkspace,openDedicatedDeletionHost,verifyDedica
 import { openOwnerConfiguredNativeConversation } from './native-fixture.ts';
 import { createWorkspacePorts } from './workspace-projection.ts';
 import { startLocalWorkspaceServer } from './local-http.ts';
+import { createMastraApiCatalogAdapters } from './mastra-api-catalog.ts';
 import { bindArchivedDeletePort } from './archived-delete.ts';
 import { openWorkspaceStore } from '../workspace/store.ts';
 import { createDedicatedBranchTreeCleanup } from './dedicated-branch-tree-cleanup.ts';
@@ -23,18 +24,27 @@ const unavailable=()=>Error('TORI_DEDICATED_TREE_DELETE_UNAVAILABLE');
 const realRoot=(root:string)=>/^tori-guarded-tree-[a-f0-9]{24}$/.test(root.split(/[\\/]/).at(-1)??'')&&
   realpathSync(join(root,'..'))===realpathSync(tmpdir());
 const keyName='synthetic-tree.key';
+const routeMarker='dedicated-review-provider-mode';
+type ReviewMode='synthetic'|'glm-development';
+type ReviewOptions=Readonly<{mode:ReviewMode;readDevelopmentCredential?:()=>Promise<string>}>;
 const acceptedName='selected-irreversible-tree-release.json';
 const sourceId=()=> 'sha256:'+createHash('sha256').update(readFileSync(new URL('../../declaration/declarations/archived-tree-delete.yaml',import.meta.url))).digest('hex');
 
-export function createDisposableBranchTreeReviewDirectory() {
+export function createDisposableBranchTreeReviewDirectory(mode:ReviewMode='synthetic') {
   const root=createDedicatedDeletionWorkspace(join(realpathSync(tmpdir()),'tori-guarded-tree-'+randomBytes(12).toString('hex')),'branch-tree-review');
   writeFileSync(join(root,keyName),randomBytes(32),{flag:'wx',mode:0o600});
+  writeFileSync(join(root,routeMarker),mode,{flag:'wx',mode:0o600});
   return root;
 }
 
-export async function startDisposableBranchTreeReview(directory:string,assetsDir:string) {
+export async function startDisposableBranchTreeReview(directory:string,assetsDir:string,review:ReviewOptions={mode:'synthetic'}) {
   const root=realpathSync(directory);
   if(!realRoot(root))throw unavailable();
+  const modePath=join(root,routeMarker),marker=lstatSync(modePath);
+  if(!marker.isFile()||marker.isSymbolicLink()||marker.size>16||readFileSync(modePath,'utf8')!==review.mode)throw unavailable();
+  const live=review.mode==='glm-development';
+  const developmentRoute='mastra-api:zai-coding-plan',developmentModel='glm-5.3-flash';
+  const modelId=live?developmentModel:OFFLINE_MODEL_ID;
   const workPath=join(root,'workspaces.sqlite');
   const receiptPath=join(root,acceptedName);
   const digest=sourceId();
@@ -139,13 +149,20 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
       const keyPath=join(root,keyName),keyFile=lstatSync(keyPath);
       if(!keyFile.isFile()||keyFile.isSymbolicLink()||keyFile.size!==32)throw unavailable();
       const key=readFileSync(keyPath);
+      const adapters=live?createMastraApiCatalogAdapters().flatMap(adapter=>{
+        if(adapter.routeId!==developmentRoute)return [];
+        const models=adapter.models.filter(model=>model.id===developmentModel);
+        return models.length===1?[{...adapter,models}]:[];
+      }):[{
+        routeId:'offline-tree-review',providerId:OFFLINE_MODEL_PROVIDER,models:[{id:OFFLINE_MODEL_ID}],
+        async probe(){return 'passed' as const;},
+        prepare(){return createDeterministicOfflineModel({script:new Proxy({},{get:()=>({kind:'text',text:'Local tree qualification response.'})})});},
+      }];
+      if(adapters.length!==1){key.fill(0);throw unavailable();}
       const runtime=await openOwnerConfiguredNativeConversation({directory:root,vaultKey:key,
-        dedicatedDeletionStartup:permit,guardedTreeDelete:{binding,mode:prior?'reopen-existing':'initialize-fresh'},
-        experimentalInlineVersionReview:true,modeId:'chat-only',sharedConversation:true,adapters:[{
-          routeId:'offline-tree-review',providerId:OFFLINE_MODEL_PROVIDER,models:[{id:OFFLINE_MODEL_ID}],
-          async probe(){return 'passed';},
-          prepare(){return createDeterministicOfflineModel({script:new Proxy({},{get:()=>({kind:'text',text:'Local tree qualification response.'})})});},
-        }],
+        dedicatedDeletionStartup:permit,guardedTreeDelete:{binding,mode:prior?'reopen-existing':'initialize-fresh',...(live?{developmentGlm:true as const}:{})},
+        experimentalInlineVersionReview:live?'approved-development-glm':true,
+        modeId:'chat-only',sharedConversation:true,adapters,
       }).finally(()=>key.fill(0));
       try{
         const inspected=await runtime.inspectNative?.();
@@ -164,13 +181,15 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
         const provider=runtime.providerConnections;
         const settings=await provider.view();
         if(settings.connections.length===0){
-          const added=await provider.mutate({action:'add',revision:settings.revision,routeId:'offline-tree-review',
-            label:'Disposable guarded fixture',modelIds:[OFFLINE_MODEL_ID],secret:'generated-offline-guarded-review'});
+          const raw=live?await review.readDevelopmentCredential?.():'generated-offline-guarded-review';
+          if(!raw||(live&&!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(raw)))throw unavailable();
+          const added=await provider.mutate({action:'add',revision:settings.revision,routeId:adapters[0]!.routeId,
+            label:live?'Disposable development GLM':'Disposable guarded fixture',modelIds:[modelId],secret:raw});
           const connectionId=added.view.connections[0]!.id;
           const enabled=await provider.mutate({action:'set-enabled',revision:added.view.revision,connectionId,enabled:true});
-          await provider.mutate({action:'set-default',revision:enabled.view.revision,selection:{connectionId,modelId:OFFLINE_MODEL_ID,modeId:'chat-only',tools:[]}});
+          await provider.mutate({action:'set-default',revision:enabled.view.revision,selection:{connectionId,modelId,modeId:'chat-only',tools:[]}});
         }
-        const ports=createWorkspacePorts(runtime,{qualificationMode:'synthetic',installedConversation:runtime.installedConversation});
+        const ports=createWorkspacePorts(runtime,{...(live?{}:{qualificationMode:'synthetic' as const}),installedConversation:runtime.installedConversation});
         const deletion=bindArchivedDeletePort({owner:actor,workspaceId,verifiedHostCapability:()=>verifyDedicatedBranchTreeReview(root,permit)&&readRelease()===release,
           eligible:()=>runtime.chatMetadata?.().flatMap(chat=>{
             if(!chat.archived)return [];

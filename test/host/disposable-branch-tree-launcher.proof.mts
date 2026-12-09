@@ -8,6 +8,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {createDisposableBranchTreeReviewDirectory,startDisposableBranchTreeReview} from '../../src/host/dedicated-branch-tree-launcher.ts';
 
 
 
@@ -135,4 +136,20 @@ test('declared guarded archived tree: named Cancel, exact confirmation pending, 
  for(const text of ['Generated target root material.','Generated target root later material.','Generated target first edit.','Generated target branch material.','Generated target nested edit.','Generated target inherited edit.'])
   assert.ok(closedFiles.every(file=>!file.includes(Buffer.from(text))));
  assert.ok(closedFiles.some(file=>file.includes(Buffer.from('Generated sibling remains exact.'))));
+});
+
+test('development-GLM mode is opt-in, separate from synthetic and rejects missing/invalid credential without dispatch',async()=>{
+ const assets=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
+ const directory=createDisposableBranchTreeReviewDirectory('glm-development');
+ let reads=0;
+ await assert.rejects(startDisposableBranchTreeReview(directory,assets,{
+  mode:'synthetic',readDevelopmentCredential:async()=>{reads++;return 'not-a-key';},
+ }));
+ assert.equal(reads,0);
+ await assert.rejects(startDisposableBranchTreeReview(directory,assets,{
+  mode:'glm-development',readDevelopmentCredential:async()=>{reads++;return 'not-a-key';},
+ }));
+ // Catalog/admission must reach the one authorized startup credential read;
+ // invalid shape is rejected before Provider Settings can prepare a call.
+ assert.equal(reads,1);
 });

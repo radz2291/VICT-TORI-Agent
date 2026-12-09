@@ -274,7 +274,7 @@ interface RuntimeOptions {
   readonly directory:string;
   readonly vaultKey:Uint8Array;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
-  readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>}>;
+  readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>;developmentGlm?:true}>;
   /** Synthetic test barrier. The actual turn cancellation signal must reach the model. */
   readonly beforeStream?:(profileId:string,signal:AbortSignal|undefined)=>Promise<void>;
 }
@@ -423,7 +423,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const glmReview=ownerConfig?.experimentalInlineVersionReview==='approved-development-glm';
   const guardedInline=ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-fresh'?'initialize-fresh':
     ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-reopen'?'reopen-existing':undefined;
-  if(options.guardedTreeDelete&&(!inlineReview||glmReview||guardedInline||!options.dedicatedDeletionStartup||
+  if(options.guardedTreeDelete&&(!inlineReview||glmReview!==(options.guardedTreeDelete.developmentGlm===true)||guardedInline||!options.dedicatedDeletionStartup||
      !verifyDedicatedBranchTreeReview(options.directory,options.dedicatedDeletionStartup)))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
   if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
     throw new Error('TORI_INLINE_REVIEW_OFFLINE_ONLY');
