@@ -17,7 +17,7 @@
   import { Combobox } from '@victframework/ui-svelte/catalog/combobox';
   import type { ProviderConnectionAction, ProviderConnectionsPort, ProviderConnectionsView, Thinking, Capability } from './provider-connections-port';
 
-  let { port, active = true }: {port: ProviderConnectionsPort; active?: boolean} = $props();
+  let { port, active = true, simulated = false }: {port: ProviderConnectionsPort; active?: boolean; simulated?: boolean} = $props();
   let view = $state.raw<ProviderConnectionsView>();
   let available = $state<boolean>();
   let busy = $state(false);
@@ -27,7 +27,6 @@
   let notice = $state('');
   let error = $state('');
   let addOpen = $state(false);
-  let addDialogPortals: HTMLDivElement | undefined = $state();
   let addRouteId = $state('');
   let providerQuery = $state('');
   let modelQuery = $state('');
@@ -270,13 +269,11 @@
                           <Combobox.Input id="provider-route" aria-label="Provider route" placeholder="Search providers" oninput={(event) => providerQuery = event.currentTarget.value} />
                           <Combobox.Trigger aria-label="Browse providers"><ChevronDown size={16} aria-hidden="true" /></Combobox.Trigger>
                         </div>
-                        <Combobox.Portal to={addDialogPortals}>
-                          <Combobox.Content align="start" collisionPadding={16} class="provider-picker">
+                          <Combobox.ContentStatic class="provider-picker">
                             {#each visibleProviders as item (item.value)}
                               <Combobox.Item value={item.value} label={item.label}>{item.label}</Combobox.Item>
                             {:else}<p class="picker-empty">No providers match.</p>{/each}
-                          </Combobox.Content>
-                        </Combobox.Portal>
+                          </Combobox.ContentStatic>
                       </Combobox.Root>
                     </div>
                     {#if addRoute}
@@ -303,15 +300,13 @@
                               <Combobox.Input id="provider-add-models" placeholder="Search models" oninput={(event) => modelQuery = event.currentTarget.value} />
                               <Combobox.Trigger aria-label="Browse models"><ChevronDown size={16} aria-hidden="true" /></Combobox.Trigger>
                             </div>
-                            <Combobox.Portal to={addDialogPortals}>
-                              <Combobox.Content align="start" collisionPadding={16} class="provider-picker">
+                              <Combobox.ContentStatic class="provider-picker">
                                 {#each visibleModels as item (item.value)}
                                   <Combobox.Item value={item.value} label={item.label}>{item.label}</Combobox.Item>
                                 {:else}<p class="picker-empty">No models match.</p>{/each}
-                              </Combobox.Content>
-                            </Combobox.Portal>
+                              </Combobox.ContentStatic>
                           </Combobox.Root>
-                          <p aria-live="polite">{addModels.length ? `${addModels.length} selected: ${addModels.join(', ')}` : 'Choose one or more models.'}</p>
+                          <p aria-live="polite">{addModels.length ? `${addModels.length} selected: ${addModels.join(', ')}` : 'Choose one or more models that support chat.'}</p>
                         </div>
                       {/if}
                       <div class="field">
@@ -325,7 +320,6 @@
                     <Button.Root type="submit" class="provider-primary" disabled={busy || !addRoute || !addLabel.trim() || !hasAddSecret || (addRoute.customEndpoint ? !addEndpoint.trim() || !addCustomModel.trim() : !addModels.length)}>Save connection</Button.Root>
                   </div>
                 </form>
-                <div bind:this={addDialogPortals}></div>
               </Dialog.Content>
             </Dialog.Portal>
           </Dialog.Root>
@@ -412,7 +406,7 @@
           </section>
         {/if}
           <section class="setting-row" aria-labelledby="connection-test-title">
-            <div><h3 id="connection-test-title">Connection check</h3><p>{connectionRoute?.probesWithModel ? 'Sends a short test request to the provider. Provider charges may apply.' : 'Checks access to the selected model without sending a chat message.'}</p></div>
+            <div><h3 id="connection-test-title">Connection check</h3><p>{simulated ? 'Checks the selected model in this preview. No request is sent to a live provider.' : connectionRoute?.probesWithModel ? 'Sends a short test request to the provider. Provider charges may apply.' : 'Checks access to the selected model without sending a chat message.'}</p></div>
             <div class="setting-input">
               <label class="visually-hidden" for="provider-test-model">Model to test</label>
               {#if connection.modelIds.length > 1}
@@ -425,7 +419,7 @@
               {:else}<span class="field-value" id="provider-test-model">{testModel}</span>{/if}
               <Button.Root type="button" disabled={busy || !connection.modelIds.includes(testModel)} onclick={() => connection && connection.modelIds.includes(testModel) &&
                 mutate({action:'test',connectionId:connection.id,modelId:testModel})}>{testing ? 'Testing connection' : 'Test connection'}</Button.Root>
-              {#if testing}<p role="status">Testing {testModel}…</p>{:else if currentCheck}<p class="check-result" class:check-good={currentCheck.kind==='passed'} role="status">{checkText[currentCheck.kind]} <span class="checked-model">{currentCheck.model}</span></p>{/if}
+              {#if testing}<p role="status">Testing {testModel}…</p>{:else if currentCheck}<p class="check-result" class:check-good={currentCheck.kind==='passed'} role="status"><span>{checkText[currentCheck.kind]}</span>{#if simulated}<span class="simulated-check">Simulated check</span>{/if} <span class="checked-model">{currentCheck.model}</span></p>{/if}
             </div>
           </section>
 
@@ -538,15 +532,17 @@
   :global(.provider-icon){width:2.35rem;padding:0;border:1px solid #e3e6de;border-radius:.55rem;background:#fff;color:#354035;box-shadow:none}
   :global(.provider-primary){color:#fff;background:#26362b;border:1px solid #26362b;border-radius:.55rem;padding:0 .7rem;font-weight:610}
   :global(.provider-dialog){max-width:min(29rem,calc(100vw - 1.5rem));max-height:calc(100dvh - 2rem);overflow:auto}
-    :global(.provider-dialog.provider-add-dialog){overflow:visible}
-  :global(.provider-picker){max-height:min(15rem,var(--bits-floating-available-height, 50dvh));overflow:auto;overscroll-behavior:contain}
-  .add-form{gap:0}
-  .add-fields{display:grid;gap:.8rem;max-height:calc(100dvh - 15rem);overflow-y:auto;overflow-x:hidden;padding:.2rem .1rem}
+    :global(.provider-dialog.provider-add-dialog){--add-dialog-top:clamp(.75rem,8dvh,5rem);top:var(--add-dialog-top);transform:translateX(-50%);box-sizing:border-box;display:flex;flex-direction:column;max-height:calc(100dvh - var(--add-dialog-top) - .75rem);overflow:hidden;padding:clamp(.9rem,4dvh,1.5rem)}
+  .field :global(.provider-picker){position:static;box-sizing:border-box;width:100%;max-height:min(12rem,28dvh);overflow:auto;overscroll-behavior:contain;border-radius:.5rem;box-shadow:none}
+  .add-form{display:flex;flex-direction:column;min-height:0;gap:0}
+  .add-fields{display:grid;gap:.8rem;min-height:0;overflow-y:auto;overflow-x:hidden;padding:.3rem;scroll-padding-block:.3rem}
   .field{display:grid;gap:.3rem;min-width:0}
   .field p,.picker-empty,.checked-model{font-size:.8rem;color:#586358;line-height:1.4;overflow-wrap:anywhere}
   .picker-empty{padding:.5rem}
-  .dialog-actions{display:flex;justify-content:flex-end;gap:.55rem;margin-top:1rem;padding-top:.8rem;border-top:1px solid #e8ebe5}
+  @media(max-height:630px){.field :global(.provider-picker){max-height:min(9.5rem,24dvh)}}
+  .dialog-actions{display:flex;flex:none;justify-content:flex-end;gap:.55rem;margin-top:1rem;padding-top:.8rem;border-top:1px solid #e8ebe5}
   .checked-model{display:block}
+  .simulated-check{display:inline-block;margin-inline-start:.45rem;color:#586358;font-size:.75rem}
   .select-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .setting-input :global([data-select-trigger]){display:flex;justify-content:space-between;align-items:center;gap:.65rem}
   .setting-input :global([data-select-trigger] svg){flex:none;color:#586358}

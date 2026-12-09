@@ -18,6 +18,7 @@
 ## Product experience
 
 - Tori opens into the conversation, not the provider or runtime console. Keep conversation navigation quiet, preserve the draft when visiting Settings, and keep provider connections and persistent agent instructions in Settings. Put only useful public run state in the conversation; keep detailed activity available on demand. Do not advertise actions that the installed release cannot perform.
+- Keep the temporary model choice in the stock VICT composer footer. Its scope is one admitted message; persistent defaults, credentials and agent instructions stay in Settings. The [three-pass visual review](docs/evidence/01/three-pass-ui-review.md) documents that distinction and the provider setup workflow.
 - Use VICT App Development UI discovery and test the rendered empty, blocked, running and populated journeys before declaring product quality. See the [Stage 01 workspace review](docs/evidence/01/workspace-ui-review.md).
 
 ## Development and handoff

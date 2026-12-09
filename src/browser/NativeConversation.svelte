@@ -80,7 +80,7 @@
     ? oneMessageModels?.models.find(item => item.id === modelChoice?.id) : undefined);
   const modelData = $derived(JSON.stringify({ version:1, models:[
     { id:'default', label:defaultTitle ? 'Default · ' + defaultTitle : 'Use workspace default', group:'' },
-    ...(oneMessageModels?.models.map(item => ({ id:item.id, label:'Next reply · ' + item.title, group:'This message only' })) ?? []),
+    ...(oneMessageModels?.models.map(item => ({ id:item.id, label:'This message only · ' + item.title, group:'This message only' })) ?? []),
   ] }));
   let stateValues = $derived({
     composerPlaceholder:setupRequired ? 'Draft a message; set up a model to send.' : 'Write a message.',

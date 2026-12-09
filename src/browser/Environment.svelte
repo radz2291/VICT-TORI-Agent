@@ -16,10 +16,11 @@
     readonly port?: InstructionsPort;
     readonly providerConnections?: ProviderConnectionsPort;
     readonly active?: boolean;
+    readonly simulated?: boolean;
     readonly modelSelection?: ModelSelectionView;
     readonly selectModel?: (id: string, revision: number) => Promise<void>;
   }
-  let { port, modelSelection, selectModel, providerConnections, active }: Props = $props();
+  let { port, modelSelection, selectModel, providerConnections, active, simulated }: Props = $props();
   let section = $state('models');
   $effect(() => { if(!providerConnections && !modelSelection && port) section='instructions'; });
   let savingModel = $state(false);
@@ -153,7 +154,7 @@
       </Tabs.List>
       {#if providerConnections || modelSelection}
         <Tabs.Content value="models" forceMount hidden={section !== 'models'} class="settings-panel">
-          {#if providerConnections}<ProviderConnections port={providerConnections} active={!!active && section==='models'} />{/if}
+          {#if providerConnections}<ProviderConnections port={providerConnections} active={!!active && section==='models'} {simulated} />{/if}
     {#if modelSelection}
       <div class="model-setting">
         <label for="environment-model">Model</label>

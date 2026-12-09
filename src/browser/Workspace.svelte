@@ -168,11 +168,11 @@
         {#if hasSettings && openedEnvironment}
           <div class="settings-page" hidden={!showEnvironment}>
             <Environment active={showEnvironment} providerConnections={port.providerConnections} port={port.instructions}
-              modelSelection={view.modelSelection} selectModel={port.selectModel} />
+              modelSelection={view.modelSelection} selectModel={port.selectModel} simulated={view.qualificationMode === 'synthetic'} />
             {#if view.qualificationMode}<p class="preview-note">{view.qualificationMode === 'synthetic' ? 'Local test workspace. Replies use a simulated provider.' : 'Local test workspace. Connections and chats belong to this preview.'}</p>{/if}
           </div>
         {/if}
-        <div class="chat-page" class:setup-required={setupRequired} hidden={showEnvironment}>
+        <div class="chat-page" class:setup-required={setupRequired} class:chat-empty={!view.messages.length} hidden={showEnvironment}>
           {#if view.agents.length > 1}
             <div class="agent-controls">
               <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending}>
@@ -317,14 +317,20 @@
     text-overflow:ellipsis;white-space:nowrap;padding-inline-end:1.85rem
   }
   .thread :global(.tori-inline-model button[data-ui-part="model-trigger"] svg){position:absolute;inset-inline-end:.57rem;top:50%;transform:translateY(-50%)}
-  :global([data-ui-node="model-selector"][data-ui-part="model-menu"]){width:min(22rem,calc(100vw - 2rem));max-width:calc(100vw - 2rem)}
+  :global([data-ui-node="model-selector"][data-ui-part="model-menu"]){
+    box-sizing:border-box;
+    inline-size:min(22rem,calc(100vw - 2rem))!important;
+    min-inline-size:min(22rem,calc(100vw - 2rem))!important;
+    max-inline-size:calc(100vw - 2rem)
+  }
   :global([data-ui-node="model-selector"][data-ui-part="model-menu"] [data-dropdown-menu-radio-item]::before){display:none}
   .first-use{display:grid;justify-items:center;align-content:center;gap:.6rem;text-align:center;padding:.7rem}
   .first-use h2{margin:0;font-size:clamp(1.35rem,5vw,1.9rem);font-weight:650;letter-spacing:-.045em}
   .first-use p,.response-status p{margin:0}
   .first-use p{max-width:28rem;color:var(--muted);font-size:.88rem}
   .first-use :global(.first-use-action){margin-top:.28rem;background:#26362b;border-color:#26362b;color:#fff}
-  .setup-required .thread :global(.vict-ai-empty){display:none}
+  .setup-required .thread :global(.vict-ai-empty),
+  .chat-empty .thread :global(button[aria-label="Scroll to latest message"]){display:none}
   .response-status{flex:none;color:var(--muted);font-size:.8rem;max-height:30dvh;overflow:auto;padding-inline:.75rem}
   .response-details summary{color:#50564e;cursor:pointer;padding:.25rem 0;font-size:.8rem}
   @supports(grid-template-rows:subgrid){
