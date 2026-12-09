@@ -289,7 +289,9 @@ export async function startLocalWorkspaceServer(options: {
       if(!input){respond(res,400,{error:'INVALID_ACTION'});return;}
       if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
       const result=await deletion.request(input);
-      if(result.status==='deleting'||result.status==='deleted')port.refreshAfterSettingsChange?.();
+      // The bound deletion capability already invalidates authoritative
+      // workspace projections across sessions. A settings refresh of only
+      // the requesting tab is neither an archive revision nor a substitute.
       respond(res,200,result);return;
     }
 

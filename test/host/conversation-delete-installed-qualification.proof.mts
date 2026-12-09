@@ -11,6 +11,7 @@ import {createSqliteConversationControlErasure,createSqliteAgentControlStores,cr
 import {createDedicatedMastraStore,createGovernedMemoryDeletionPort,mastraResourceIdForActor} from '@victframework/mastra';
 import {startLocalWorkspaceServer} from '../../src/host/local-http.ts';
 import {bindArchivedDeletePort} from '../../src/host/archived-delete.ts';
+import type { WorkspaceView } from '../../src/browser/port.ts';
 import {archivedDeleteEndpoint} from '../../src/browser/archived-delete-port.ts';
 import {openWorkspaceStore} from '../../src/workspace/store.ts';
 
@@ -97,6 +98,19 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
  let api=command();
  let hostVerified=true;
  let changes=0;
+ let projectionRevision=0;
+ const listeners=new Set<(view:WorkspaceView)=>void>();
+ function snapshot():WorkspaceView{
+  return {revision:projectionRevision,sessions:[],agents:[],sessionId:null,agentId:null,messages:[],run:null,
+   chatManagement:workspace.listSessions(actor,personal.id).map(row=>({...workspace.readChatMetadata(actor,{
+    workspaceId:personal.id,sessionId:row.id}),busy:false})),
+  };
+ }
+ function publishArchive(){
+  projectionRevision++;
+  const fresh=snapshot();
+  for(const listener of listeners)listener(fresh);
+ }
  const currentAvailable=()=>workspace.listSessions(actor,personal.id).flatMap(row=>{
   const scope={workspaceId:personal.id,sessionId:row.id};
   const chat=workspace.readChatMetadata(actor,scope);
@@ -105,13 +119,11 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
  });
  const transport=bindArchivedDeletePort({owner:actor,workspaceId:personal.id,
   command:{prepare:(...args)=>api.prepare(...args),cancel:(...args)=>api.cancel(...args),confirm:(...args)=>api.confirm(...args)},
-  verifiedHostCapability:()=>hostVerified,eligible:currentAvailable,notifyWorkspaceChanged:()=>{changes++;}});
+  verifiedHostCapability:()=>hostVerified,eligible:currentAvailable,notifyWorkspaceChanged:()=>{changes++;publishArchive();}});
  const serverOptions={assetsDir:serving?resolve(process.argv[3]!):base,createWorkspacePort:()=>({
-  read:async()=>({revision:0,sessions:[],agents:[],sessionId:null,agentId:null,messages:[],run:null,
-    chatManagement:workspace.listSessions(actor,personal.id).map(row=>({...workspace.readChatMetadata(actor,{
-      workspaceId:personal.id,sessionId:row.id}),busy:false})),
-  }),
-  subscribe:()=>()=>{},selectSession:async()=>{},selectAgent:async()=>{},send:async()=>{},stop:async()=>{},
+  read:async()=>snapshot(),
+  subscribe(listener:(view:WorkspaceView)=>void){listeners.add(listener);return ()=>{listeners.delete(listener);};},
+  selectSession:async()=>{},selectAgent:async()=>{},send:async()=>{},stop:async()=>{},
  })};
  if(serving){
   c.db.prepare("UPDATE vict_agent_turn SET status='completed' WHERE turn_id=?").run(record.turnId);
@@ -137,9 +149,31 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
   const reply=await post(payload);assert.equal(reply.status,200);
   return await reply.json();
  };
+ const readWorkspace=async():Promise<WorkspaceView>=>await (await fetch(local.origin+'/api/workspace',{headers})).json();
+ const archiveIds=(view:WorkspaceView)=>new Set(view.chatManagement?.filter(chat=>chat.archived).map(chat=>chat.id));
+ const stream=await fetch(local.origin+'/api/workspace/events',{headers,signal:AbortSignal.timeout(15000)});
+ assert.equal(stream.status,200);
+ const reader=stream.body!.getReader();
+ const decoder=new TextDecoder();
+ let buffer='';
+ async function nextProjection(){
+  for(;;){
+   const end=buffer.indexOf('\n\n');
+   if(end>=0){
+    const packet=buffer.slice(0,end);buffer=buffer.slice(end+2);
+    const body=packet.split('\n').find(line=>line.startsWith('data: '));
+    if(body)return JSON.parse(body.slice(6)) as WorkspaceView;
+   }
+   const frame=await reader.read();assert.ok(!frame.done);
+   buffer+=decoder.decode(frame.value,{stream:true});
+  }
+ }
  const pick={chatId:target.id,archiveRevision:arch.revision};
  try{
   assert.equal((await fetch(endpoint)).status,401);
+  const initialView=await nextProjection();
+  assert.ok(archiveIds(initialView).has(target.id));
+  assert.ok(archiveIds(initialView).has(sibling.id));
   assert.equal((await fetch(endpoint,{headers:{...headers,origin:'https://different.invalid'},method:'POST',body:'{}'})).status,403);
   assert.equal((await post({...pick,operation:'prepare',actorId:'client-claimed'})).status,400);
   hostVerified=false;
@@ -154,6 +188,9 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
   assert.deepEqual(await request({...pick,operation:'cancel',receiptId:cancelled.receiptId}),{status:'cancelled'});
   assert.deepEqual(await request({...pick,operation:'confirm',receiptId:cancelled.receiptId}),{status:'refused'});
   assert.equal(domainCalls,0);assert.equal(memoryCalls,0);
+  const afterCancel=await readWorkspace();
+  assert.equal(afterCancel.revision,initialView.revision);
+  assert.deepEqual(archiveIds(afterCancel),archiveIds(initialView));
 
   assert.deepEqual(api.prepare(actor,{...selection,chatId:bootstrap.id,archiveRevision:1}),{status:'refused'});
   lineage='referenced';assert.deepEqual(api.prepare(actor,{...selection,chatId:source.id,archiveRevision:1}),{status:'refused'});
@@ -166,6 +203,14 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
   lineageVersion='fixture.leaf.2';assert.deepEqual(await request(confirmed),{status:'refused'});
   lineageVersion='fixture.leaf.1';
   assert.deepEqual(await request(confirmed),{status:'deleting'});
+  const waiting=await nextProjection();
+  assert.ok(waiting.revision>initialView.revision);
+  assert.ok(!archiveIds(waiting).has(target.id),'a durable pending fence hides unsafe read/restore');
+  assert.ok(archiveIds(waiting).has(sibling.id));
+  const stillStored=new DatabaseSync(workspacePath,{readOnly:true});
+  try{assert.ok(stillStored.prepare('SELECT 1 FROM tori_work_session WHERE id=?').get(target.id),'deleting is not physical completion');}
+  finally{stillStored.close();}
+  assert.deepEqual(archiveIds(await readWorkspace()),archiveIds(waiting));
   assert.equal((await journal.listDeletionIntents())[0]!.state,'pending');
   assert.equal(memoryCalls,0);
   assert.throws(()=>workspace.resolveSession(actor,session),/SCOPE_DENIED/);
@@ -185,6 +230,11 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
   lineage='unknown';await api.resumeFenced();assert.equal(domainCalls,1);assert.equal(memoryCalls,0);
   lineage='leaf';await api.resumeFenced();
   assert.deepEqual(await request(confirmed),{status:'deleted'});
+  const committed=await nextProjection();
+  assert.ok(committed.revision>waiting.revision);
+  const expected=new Set(archiveIds(initialView));expected.delete(target.id);
+  assert.deepEqual(archiveIds(committed),expected);
+  assert.deepEqual(archiveIds(await readWorkspace()),expected);
   assert.equal(domainCalls,2);assert.equal(memoryCalls,1);assert.equal(changes,2);
   assert.equal(await stores.turns.getTurn(record.turnId),undefined);
   assert.ok(await stores.turns.getTurn('sibling-turn'));
@@ -193,5 +243,5 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
   assert.equal(hasCanary(join(base,'control.sqlite')),false);
   assert.ok(workspace.listSessions(actor,personal.id).some(x=>x.id===sibling.id));
   assert.deepEqual((await journal.listDeletionIntents())[0]?.receipts.map(x=>x.step),['application-domain','memory-store']);
- }finally{await local.close();journal.close();c.close();workspace.close();await mastra.close();}
+ }finally{await reader.cancel().catch(()=>{});await local.close();journal.close();c.close();workspace.close();await mastra.close();}
 });
