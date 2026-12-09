@@ -3,7 +3,7 @@
 **Verified on MyTingkap and ready for owner review.** Qualification is complete; no merge, deployment or Stage 02 start.
 
 - Product and live baseline: Tori 760dee1934c46694740ad6470514f79858fb3f52.
-- Candidate for Stage 01 handoff: Tori 63e4f35a063ab291f86fe4e32023316fa41354a3.
+- Qualified executable candidate: Tori 63e4f35a063ab291f86fe4e32023316fa41354a3. Handoff adds documentation and test-only private-directory portability correction 9869bc486e24b2aab14f188f8c590638f84e70d7; no executable source changed.
 - VICT-Mastra provider pin: 17312d0384ee05de97fa618b1791915b62ca2a3c. See the [exact archive manifest](../evidence/01/candidate-packs.json) and lockfile.
 - Test runtime: Node 24.22.3 and npm 11.19.1. The exact installed 760dee1 baseline passed 98 Windows tests and 97 Linux x64 tests with one expected Windows-only skip.
 - The only executable changes after the live baseline are the separate no-network qualification launcher and the shared host path that recognizes its explicit synthetic mode. The stock declaration, visual assets, plan launcher, provider destinations and dependencies are unchanged. All 18 compiled browser assets were independently compared byte-for-byte with the live baseline. The ordinary host path still denies fixture tools. A second reviewer confirmed these source boundaries and reran the new Settings test plus the two existing provider/sign-in tests: 3/3.
@@ -21,7 +21,7 @@ The [stage checklist](../evidence/01/stage01-checklist.md) maps evidence to the 
 
 ## Final exact clean candidate
 
-On MyTingkap, 63e4f35 passed verification of all 14 archive hashes and package metadata, an offline clean Windows install with the pinned Node/npm pair, the browser production build and **99/99 tests**. npm reported the same peer/install-script warnings present in the baseline; the installed build and suite passed. Linux x64 full-suite evidence is for the prior 760dee1 live baseline and same dependency lock, not a claim that the final fixture commit had a second full Linux run.
+On MyTingkap, 63e4f35 passed verification of all 14 archive hashes and package metadata, an offline clean Windows install with the pinned Node/npm pair, the browser production build and **99/99 tests**. npm reported the same peer/install-script warnings present in the baseline; the installed build and suite passed. Linux x64 full-suite evidence is for the prior 760dee1 live baseline and same dependency lock, not a claim that the final fixture commit had a second full Linux run. A supplementary clean Linux install with system Node 24.19.0 exposed a test-created directory with broad permissions; Tori correctly refused to open it. The test alone now creates private directories. The revised Settings fixture then passed on installed Linux (24.19.0) and Windows (24.22.3). No vault permission checks, product source or package pins changed.
 
 ## Review boundary
 
