@@ -4,6 +4,8 @@ import {
   type AppInspectorSourceCapture, type createNativeApplicationHost,
 } from '@victframework/application';
 
+import { chatActions } from './chat-management.ts';
+
 type InspectionHost = Pick<ReturnType<typeof createNativeApplicationHost>, 'current' | 'inspect'>;
 type Current = NonNullable<ReturnType<InspectionHost['current']>>;
 
@@ -40,6 +42,7 @@ export type NativeInspectionResult =
         readonly activationVersion: string;
       }>;
       readonly draftSaveTrace?: ReturnType<typeof readAppInspectorTrace>;
+      readonly chatActionTraces?: Partial<Record<keyof typeof chatActions,ReturnType<typeof readAppInspectorTrace>>>;
       readonly coverage: ReadonlyArray<Pick<NativeBriefing['domains'][number], 'area' | 'coverage' | 'count'>>;
       readonly limits: {
         readonly browserUi: 'not-observed';
@@ -146,8 +149,15 @@ export async function inspectNativeQualification(input: NativeInspectionInput): 
     const draftNode=model.entities.find(entity=>entity.kind==='node'&&entity.localId==='save'&&
       entity.source.state==='matched'&&entity.source.span.file==='declarations/agent-draft.yaml');
     const draftSaveTrace=draftNode?readAppInspectorTrace({state:'allowed',model},draftNode.key,{direction:'downstream',depth:2}):undefined;
+    const chatActionTraces:NonNullable<Extract<NativeInspectionResult,{state:'available'}>['chatActionTraces']>={};
+    for(const name of Object.keys(chatActions) as (keyof typeof chatActions)[]){
+      const action=model.entities.find(entity=>entity.kind==='action'&&entity.localId===chatActions[name]&&
+        entity.source.state==='matched'&&entity.source.span.file==='declarations/chat-management.yaml');
+      if(action)chatActionTraces[name]=readAppInspectorTrace({state:'allowed',model},action.key,{direction:'downstream',depth:2});
+    }
     return {
       state: 'available',
+      ...(Object.keys(chatActionTraces).length?{chatActionTraces}:{}),
       ...(draftSaveTrace?{draftSaveTrace}:{}),
       selection: {
         appId: expected.appId, appVersion: expected.appVersion, releaseVersion: expected.releaseVersion,

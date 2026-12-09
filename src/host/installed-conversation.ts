@@ -2,6 +2,8 @@ import type { NativeAgentActionRegistration, NativeActor, createNativeApplicatio
 import { defineContract } from '@victframework/sdk';
 import {draftAction,draftDocument,draftPermission,parseDraftResult,parseDraftSave} from './native-draft-save.ts';
 import type { UiLocalStateDecl } from '@victframework/ui';
+import { CHAT_PERMISSION,chatActions } from './chat-management.ts';
+import type { ChatMetadataMutation } from '../workspace/store.ts';
 import type { NativeConversationRequest } from '../browser/port.ts';
 import type { InstalledConversationBinding } from './workspace-projection.ts';
 
@@ -44,8 +46,10 @@ export const conversationCompilerCatalog = Object.freeze({
   capabilities:[send,stop].map(id=>({id:capabilityId(id),revision})),
 });
 
-type DispatchContext = {readonly marker:symbol; readonly request:NativeConversationRequest; readonly admit:()=>Promise<string>} |
-  {readonly marker:symbol; readonly canDispatch:()=>boolean};
+type DispatchContext =
+  | {readonly marker:symbol;readonly request:NativeConversationRequest;readonly admit:()=>Promise<string>}
+  | {readonly marker:symbol;readonly canDispatch:()=>boolean}
+  | {readonly marker:symbol;readonly chat:true};
 type AppHost=ReturnType<typeof createNativeApplicationHost<DispatchContext>>;
 type LocalState=Readonly<Record<string,UiLocalStateDecl>>;
 
@@ -60,6 +64,7 @@ export function prepareInstalledConversation(options:{
     if(context.marker!==marker)return;
     const actor=await options.readActor();
     if('request' in context)return actor;
+    if('chat' in context)return actor?{actor:actor.actor,permissions:actor.permissions.filter(permission=>permission===CHAT_PERMISSION)}:undefined;
     if(!options.draftState||!actor||!context.canDispatch())return;
     return {actor:actor.actor,permissions:[draftPermission]};
   };
@@ -78,6 +83,7 @@ export function prepareInstalledConversation(options:{
     {actionId:stop,capabilityId:capabilityId(stop),capabilityRevision:revision,
       input:ref(stopInput),output:ref(actionReceipt),operation:'stop',
       async cancel(_input,authority,context){
+        if (!('request' in context))throw new Error('TORI_NATIVE_STOP_DENIED');
         const actor=await authorize(context);
         if(!('request' in context)||actor?.actor!==authority.actorId||!actor.permissions.includes('agent.turn.cancel')||context.request.actionId!==stop)
           throw new Error('TORI_NATIVE_STOP_DENIED');
@@ -96,7 +102,16 @@ export function prepareInstalledConversation(options:{
         selectionOccurrence:selected.generation,conversationSourceDigest:plan.sourceDigest};
       return {release,plan,localState:options.localState};
     }
-    return {current,async dispatch(request,admit){
+    return {current,async manageChat(command:ChatMetadataMutation){
+      const active=host.current();
+      if(!active||!current())return false;
+      const actionId=chatActions[command.operation];
+      if(!actionId)return false;
+      const input={expectedRevision:command.expectedRevision,...(command.operation==='rename'?{title:command.title}:{})};
+      const result=await host.dispatch({generation:active.generation,actionId,recordId:command.sessionId,input},{marker,chat:true});
+      return result.ok&&result.receipt?.generation===active.generation&&result.receipt.releaseVersion===active.releaseVersion&&
+        result.receipt.actionId===actionId&&result.receipt.effect==='acknowledged';
+    },async dispatch(request,admit){
       const document=current();
       const selected=host.current();
       if(!document||!selected||selected.generation!==document.release.selectionOccurrence||

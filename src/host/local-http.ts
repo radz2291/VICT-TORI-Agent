@@ -3,6 +3,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
+import type { ChatMetadataMutation } from '../workspace/store.ts';
 import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from '../browser/port.ts';
 import type { AgentReasoningScope } from '@victframework/contracts';
 import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
@@ -28,6 +29,7 @@ type Action = { action: 'select-session'; id: string } |
   | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' }
   | { action: 'native-conversation'; request: NativeConversationRequest }
   | { action: 'create-conversation' }
+  | { action:'manage-conversation';command:ChatMetadataMutation }
   | { action: 'select-model'; modelId:string;settingsRevision:number }
   | { action: 'select-conversation-model'; input:{sessionId:string;id:string|null;settingsRevision:number;projectionRevision:number} };
 
@@ -35,6 +37,15 @@ function actionFrom(input: unknown): Action | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const obj = input as Record<string, unknown>;
   const keys = Object.keys(obj);
+  if(obj.action==='manage-conversation'&&localId(obj.sessionId)&&
+     typeof obj.expectedRevision==='number'&&Number.isSafeInteger(obj.expectedRevision)&&obj.expectedRevision>=0){
+    const {sessionId,expectedRevision,operation}=obj;
+    if(operation==='rename'&&keys.length===5&&typeof obj.title==='string'&&obj.title.length<=120)
+      return {action:'manage-conversation',command:{operation,sessionId,expectedRevision,title:obj.title}};
+    if((operation==='archive'||operation==='restore')&&keys.length===4)
+      return {action:'manage-conversation',command:{operation,sessionId,expectedRevision}};
+    return;
+  }
   if (obj.action==='select-model' && keys.length===3 && localId(obj.modelId) &&
       typeof obj.settingsRevision==='number' && Number.isSafeInteger(obj.settingsRevision) && obj.settingsRevision>=0) {
     return {action:'select-model',modelId:obj.modelId,settingsRevision:obj.settingsRevision};
@@ -420,6 +431,11 @@ export async function startLocalWorkspaceServer(options: {
         const action = parsed.kind === 'valid' ? actionFrom(parsed.value) : undefined;
         if (!action) { res.setHeader('Connection', 'close'); respond(res, 400, { error: 'INVALID_ACTION' }); return; }
         switch (action.action) {
+          case 'manage-conversation':
+            if(!port.manageConversation){respond(res,409,{error:'CONVERSATION_ACTION_UNAVAILABLE'});return;}
+            try{await port.manageConversation(action.command);}
+            catch{respond(res,409,{error:'CONVERSATION_CHANGE_REJECTED'});return;}
+            break;
           case 'create-conversation':
             if(!port.createConversation){respond(res,409,{error:'CONVERSATION_ACTION_UNAVAILABLE'});return;}
             await port.createConversation();

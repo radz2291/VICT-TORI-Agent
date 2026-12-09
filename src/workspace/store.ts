@@ -19,6 +19,10 @@ export interface WorkSession {
   readonly defaultSelectionId: string | null;
   readonly createdAt: string;
 }
+export type ChatMetadata = Readonly<{id:string;title:string;revision:number;archived:boolean}>;
+export type ChatMetadataMutation = (Readonly<{operation:'rename';title:string}>|Readonly<{operation:'archive'|'restore'}>) &
+  Readonly<{sessionId:string;expectedRevision:number}>;
+
 interface SessionScope {
   readonly workspaceId: string;
   readonly sessionId: string;
@@ -88,6 +92,11 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
         profile_id TEXT NOT NULL,
         revision INTEGER NOT NULL CHECK (revision > 0)
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS tori_chat_lifecycle (
+        session_id TEXT PRIMARY KEY NOT NULL REFERENCES tori_work_session(id),
+        archived INTEGER NOT NULL CHECK (archived IN (0,1)),
+        revision INTEGER NOT NULL CHECK (revision > 0)
+      ) STRICT;
       CREATE INDEX IF NOT EXISTS tori_work_session_workspace
         ON tori_work_session(workspace_id, created_at, id);
     `);
@@ -138,7 +147,34 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
     return Object.freeze(row) as unknown as WorkSession;
   }
 
+  function readChatMetadata(actor:WorkspaceActor,scope:SessionScope):ChatMetadata{
+    const session=resolveSession(actor,scope);
+    const row=db.prepare('SELECT archived,revision FROM tori_chat_lifecycle WHERE session_id=?').get(session.id);
+    return Object.freeze({id:session.id,title:session.title,archived:row?.archived===1,revision:Number(row?.revision??0)});
+  }
   return {
+    readChatMetadata,
+    mutateChatMetadata(actor:WorkspaceActor, input:ChatMetadataMutation & {workspaceId:string}):ChatMetadata|undefined{
+      const revision=input.expectedRevision;
+      if(!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)
+        throw new WorkspaceError('INVALID_INPUT');
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        const current=readChatMetadata(actor,input);
+        const valid=current.revision===revision&&(
+          input.operation==='restore'?current.archived:
+          input.operation==='archive'||input.operation==='rename'?!current.archived:false);
+        if(!valid){db.exec('ROLLBACK');return;}
+        const title=input.operation==='rename'?sessionTitle(input.title):current.title;
+        const archived=input.operation==='archive';
+        db.prepare('INSERT INTO tori_chat_lifecycle VALUES(?,?,?) ON CONFLICT(session_id) DO UPDATE SET archived=excluded.archived,revision=excluded.revision')
+          .run(current.id,archived?1:0,revision+1);
+        if(input.operation==='rename')db.prepare('UPDATE tori_work_session SET title=? WHERE workspace_id=? AND id=?')
+          .run(title,input.workspaceId,current.id);
+        db.exec('COMMIT');
+        return Object.freeze({id:current.id,title,archived,revision:revision+1});
+      }catch(error){db.exec('ROLLBACK');throw error;}
+    },
     ensureDefaultWorkspace(actor: WorkspaceActor): Workspace {
       requireOwner(actor);
       db.prepare(`INSERT INTO tori_workspace VALUES (?, ?, 'Personal', ?)

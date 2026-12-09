@@ -1,3 +1,4 @@
+import type { ChatMetadataMutation } from '../workspace/store';
 import { createAgentManagementPort } from './agent-management-port.ts';
 import { createProviderConnectionsPort } from './provider-connections-port.ts';
 import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from './port';
@@ -6,7 +7,7 @@ import { parseBrowserReasoning } from './reasoning-view.ts';
 import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
 
 const endpoint = '/api/workspace';
-type Action = {action:'create-conversation'} | { action: 'select-model'; modelId: string; settingsRevision: number } |
+type Action = ({action:'manage-conversation'} & ChatMetadataMutation) | {action:'create-conversation'} | { action: 'select-model'; modelId: string; settingsRevision: number } |
   { action: 'select-conversation-model'; sessionId:string;id:string|null;settingsRevision:number;projectionRevision:number } |
   { action: 'select-session'; id: string } |
   { action: 'select-agent'; id: string;sessionId?:string;responderRevision?:number } |
@@ -94,6 +95,7 @@ export function createHttpWorkspacePort(): WorkspacePort {
     },
     selectSession: id => mutate({ action: 'select-session', id }),
     createConversation:()=>mutate({action:'create-conversation'}),
+    manageConversation:command=>mutate({action:'manage-conversation',...command}),
     selectAgent: (id,context) => mutate({ action: 'select-agent', id, ...context }),
     selectModel: (modelId, settingsRevision) => mutate({ action: 'select-model', modelId, settingsRevision }),
     selectConversationModel: input=>mutate({action:'select-conversation-model',...input}),

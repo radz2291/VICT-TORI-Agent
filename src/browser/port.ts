@@ -1,3 +1,4 @@
+import type { ChatMetadata, ChatMetadataMutation } from '../workspace/store';
 import type { ProviderConnectionsPort } from './provider-connections-port';
 import type { UiLocalStateDecl, UiRenderPlan } from '@victframework/ui';
 import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
@@ -59,6 +60,7 @@ export interface ModelSelectionView {
 export interface WorkspaceView {
   readonly modelSelection?: ModelSelectionView;
   readonly oneMessageModels?: ModelSelectionView;
+  readonly chatManagement?:readonly (ChatMetadata & {readonly busy:boolean})[];
   readonly nativeConversation?: NativeConversationView;
   revision: number;
   qualificationMode?: 'synthetic' | 'chatgpt-plan';
@@ -93,6 +95,7 @@ export interface WorkspacePort {
     onReasoning?: (frame:BrowserReasoningFrame|null)=>void): () => void;
   selectSession(id: string): Promise<void>;
   createConversation?():Promise<void>;
+  manageConversation?(command:ChatMetadataMutation):Promise<void>;
   selectAgent(id: string, context?:{sessionId:string;responderRevision:number}): Promise<void>;
   selectModel?(id: string, revision: number): Promise<void>;
   selectConversationModel?(input:{sessionId:string; id:string|null; settingsRevision:number; projectionRevision:number}):Promise<void>;

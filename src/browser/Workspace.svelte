@@ -1,4 +1,8 @@
 <script lang="ts">
+  import ArchiveIcon from '@lucide/svelte/icons/archive';
+  import { Dialog } from '@victframework/ui-svelte/catalog/dialog';
+  import ChatActions from './ChatActions.svelte';
+  import type { ChatMetadataMutation } from '../workspace/store';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import PenLine from '@lucide/svelte/icons/pen-line';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -22,6 +26,34 @@
   let draft = $state('');
   let oneMessageChoice = $state<OneMessageModelChoice>();
   let pending = $state(false);
+  let archiveOpen = $state(false);
+  let archiveFrom:HTMLElement|undefined;
+  let archiveError=$state('');
+  let restoring=$state<string>();
+  let chatMetadata=$derived(view?.chatManagement);
+  let archivedChats=$derived(chatMetadata?.filter(chat=>chat.archived)??[]);
+  let currentChat=$derived(chatMetadata?.find(chat=>chat.id===session?.id));
+  const chatAction=(input:ChatMetadataMutation)=>{
+    if(!port?.manageConversation)throw new Error('Chat action unavailable');
+    return port.manageConversation(input);
+  };
+  function openArchived(event:MouseEvent){
+    archiveFrom=event.currentTarget instanceof HTMLElement?event.currentTarget:undefined;
+    archiveError='';archiveOpen=true;
+  }
+  function chatActionFallback(){
+    const el=document.querySelector<HTMLElement>('.sidebar [aria-current="page"]') ??
+      document.querySelector<HTMLElement>('.sidebar .archived-chats');
+    if(el?.getClientRects().length)el.focus();
+    else document.querySelector<HTMLElement>('.topbar .archived-chats')?.focus();
+  }
+  async function restoreChat(id:string,revision:number){
+    if(restoring)return;
+    restoring=id;archiveError='';
+    try{await chatAction({operation:'restore',sessionId:id,expectedRevision:revision});}
+    catch{archiveError='This chat changed elsewhere. Try again.';}
+    finally{restoring=undefined;}
+  }
   let reasoning = $state.raw<ReasoningView>();
   let stoppedReasoningTurn: string|undefined;
   let pendingSend: {sessionId:string;requestId:string;text:string}|undefined;
@@ -142,18 +174,23 @@
       <div class="brand"><span class="brand-mark" aria-hidden="true">T</span><span>Tori</span></div>
       {#if view}
         <nav class="conversation-nav" aria-label="Conversations">
-          {#if view.conversationModel && port?.createConversation}
+          {#if (view.conversationModel || chatMetadata) && port?.createConversation}
             <Button.Root type="button" class="conversation-new" disabled={pending} onclick={startChat}>
               <PenLine size={16} aria-hidden="true" /> <span>New chat</span>
             </Button.Root>
           {/if}
           <p class="eyebrow">Conversations</p>
           {#each view.sessions as item (item.id)}
-            <Button.Root type="button" class="conversation-link" aria-current={!showEnvironment && item.id === session?.id ? 'page' : undefined}
-              disabled={pending} onclick={() => {showEnvironment = false; if(item.id !== session?.id) select('session',item.id);}}>
-              <span>{item.title}</span>
-            </Button.Root>
+            {@const metadata=chatMetadata?.find(chat=>chat.id===item.id)}
+            <div class="conversation-row">
+              <Button.Root type="button" class="conversation-link" aria-current={!showEnvironment && item.id === session?.id ? 'page' : undefined}
+                disabled={pending} onclick={() => {showEnvironment = false; if(item.id !== session?.id) select('session',item.id);}}>
+                <span>{item.title}</span>
+              </Button.Root>
+              {#if metadata}<ChatActions chat={metadata} disabled={pending||metadata.busy} manage={chatAction} fallback={chatActionFallback} />{/if}
+            </div>
           {/each}
+          {#if chatMetadata}<Button.Root type="button" class="conversation-new archived-chats" onclick={openArchived}><ArchiveIcon size={15} aria-hidden="true" /> Archived chats</Button.Root>{/if}
         </nav>
       {/if}
       <div class="sidebar-bottom">
@@ -171,7 +208,7 @@
         </div>
         {#if view}
           <div class="quick-controls">
-            {#if view.conversationModel && port?.createConversation && !showEnvironment}
+            {#if (view.conversationModel || chatMetadata) && port?.createConversation && !showEnvironment}
               <Button.Root type="button" class="top-settings only-mobile" aria-label="New chat" title="New chat" disabled={pending} onclick={startChat}>
                 <PenLine size={16} aria-hidden="true" />
               </Button.Root>
@@ -183,6 +220,10 @@
                   <Select.Portal><Select.Content>{#each view.sessions as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
                 </Select.Root>
               </div>
+            {/if}
+            {#if chatMetadata && !showEnvironment}
+              <div class="mobile-chat-management">{#if currentChat}<ChatActions chat={currentChat} disabled={pending||currentChat.busy} manage={chatAction} fallback={chatActionFallback} />{/if}</div>
+              <Button.Root type="button" class="top-settings only-mobile archived-chats" aria-label="Archived chats" title="Archived chats" onclick={openArchived}><ArchiveIcon size={16} aria-hidden="true" /></Button.Root>
             {/if}
             {#if hasSettings}
               <Button.Root type="button" class={showEnvironment ? "top-settings" : "top-settings only-mobile"} aria-label={showEnvironment ? undefined : "Open settings"} title={showEnvironment ? undefined : "Settings"} onclick={() => showEnvironment ? showEnvironment = false : openEnvironment()}>
@@ -232,7 +273,9 @@
             </div>
           {/if}
           <div class="thread" class:show-authors={!!view.conversationModel}>
-            {#if nativeConversationRequired}
+            {#if chatMetadata && !session}
+              <div class="workspace-message"><h2>No active chats</h2><p>Start a new chat or restore one from Archived.</p></div>
+            {:else if nativeConversationRequired}
               {@const native = view.nativeConversation}
               {@const projection = native?.mode === 'required' &&
                 native.projection?.revision === view.revision &&
@@ -312,9 +355,36 @@
       {/if}
     </main>
   </div>
+  <Dialog.Root bind:open={archiveOpen}>
+    <Dialog.Portal><Dialog.Overlay />
+      <Dialog.Content class="archived-chats-dialog" onCloseAutoFocus={(event)=>{event.preventDefault();archiveFrom?.focus();}}>
+        <Dialog.Title>Archived chats</Dialog.Title>
+        <Dialog.Description>Restore a chat to bring it back to the conversation list.</Dialog.Description>
+        {#if archiveError}<p role="alert">{archiveError}</p>{/if}
+        {#if archivedChats.length}
+          <ul class="archived-list">
+            {#each archivedChats as chat (chat.id)}
+              <li><span>{chat.title}</span><Button.Root type="button" disabled={!!restoring||chat.busy} aria-label={'Restore '+chat.title}
+                onclick={()=>restoreChat(chat.id,chat.revision)}>{restoring===chat.id?'Restoring…':'Restore'}</Button.Root></li>
+            {/each}
+          </ul>
+        {:else}<p class="archived-empty" role="status">No archived chats.</p>{/if}
+        <div class="archived-footer"><Dialog.Close>Done</Dialog.Close></div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
 </ControlScope>
 
 <style>
+  .conversation-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.2rem}
+  .conversation-row :global(.chat-actions-trigger){margin-inline-end:.15rem}
+  .mobile-chat-management{display:none}
+  .archived-list{display:grid;gap:0;list-style:none;padding:0;margin:0;max-height:min(55dvh,22rem);overflow:auto}
+  .archived-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.75rem;padding:.45rem 0;border-bottom:1px solid var(--vict-color-border)}
+  .archived-list li span{overflow-wrap:anywhere;min-width:0}
+  .archived-empty{font-size:.85rem;color:var(--vict-color-textMuted);margin:.25rem 0}
+  .archived-footer{display:flex;justify-content:flex-end}
+  @media(max-width:700px){.mobile-chat-management{display:block}.quick-controls{gap:.2rem}.topbar{padding-inline:.55rem}}
   :global([hidden]){display:none!important}
   .tori-shell{--rule:var(--tori-border);--ink:var(--tori-ink);--muted:var(--tori-muted-ink);--paper:var(--tori-surface);display:grid;grid-template-columns:minmax(12rem,16rem) minmax(0,1fr);min-height:100dvh}
   .sidebar{box-sizing:border-box;display:flex;flex-direction:column;gap:2.2rem;background:var(--tori-sidebar);border-right:1px solid var(--rule);padding:1.25rem 1rem;position:sticky;top:0;height:100dvh;overflow:auto}

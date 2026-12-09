@@ -83,6 +83,19 @@ test('the installed native draft mutation admits only the owner revision, leaves
     const raw=await inspectionResponse.text();
     assert.doesNotMatch(raw,/PRIVATE_NATIVE_DRAFT|Previously applied text/);
     const inspection=JSON.parse(raw);
+    for(const operation of ['rename','archive','restore']){
+      const chat=inspection.chatActionTraces?.[operation];
+      assert.equal(chat?.state,'available','chat action must be source-matched on the same installed release');
+      assert.equal(chat.source.generation,second.receipt.generation);
+      assert.equal(chat.source.releaseVersion,second.receipt.releaseVersion);
+      const action=chat.details.find((item:any)=>item.kind==='action'&&item.localId==='tori.chat.'+operation);
+      const resource=chat.nodes.find((item:any)=>item.kind==='resource'&&item.localId==='tori.workspace.chat');
+      assert.equal(action?.source.state,'matched');
+      assert.equal(action?.source.span.file,'declarations/chat-management.yaml');
+      assert.ok(resource);
+      assert.ok(chat.edges.some((edge:any)=>edge.kind==='writes'&&edge.from===action.key&&edge.to===resource.key&&
+        edge.sources.some((source:string)=>source.includes('native-binding'))));
+    }
     const trace=inspection.draftSaveTrace;
     assert.equal(trace.state,'available');
     assert.equal(trace.source.applicationVersion??trace.source.appVersion,inspection.selection.appVersion);

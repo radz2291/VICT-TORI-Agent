@@ -1,3 +1,4 @@
+import type { ChatMetadata, ChatMetadataMutation } from '../workspace/store.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentTurnStartResult } from '@victframework/control';
 import type { AgentStreamHub, AgentTurnRecord } from '@victframework/runtime';
@@ -14,6 +15,7 @@ export interface WorkspaceRuntime {
   sessions(): readonly {id:string;title:string;profileId:string;responderRevision?:number;modelPreferenceId?:string|null}[];
   selectConversationModel?(sessionId:string,id:string|null,revision:number,stillCurrent:()=>boolean):Promise<void>;
   createConversation?():Promise<string>;
+  chatMetadata?(): readonly ChatMetadata[];
   selectResponder?(sessionId:string,profileId:string,expectedRevision:number):Promise<void>;
   readTurnAuthor?(sessionId:string,turn:AgentTurnRecord):string|undefined;
   readonly agents:readonly {id:string;title:string}[];
@@ -47,6 +49,7 @@ interface Run {
 export interface InstalledConversationBinding {
   current(): NativeConversationDocument | undefined;
   dispatch(request: NativeConversationRequest, admit: () => Promise<string>): Promise<boolean>;
+  manageChat?(command:ChatMetadataMutation):Promise<boolean>;
 }
 
 function sameRelease(left:NativeConversationRelease,right:NativeConversationRelease) {
@@ -65,6 +68,8 @@ export interface WorkspaceModelSelection {
 export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:WorkspaceView['qualificationMode'];installedConversation?:InstalledConversationBinding;modelSelection?:WorkspaceModelSelection}={}){
   const runs=new Map<string,Run>();
   const starting=new Set<string>();
+  const managing=new Set<string>();
+  const busyChat=(id:string)=>starting.has(id)||managing.has(id)||runs.get(id)?.phase==='running';
   const listeners=new Set<()=>void>();
   let revision=0;
   function changed(){
@@ -79,6 +84,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const modelSelection=opts.modelSelection?.view();
       const oneMessageModels=await runtime.oneMessageModels?.();
       const sessions=runtime.sessions();
+      if(runtime.chatMetadata&&!sessions.some(s=>s.id===selected))selected=sessions[0]?.id??null;
       const session=sessions.find(s=>s.id===selected);
       // Capture selection and active run before awaiting durable history.
       const id=session?.id??null;
@@ -110,6 +116,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           }}:{}),
         }}:{}),
         ...(opts.qualificationMode===undefined?{}:{qualificationMode:opts.qualificationMode}),
+        ...(runtime.chatMetadata&&opts.installedConversation?.manageChat?{chatManagement:runtime.chatMetadata().map(item=>({...item,busy:busyChat(item.id)}))}:{}),
         sessions:sessions.map(({id,title})=>({id,title})),agents:runtime.agents,
         sessionId:id,agentId:session?.profileId??null,responderRevision:session?.responderRevision,
         ...(session?.modelPreferenceId===undefined?{}:{conversationModel:{id:session.modelPreferenceId}}),
@@ -121,7 +128,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       };
     }
     async function sendTurn(id:string|null,text:string,request?:TurnSendRequest & Pick<Extract<NativeConversationRequest,{actionId:'tori.conversation.send'}>,'modelChoice'>){
-        if(id===null||!text.trim()||starting.has(id)||
+        if(id===null||!text.trim()||starting.has(id)||managing.has(id)||
            (request!==undefined&&request.sessionId!==id)) throw new Error('TORI_TURN_UNAVAILABLE');
         const previous=runs.get(id);
         const digest=request?createHash('sha256').update(JSON.stringify([text, request.modelChoice ?? null])).digest('hex'):undefined;
@@ -259,6 +266,20 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         publish();
         return ()=>{active=false;listeners.delete(publish);};
       },
+      ...(runtime.chatMetadata&&opts.installedConversation?.manageChat?{async manageConversation(command:ChatMetadataMutation){
+        const id=command.sessionId;
+        if(busyChat(id)||!runtime.chatMetadata!().some(item=>item.id===id))
+          throw new Error('TORI_CHAT_UNAVAILABLE');
+        managing.add(id);
+        try{
+          if(!await opts.installedConversation!.manageChat!(command))throw new Error('TORI_CHAT_UNAVAILABLE');
+          if(command.operation==='archive'){
+            runs.delete(id);
+            if(selected===id)selected=runtime.sessions()[0]?.id??null;
+          }
+          changed();
+        }finally{managing.delete(id);}
+      }}:{}),
       ...(runtime.createConversation?{async createConversation(){
         selected=await runtime.createConversation!();
         changed();

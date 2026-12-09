@@ -3,7 +3,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createOwnerSettings, type SettingsCatalog } from '../settings/owner-settings.ts';
 import { createSqliteSettingsRepository } from '../settings/sqlite-settings-repository.ts';
-import { openWorkspaceStore, type WorkspaceActor } from '../workspace/store.ts';
+import { openWorkspaceStore, type ChatMetadataMutation, type WorkspaceActor } from '../workspace/store.ts';
 import { openAgentManagement } from '../settings/agent-management.ts';
 import { openCredentialVault } from '../secrets/credential-vault.ts';
 
@@ -76,6 +76,8 @@ export function openToriProductState(options:{
         return Object.freeze({workspace:personal,settings,
           profiles:profiles?()=>{assertOwner(actor);return profiles;}:undefined,
           listSessions:()=>{assertOwner(actor);return abc.listSessions(actor,personal.id);},
+          readChatMetadata:(sessionId:string)=>{assertOwner(actor);return abc.readChatMetadata(actor,{workspaceId:personal.id,sessionId});},
+          mutateChatMetadata:(input:ChatMetadataMutation)=>{assertOwner(actor);return abc.mutateChatMetadata(actor,{...input,workspaceId:personal.id});},
           readResponder:(sessionId:string)=>{assertOwner(actor);return abc.readResponder(actor,{workspaceId:personal.id,sessionId});},
           readSession:(sessionId:string)=>{assertOwner(actor);return abc.resolveSession(actor,{workspaceId:personal.id,sessionId});},
           setSessionModel:(sessionId:string,selectionId:string|null)=>{
