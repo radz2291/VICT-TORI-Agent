@@ -15,7 +15,7 @@ Archive is reversible with the same identity. Permanent deletion requires a matc
 Use Node 24.22.3 and npm 11.19.1. Copy the exact locked, locally supplied VICT archives into their lock paths. Install using `npm ci --offline --ignore-scripts`. In the candidate root:
 
     node node_modules/vite/bin/vite.js build --outDir var/browser-build
-    node --experimental-strip-types scripts/verify-conversation-declaration.mts var/declaration-proof
+    node --experimental-strip-types scripts/verify-conversation-declaration.mts node_modules/@victframework/ui-ai-svelte/dist/authoring/conversation-metadata.js
     node --experimental-strip-types --test test/host/agent-management.test.mts test/host/same-chat-agent-handoff.test.mts
     node --experimental-strip-types scripts/preview-shared-conversation.ts --synthetic-shared-conversation
 
