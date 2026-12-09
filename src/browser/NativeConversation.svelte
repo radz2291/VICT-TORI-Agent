@@ -229,10 +229,10 @@
 {#snippet userEditor(message:{id:string;text:string})}
   {#if editing && editActive(message.id)}
     <div class="tori-edit-message">
-      <Textarea.Root aria-label="Edit message" disabled={editBusy} bind:value={editing.text}/>
-      <div class="tori-version-actions">
-        <Button.Root variant="outline" type="button" disabled={editBusy} onclick={()=>{editing=undefined;editError='';}}>Cancel</Button.Root>
-        <Button.Root type="button" disabled={editBusy||!editing.text.trim()||editing.text===message.text} onclick={()=>void changeVersion(message.id,'save')}>Save</Button.Root>
+      <Textarea.Root class="tori-edit-textarea" aria-label="Edit message" disabled={editBusy} bind:value={editing.text}/>
+      <div class="tori-edit-actions">
+        <Button.Root class="tori-edit-button tori-edit-cancel" variant="outline" type="button" disabled={editBusy} onclick={()=>{editing=undefined;editError='';}}>Cancel</Button.Root>
+        <Button.Root class="tori-edit-button tori-edit-save" type="button" disabled={editBusy||!editing.text.trim()||editing.text===message.text} onclick={()=>void changeVersion(message.id,'save')}>Save</Button.Root>
       </div>
       {#if editError}<p role="alert">{editError}</p>{/if}
     </div>
@@ -258,7 +258,72 @@
   {/if}
 {/snippet}
 <style>
-  .tori-edit-message{width:min(32rem,75vw)}
+
   .tori-version-actions{display:inline-flex;align-items:center;gap:.2rem}
-  .tori-edit-message .tori-version-actions{display:flex;justify-content:flex-end;margin-top:.45rem}
+  .tori-edit-message {
+    box-sizing: border-box;
+    inline-size: min(100%, 40rem);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    margin-inline-start: auto;
+    display: grid;
+    gap: .55rem;
+    padding: .65rem;
+    border: 1px solid var(--tori-border);
+    border-radius: calc(var(--tori-radius) + .25rem);
+    background: var(--tori-muted);
+  }
+  .tori-edit-message:focus-within { border-color: var(--tori-focus); }
+  .tori-edit-message :global(.tori-edit-textarea) {
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    min-block-size: 3.25rem;
+    padding: .45rem .55rem;
+    resize: vertical;
+    border-color: transparent;
+    box-shadow: none;
+    background: transparent;
+  }
+  .tori-edit-message :global(.tori-edit-textarea:focus-visible) {
+    outline: none;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  .tori-edit-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .45rem;
+  }
+  .tori-edit-actions :global(.tori-edit-button) {
+    min-block-size: 2rem;
+    padding-inline: .8rem;
+    border-radius: 999px;
+  }
+  .tori-edit-actions :global(button.tori-edit-cancel) {
+    border: 1px solid var(--tori-border);
+    background: var(--tori-surface);
+    color: var(--tori-ink);
+  }
+  .tori-edit-actions :global(button.tori-edit-cancel:hover:not(:disabled)) {
+    background: var(--tori-secondary);
+  }
+  .tori-edit-actions :global(button.tori-edit-save) {
+    background: var(--tori-primary);
+    color: var(--tori-on-primary);
+  }
+  .tori-edit-actions :global(button.tori-edit-save:hover:not(:disabled)) {
+    filter: brightness(.9);
+  }
+  .tori-edit-actions :global(button.tori-edit-save:disabled) {
+    background: var(--tori-secondary);
+    color: var(--tori-muted-ink);
+    opacity: 1;
+  }
+  .tori-edit-actions :global(button.tori-edit-button:focus-visible) {
+    outline: 2px solid var(--tori-focus);
+    outline-offset: 2px;
+  }
 </style>
