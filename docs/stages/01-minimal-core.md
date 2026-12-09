@@ -31,6 +31,14 @@ Owner-approved Stage 01 product requirement, added December 9, 2026. It is track
 
 Use VICT's maintained Foundry authoring and declared, owner-scoped actions to do the work. Keep domain persistence in Tori and Mastra through their supported boundaries. Deny stale, wrong-scope or conflicting requests without changing the chat. Test using an isolated workspace. Exact-candidate acceptance is a browser walkthrough for Rename, Archive, Restore, cancel and supported permanent Delete, plus independent evidence for restart persistence, active-run fencing, no duplicate effects, and source-backed inspection. Do not use or delete live user chats to qualify this feature.
 
+### Message branches and navigation
+
+Owner-approved Stage 01 requirement, clarified December 9, 2026. A user edits an earlier **message they sent**. Submitting the edit automatically starts a new path immediately **before** that message, sends the replacement once through normal turn admission and runs one fresh reply. The old message, its reply and all later turns remain unchanged on the original path. This is not a standalone "Branch from here" command, a transcript clone or a new sidebar chat.
+
+Use Mastra's native shared-history branch and navigation APIs through a qualified public VICT–Mastra boundary. Tori owns the edit controls and the selected path, not a second transcript tree. In-chat navigation identifies the active path, returns to the original or another branch without making provider calls or repeating tools, and survives a real restart. A branch read or send cannot see later parent messages, sibling messages, or private instructions, memory and execution records outside that path. Run and Stop authority stay bound to the actual path and turn. Permanent chat deletion must respect dependent branches.
+
+In an isolated browser, edit and submit an earlier owned message and verify exactly one new branch and reply, preserve the original, switch paths repeatedly without calling a provider, continue both paths independently, and reopen the same selected path after restart. Cancel before submit must do nothing. Retry, duplicate or disconnect/replay must never create a second child path or a second run. Reject stale/foreign messages and prove exact history and tool/redaction boundaries. Editing the first message requires a true empty inherited prefix; if that is not supported, withhold the first-message case rather than retaining the old turn as hidden context. The installed baseline has not qualified this feature; do not expose edit-to-branch controls until the integration passes. [Mastra shared-history branches](https://mastra.ai/reference/memory/branchThread) and [branch navigation](https://mastra.ai/reference/memory/branch-utilities).
+
 ## Acceptance
 
 | ID | What the reviewer does | Expected result and evidence |
