@@ -262,6 +262,8 @@ export function makeToriPlanSelection(options:Omit<Parameters<typeof createPlanM
 type OwnerProviderAdapter = Readonly<{
   routeId:string;
   providerId:string;
+  label?:string;
+  probesWithModel?:boolean;
   authorization?:'sign-in';
   models:SettingsCatalog['routes'][number]['models'];
   probe(modelId:string,secret:string):Promise<CredentialCheck>;
@@ -318,7 +320,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
   const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
     ownerActorId:ownerId,catalog:switchProof?{
-      routes:ownerConfig?ownerConfig.adapters.map(({routeId,models})=>({id:routeId,models})):
+      routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel})=>({id:routeId,models,label,probesWithModel})):
         [{id:switchRouteId,models:switchModels.map(id=>({id}))}],
       modes:[{id:modeId,capabilities:[]}],
     }:{routes:[],modes:[]},

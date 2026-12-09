@@ -3,7 +3,7 @@ import {mkdirSync,mkdtempSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createChatGptPlanProvider} from '../src/host/chatgpt-plan-provider.ts';
-import {createOpenAiApiProvider} from '../src/host/openai-api-provider.ts';
+import {createMastraApiCatalogAdapters} from '../src/host/mastra-api-catalog.ts';
 import {createEnvironmentPlanSignIn} from '../src/host/environment-plan-sign-in.ts';
 import {startLocalWorkspaceServer} from '../src/host/local-http.ts';
 import {openOwnerConfiguredNativeConversation} from '../src/host/native-fixture.ts';
@@ -22,7 +22,7 @@ const {directory,key}=persistent
 let runtime:Awaited<ReturnType<typeof openOwnerConfiguredNativeConversation>>;
 try{
   runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey:key,
-    adapters:[createOpenAiApiProvider(),provider.adapter],modeId:'chat-only'});
+    adapters:[...createMastraApiCatalogAdapters(),provider.adapter],modeId:'chat-only'});
 }finally{key.fill(0);}
 try{
   if(!runtime.providerConnections||!runtime.installedConversation)

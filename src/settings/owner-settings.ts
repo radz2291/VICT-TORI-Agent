@@ -4,6 +4,8 @@ type Thinking = 'off' | 'on' | 'low' | 'medium' | 'high';
 type Capability = Readonly<{ capabilityId: string; capabilityRevision: string }>;
 type Route = Readonly<{
   id: string;
+  label?: string;
+  probesWithModel?: boolean;
   models: readonly Readonly<{ id: string; thinking?: readonly Thinking[] }>[];
 }>;
 type Mode = Readonly<{ id: string; capabilities: readonly Capability[] }>;
@@ -47,7 +49,8 @@ export class SettingsError extends Error {
 }
 function fail(code: SettingsErrorCode): never { throw new SettingsError(code); }
 const base: SettingsRecord = Object.freeze({ revision: 0, instructions: '', connections: Object.freeze([]) });
-const validId = (s: unknown): s is string => typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9./:_-]{0,127}$/.test(s);
+export const isOwnerSettingsIdentifier = (s: unknown): s is string => typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9./:_-]{0,127}$/.test(s);
+const validId = isOwnerSettingsIdentifier;
 const key = (c: Capability) => JSON.stringify([c.capabilityId, c.capabilityRevision]);
 const known = new Set(['off', 'on', 'low', 'medium', 'high']);
 function strict(raw: unknown, allowed: string[]): asserts raw is Record<string, unknown> {

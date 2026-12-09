@@ -6,7 +6,7 @@ export type ConnectionSelection = Readonly<{
 export interface ProviderConnectionsView {
   readonly revision: number;
   readonly canSignIn?:boolean;
-  readonly routes: readonly Readonly<{id: string; authorization?:'sign-in'; models: readonly Readonly<{id: string; thinking?: readonly Thinking[]}>[]}>[];
+  readonly routes: readonly Readonly<{id: string; label?:string; probesWithModel?:boolean; authorization?:'sign-in'; models: readonly Readonly<{id: string; thinking?: readonly Thinking[]}>[]}>[];
   readonly modes: readonly Readonly<{id: string; capabilities: readonly Capability[]}>[];
   readonly connections: readonly Readonly<{id: string; revision: number; label: string; routeId: string; enabled: boolean; modelIds: readonly string[]}>[];
   readonly defaultSelection?: ConnectionSelection;

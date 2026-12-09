@@ -55,7 +55,7 @@
   const connectionRoute = $derived(view?.routes.find(route => route.id === connection?.routeId));
   const mode = $derived(view?.modes.find(item => item.id === modeId));
   const defaultModelSpec = $derived(connectionRoute?.models.find(model => model.id === defaultModel));
-  const providerLabel = (routeId: string) => routeId==='openai-api'?'OpenAI API key':routeId;
+  const providerLabel = (routeId: string) => view?.routes.find(route=>route.id===routeId)?.label ?? (routeId==='openai-api'?'OpenAI API key':routeId);
   const key = (tool: Capability) => JSON.stringify([tool.capabilityId,tool.capabilityRevision]);
 
   const currentCheck=$derived(checked && checked.id===connection?.id && checked.revision===connection?.revision &&
@@ -230,7 +230,7 @@
               {/each}</Select.Content></Select.Portal>
             </Select.Root>
           {/if}
-          <label for="provider-secret">{addRoute?.id==='openai-api'?'API key':'Provider credential'}</label>
+          <label for="provider-secret">API key</label>
           <input id="provider-secret" bind:this={addSecret} type="password" autocomplete="new-password" spellcheck="false" required />
           <Button.Root type="submit" class="provider-primary" disabled={busy || !addRoute || !addModels.length}>Save connection</Button.Root>
         </form>
@@ -276,7 +276,7 @@
           </div>
 
           <section class="setting-row" aria-labelledby="connection-test-title">
-            <div><h3 id="connection-test-title">Connection check</h3><p>Checks access to the selected model without sending a chat message.</p></div>
+            <div><h3 id="connection-test-title">Connection check</h3><p>{connectionRoute?.probesWithModel ? 'Sends a short test request to the provider. Provider charges may apply.' : 'Checks access to the selected model without sending a chat message.'}</p></div>
             <div class="setting-input">
               <label class="visually-hidden" for="provider-test-model">Model to test</label>
               {#if connection.modelIds.length > 1}
