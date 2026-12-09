@@ -11,14 +11,14 @@ The owner accepted the architecture subject to five amendments and added native 
 - The [reasoning baseline](docs/evidence/00/README.md#reasoning-stream-baseline) confirmed incrementally emitted reasoning events in pinned Mastra using a synthetic fixture, their exclusion from VICT v1, and the existing Reasoning UI. Live display eligibility depends on the exact provider route.
 - Framework baseline is [VICT CF03 at 4bfac02691539cb9f02aef3b7753a1030e99b2cf](https://github.com/radz2291/vict-02/commit/4bfac02691539cb9f02aef3b7753a1030e99b2cf). Exact pack integrity and reproduction commands live in the [evidence record](docs/evidence/00/README.md).
 
-## Stage 01 current checkpoint (open)
+## Stage 01 qualification verified; owner review next
 
 Exact Tori candidate 760dee1 on MyTingkap passed clean Windows and Linux x64 installation and full regression (98 Windows passes; 97 Linux passes plus one Windows-only skip). See the [current checklist](docs/evidence/01/stage01-checklist.md).
 
 The actual app passed live ChatGPT/GLM switching with history recovered after restart, simultaneous isolated conversations with selective Stop, and a live approved summary that updated twice and could be stopped while visible. Independent packed checks confirmed reasoning privacy and v1 compatibility with tracing off. Native Mastra remains responsible for routing and decoding; Tori does not duplicate it.
 
-Remaining: prove a Settings-selected behavior mode and restrictive tool subset through the next native run, then record independent review and the Stage 01 handoff against the exact candidate. No further owner sign-in is needed for these checks. Do not merge or advance to Stage 02 while the gate is open.
-### Earlier qualification checkpoints
+The browser and independent rerun also verified Settings-selected mode and tool permissions with an isolated, no-network release. That proof does not grant any tools to live providers. The final candidate 63e4f35 passed a clean Windows build and 99/99 tests, and the independent exact-source retest passed 3/3. The [Stage 01 closure record](docs/stages/01-closure.md) documents the verified scope. No further owner sign-in is needed. Submit this exact candidate for owner review before merging or proceeding to Stage 02.
+### Earlier qualification checkpoints (historical, superseded above)
 
 The MyTingkap offline build now mounts the declared stock VICT Conversation in the ordinary browser workspace. In-app browser Send, exact Stop and changing the next-turn model in stock Environment passed using synthetic providers. A package-backed regression reopened the same conversation and model history after host restart. The authenticated inspection view matched the selected release; it does not certify actual browser or provider execution. The held App Map redesign is unchanged.
 
