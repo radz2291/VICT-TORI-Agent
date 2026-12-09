@@ -85,7 +85,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
     for(const notify of listeners){try{notify();}catch{/* Consumer exceptions cannot alter run state. */}}
   }
 
-  return function createPort(_browserSessionId:string):LocalWorkspacePort {
+  function createPort(_browserSessionId:string):LocalWorkspacePort {
     let selected=runtime.sessions()[0]?.id??null;
     async function read():Promise<WorkspaceView>{
       const rev=revision;
@@ -347,5 +347,6 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         await stopTurn(selected);
       },
     };
-  };
+  }
+  return Object.assign(createPort,{notifyWorkspaceChanged:changed});
 }

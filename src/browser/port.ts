@@ -60,6 +60,7 @@ export interface ModelSelectionView {
 }
 
 export interface WorkspaceView {
+  readonly archiveDeletionRecovered?:number;
   readonly modelSelection?: ModelSelectionView;
   readonly oneMessageModels?: ModelSelectionView;
   readonly chatManagement?:readonly (ChatMetadata & {readonly busy:boolean})[];

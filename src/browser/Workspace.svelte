@@ -73,7 +73,7 @@
     try{
       const result=await port.archivedDeletion.request({operation:'confirm',...target.scope,receiptId:target.receiptId});
       if(result.status==='deleted')deleteMessage='Chat deleted.';
-      else if(result.status==='deleting')deleteMessage='Deletion started. It is not complete yet.';
+      else if(result.status==='deleting')deleteMessage='Deletion started. Restart this workspace to finish.';
       else if(result.status==='refused')archiveError='This chat changed. Deletion was refused.';
       else archiveError='Could not verify deletion. Reopen Archived chats to check.';
     }catch{archiveError='Could not verify deletion. Reopen Archived chats to check.';}
@@ -426,7 +426,8 @@
         <Dialog.Title>Archived chats</Dialog.Title>
         <Dialog.Description>Restore a chat to bring it back to the conversation list.</Dialog.Description>
         {#if archiveError}<p role="alert">{archiveError}</p>{/if}
-        {#if deleteMessage}<p role="status">{deleteMessage}</p>{/if}
+        {#if deleteMessage}<p role="status">{deleteMessage}</p>
+        {:else if view?.archiveDeletionRecovered}<p role="status">{view.archiveDeletionRecovered===1?'Chat deleted after restart.':'Pending chat deletions finished after restart.'}</p>{/if}
         {#if archivedChats.length}
           <ul class="archived-list">
             {#each archivedChats as chat (chat.id)}

@@ -481,6 +481,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     if(!existingActor) await stores.actors.upsert(actorRecord);
     const actor=authenticatedActorContext(await stores.actors.get(ownerId),ownerId);
     const owner=product.forOwner(actor);
+    const visibleSession=(id:string)=>!options.dedicatedDeletionStartup||owner.listSessions().some(row=>row.id===id);
     const management=owner.profiles?.();
     const profileUses=new Map<string,number>();
     mutateOwnerChat=input=>!!owner.mutateChatMetadata(input);
@@ -958,7 +959,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           if('id' in input)editable(input.id);
           management.mutate(input);return agentsView();
         }}):undefined,
-        chatMetadata:()=>selectedSessions.map(session=>owner.readChatMetadata(session.id)),
+        chatMetadata:()=>selectedSessions.filter(session=>visibleSession(session.id)).map(session=>owner.readChatMetadata(session.id)),
         async createConversation(){
           if(closed||!availableProfile(agents[0]!.id))throw new Error('TORI_SESSION_UNAVAILABLE');
           const next=owner.createOwnerChat(agents[0]!.id,'Conversation '+(selectedSessions.length+1));
@@ -991,7 +992,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             throw new Error('TORI_RESPONDER_UNAVAILABLE');
         },
       }:{}),
-      sessions:()=>selectedSessions.filter(({id})=>!shared||!owner.readChatMetadata(id).archived).map(({id,profileId,title})=>{
+      sessions:()=>selectedSessions.filter(({id})=>visibleSession(id)&&(!shared||!owner.readChatMetadata(id).archived)).map(({id,profileId,title})=>{
         const responder=shared?owner.readResponder(id):undefined;
         return {id,profileId:responder?.profileId??profileId,title:shared?owner.readChatMetadata(id).title:title,responderRevision:responder?.revision,
           ...(shared?{modelPreferenceId:owner.readSession(id).defaultSelectionId}:{}),
