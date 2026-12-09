@@ -941,7 +941,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             generation:selection.generation,releaseVersion:selection.releaseVersion,actionId:TREE_DELETE_ACTION,
             recordId:input.chatId,confirmationId:receiptId,input,
           },options.guardedTreeDelete!.binding.principal);
-          if(!reply.ok)return {status:'refused'} as const;
+          if(!reply.ok)return {status:reply.code==='NATIVE_EFFECT_UNCERTAIN'||reply.code==='NATIVE_OUTPUT_REJECTED'?'unavailable':'refused'} as const;
           const value=reply.value;
           if(!value||typeof value!=='object'||!('status'in value)||(value.status!=='deleting'&&value.status!=='deleted')||
              reply.receipt.ownerConfirmationId!==receiptId||reply.receipt.releaseVersion!==selection.releaseVersion)
