@@ -13,15 +13,16 @@ The owner accepted the architecture subject to five amendments and added native 
 
 ## Current Stage 01 disposition (10 December 2026 MYT)
 
-The original Stage 01 core qualified. The owner later added product requirements. **Stage 01 remains open for the revised ordinary build; do not advance to Stage 02.**
+The original Stage 01 core qualified. The later Stage 01 revisions now have a combined private review candidate. **Ready for owner review in a fresh local workspace. Do not switch the existing workspace or advance to Stage 02.**
 
-- **Verified in the revised Tori browser:** live provider and model controls, same-chat agent handoff, rename/archive/restore, and provider-approved Thinking that streams and stays on its exact completed reply for the lifetime of the tab. The baseline does not persist that text to storage.
-- **Inline message versions:** the isolated browser passed first-message and nested edits, Cancel, failure with draft retention, retry, exact previous/next restoration, and reload. One logical chat throughout. The same browser flow also passed with live GLM in a disposable workspace. Maintained package adoption and ordinary-host integration remain open; do not expose the experimental patch in the regular workspace.
-- **Permanent Delete:** the isolated named-confirmation UI and actual disposable-host restart passed on generated chats only. Ordinary-host Delete must stay off until VICT-Mastra can verify the native branch scope and hold the erasure fence across restart. No real owner chat was used for test deletion.
+- **Already qualified on the original live core:** owner-configured providers, real ChatGPT and GLM, model switching and history after restart, overlapping isolated runs and selective Stop, and provider-approved Thinking. In the revised browser, Thinking stays with its completed reply in the current tab. It is not stored for reload.
+- **Message versions and chat lifecycle:** the combined guarded candidate passed live GLM edits and exact Previous/Next restoration in one chat; it passed named Cancel, persisted Pending and completion after a real process restart on generated archived chats. The unrelated chat was unchanged. The independent Foundry review traced the declared revision actions to their installed VICT authority and verified forced-restart recovery.
+- **Fresh workspace:** executable `574de34` has no preloaded model or simulated replies. Real Settings configuration, one real GLM reply, and connection/model/history after a cold restart were verified on MyTingkap without touching the existing workspace.
+- **Delivery evidence:** Independent Foundry checks passed on the combined implementation. The final owner-review ZIP passed a clean Linux install, seven regression tests, a separate fresh-workspace test and browser build. The separate App Map redesign is not part of this delivery.
 
-See the [current integration evidence](docs/evidence/01/combined-live-review.md). No push, merge, deployment or Stage 02 work is represented by these tests.
+See the [combined evidence](docs/evidence/01/combined-live-review.md). No historical migration, push, merge, publication, deployment or Stage 02 work.
 
-## Stage 01 qualification verified; owner review next
+## Earlier Stage 01 core qualification (historical)
 
 Exact Tori candidate 760dee1 on MyTingkap passed clean Windows and Linux x64 installation and full regression (98 Windows passes; 97 Linux passes plus one Windows-only skip). See the [current checklist](docs/evidence/01/stage01-checklist.md).
 
