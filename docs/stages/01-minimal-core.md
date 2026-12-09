@@ -41,6 +41,8 @@ Mastra owns native shared history through a qualified public VICT–Mastra bound
 
 In an isolated browser, demonstrate the screenshot's first-visible-message edit: version 1 has the original prompt and reply; Save shows version 2 with the edited prompt and a fresh response; the arrows switch both prompt and matching continuation in the same sidebar chat. Also prove an edit later in history, cancellation, unchanged text, stale/foreign rejection, retries producing neither duplicate version nor duplicate run, and persistence across restart. A first-message edit needs a truly empty inherited visible prefix; never retain the replaced message as hidden context. A later-message-only proof is partial, not full acceptance. Do not expose unqualified behavior. [Mastra shared-history branches](https://mastra.ai/reference/memory/branchThread) and [branch navigation](https://mastra.ai/reference/memory/branch-utilities).
 
+The [Foundry stage gate](../architecture/FOUNDRY-STAGE-GATE.md) applies to this stage and its revisions. In particular, Edit/Save, Previous/Next and permanent Delete require source-backed declared VICT actions or an explicitly qualified public extension path, with installed trace and linked outcome evidence. The Send receipt alone does not prove the edit/navigation authorization, and a genuine Control command alone does not prove its UI action is declared. Isolated proofs remain separate from exact integrated acceptance.
+
 ## Acceptance
 
 | ID | What the reviewer does | Expected result and evidence |

@@ -4,6 +4,8 @@
 2. Reconstruct the latest decision and evidence from this repository. Follow current owner instructions and record decisions that change product scope, authority or acceptance. Use [DECISIONS.md](docs/architecture/DECISIONS.md) for architectural changes.
 3. Own the authorized stage through implementation, evidence, correction and handoff. Give the owner a working way to inspect the result. Stop at that stage's review boundary.
 
+Before writing feature code, record the [Foundry stage brief and first native proof](docs/architecture/FOUNDRY-STAGE-GATE.md). The same gate governs future stages and revisions, with independent verification before closure.
+
 ## Architecture rules
 
 - Build this fresh application in `radz2291/VICT-TORI-Agent`. The retired TORI platform carries no implementation, data or compatibility obligations. Its comparisons in the retained audit are historical.

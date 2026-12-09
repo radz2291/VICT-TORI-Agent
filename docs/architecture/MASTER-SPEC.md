@@ -8,6 +8,8 @@ Tori starts as one private workspace where you can talk to an agent and choose w
 
 For review, start with [the first experience](#1-what-using-tori-feels-like), [how Tori changes itself](#7-how-tori-changes-itself) and [the stage gates](#10-development-roadmap-and-stage-gates). The [framework amendments](#8-vict-amendments-and-limits) and [scenario matrix](#9-extensibility-qualification-matrix) give the builder the proof obligations.
 
+All delivery stages and product revisions follow the [VICT Foundry stage gate](FOUNDRY-STAGE-GATE.md) before feature implementation and at closure. This is the development method from the start; Stage 04 separately implements Foundry as a Tori capability.
+
 ## Capacity and execution policy
 
 Tori is an extensible environment. Do not add arbitrary fixed product limits across input, model output, context, memory, duration, retries, concurrency, agents, workflows, extensions or artifacts. Audit both the app and inherited VICT/Mastra contracts. Classify necessary bounds as provider limits, infrastructure limits, security protections, or explicit owner-configured operational limits. Record the owner, rationale, behavior on reaching the boundary and any migration or compatibility decision. Use the native until-completion-or-cancel turn policy where the owner has not chosen a finite budget. Do not silently truncate content or history; preserve content through streaming, pagination, chunking or a suitable managed-context mechanism, or explicitly reject data that cannot safely be admitted. Retain access control, request/body security, cancellation and backward compatibility.
@@ -312,6 +314,8 @@ This matrix covers the 15 recovered cases in the earlier Tori roadmap, owner-man
 Stage 05 can prove these with five small suites on the exact product build. Use suites for scheduling and background recovery, collaboration and context, typed interactions and artifacts, channels and connectors, and the coding worker. Q15 and Q20 can reuse exact Stage 01 and 06 evidence. Use labeled substitutes for specialist workloads, voice providers and third-party systems. Exercise actual host isolation for the coding and build boundaries. A substitute establishes the claimed seam, with any live destination, hardware or media quality check stated separately.
 
 ## 10. Development roadmap and stage gates
+
+Before beginning an authorized stage, complete its [Foundry brief and first qualifying path](FOUNDRY-STAGE-GATE.md#upcoming-stages-first-foundry-proof). The table below does not waive the common Foundry or product evidence gates.
 
 | Stage | Deliverable | Acceptance and evidence required for closure |
 | --- | --- | --- |
