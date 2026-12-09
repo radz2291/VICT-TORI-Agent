@@ -229,7 +229,7 @@
 {#snippet userEditor(message:{id:string;text:string})}
   {#if editing && editActive(message.id)}
     <div class="tori-edit-message">
-      <Textarea.Root class="tori-edit-field" aria-label="Edit message" disabled={editBusy} bind:value={editing.text}/>
+      <Textarea.Root aria-label="Edit message" disabled={editBusy} bind:value={editing.text}/>
       <div class="tori-version-actions">
         <Button.Root variant="ghost" class="tori-edit-control" type="button" disabled={editBusy} onclick={()=>{editing=undefined;editError='';}}>Cancel</Button.Root>
         <Button.Root variant="secondary" class="tori-edit-control" type="button" disabled={editBusy||!editing.text.trim()||editing.text===message.text} onclick={()=>void changeVersion(message.id,'save')}>Save</Button.Root>
@@ -259,8 +259,6 @@
 {/snippet}
 <style>
   .tori-edit-message{box-sizing:border-box;inline-size:min(32rem,100%);min-inline-size:0;max-inline-size:100%;margin-inline-start:auto}
-  .tori-edit-message :global(.tori-edit-field){box-sizing:border-box;inline-size:100%;max-inline-size:100%;resize:vertical;background:var(--tori-surface);border:1px solid var(--tori-border)}
-  .tori-edit-message :global(.tori-edit-field:focus-visible){background:var(--tori-surface);border-color:var(--tori-focus);box-shadow:none;outline:none}
   .tori-edit-message :global(.tori-edit-control){min-block-size:2rem;padding-inline:.65rem;border-radius:var(--tori-radius)}
   .tori-edit-message :global(button.tori-edit-control:last-child){background:var(--tori-secondary);color:var(--tori-ink)}
   .tori-edit-message :global(button.tori-edit-control:last-child:hover:not(:disabled)){background:var(--tori-selected)}
