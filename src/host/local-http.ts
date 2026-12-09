@@ -7,6 +7,7 @@ import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, Workspa
 import type { AgentReasoningScope } from '@victframework/contracts';
 import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
 import { drainBrowserReasoning } from './reasoning-browser-bridge.ts';
+import type { AgentMutation, CustomAgent } from '../settings/agent-management.ts';
 import { SettingsError } from '../settings/owner-settings.ts';
 import type { ProviderConnectionsPort } from './provider-connections.ts';
 import type { EnvironmentPlanSignIn } from './environment-plan-sign-in.ts';
@@ -135,11 +136,24 @@ export interface LocalWorkspacePort extends WorkspacePort {
     Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
 }
 
-type LocalInstructionsState = {revision:number;instructions:string;appliedInstructionsRevision?:number};
+type LocalInstructionsState = {revision:number;instructions:string;appliedInstructionsRevision?:number;draftApplied?:boolean};
 interface LocalInstructionsSettings {
   view():Promise<LocalInstructionsState>;
   setInstructions(revision:number,instructions:string):Promise<LocalInstructionsState>;
   applyInstructions?(revision:number):Promise<LocalInstructionsState>;
+}
+
+function parseAgentMutation(value:unknown):AgentMutation|undefined{
+  if(!value||typeof value!=='object'||Array.isArray(value))return;
+  const v=value as Record<string,unknown>, count=Object.keys(v).length;
+  if(v.action==='create'&&count===4&&typeof v.title==='string'&&typeof v.instructions==='string'&&typeof v.requestId==='string')
+    return {action:v.action,title:v.title,instructions:v.instructions,requestId:v.requestId};
+  if(typeof v.id!=='string'||!/^tori\.custom\.[0-9a-f-]{36}$/u.test(v.id)||
+    typeof v.revision!=='number'||!Number.isSafeInteger(v.revision)||v.revision<1)return;
+  const target={id:v.id,revision:v.revision};
+  if(v.action==='rename'&&count===4&&typeof v.title==='string')return {action:v.action,...target,title:v.title};
+  if((v.action==='archive'||v.action==='restore')&&count===3)return {action:v.action,...target};
+  if(v.action==='delete'&&count===4&&typeof v.confirmation==='string')return {action:v.action,...target,confirmation:v.confirmation};
 }
 
 /** Trusted local launcher: never publish the returned bootstrap URL. */
@@ -152,6 +166,7 @@ export async function startLocalWorkspaceServer(options: {
   createWorkspacePort: (sessionId: string) => LocalWorkspacePort | Promise<LocalWorkspacePort>;
   // Explicit narrow owner port, not the settings repository or credential vault.
   instructions?: LocalInstructionsSettings;
+  agentManagement?:{view():{profiles:readonly (CustomAgent|{id:string;title:string;builtin:boolean;revision:number;status:'active'})[]};mutate(input:AgentMutation):unknown};
   agentInstructions?: (profileId:string)=>LocalInstructionsSettings;
   port?: number;
 }) {
@@ -241,6 +256,33 @@ export async function startLocalWorkspaceServer(options: {
       return;
     }
 
+    if(raw==='/api/agents'&&options.agentManagement){
+      if(req.method==='GET'){respond(res,200,options.agentManagement.view());return;}
+      if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
+      if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+        respond(res,415,{error:'JSON_REQUIRED'});return;
+      }
+      const parsed=await readJson(req,200*1024);
+      if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
+      const command=parsed.kind==='valid'&&parseAgentMutation(parsed.value);
+      if(!command){respond(res,400,{error:'INVALID_SETTINGS'});return;}
+      if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+      try{
+        const result=options.agentManagement.mutate(command);
+        port.refreshAfterSettingsChange?.();
+        respond(res,200,result);
+      }catch(error){
+        if(error instanceof Error&&error.message==='TORI_AGENT_BUSY'){respond(res,409,{error:'AGENT_BUSY'});return;}
+        if(error instanceof SettingsError){
+          if(error.code==='TORI_SETTINGS_STALE'){respond(res,409,{error:'SETTINGS_CHANGED'});return;}
+          if(error.code==='TORI_SETTINGS_INVALID'){respond(res,400,{error:'INVALID_SETTINGS'});return;}
+        }
+        respond(res,503,{error:'AGENT_SETTINGS_UNAVAILABLE'});
+      }
+      return;
+    }
+
     const profileInstructionsPath=/^\/api\/environment\/agents\/([A-Za-z0-9._:-]{1,128})\/instructions(?:\/apply)?$/u.exec(raw);
     if(profileInstructionsPath || raw === '/api/environment/instructions' || raw === '/api/environment/instructions/apply') {
       let settings=options.instructions;
@@ -254,8 +296,9 @@ export async function startLocalWorkspaceServer(options: {
 
       const isApply = raw.endsWith('/apply');
       if (isApply && !settings.applyInstructions) { respond(res, 404, { error: 'NOT_FOUND' }); return; }
-      const project = ({revision,instructions,appliedInstructionsRevision}:Awaited<ReturnType<typeof settings.view>>) => ({
+      const project = ({revision,instructions,appliedInstructionsRevision,draftApplied}:Awaited<ReturnType<typeof settings.view>>) => ({
         revision,instructions,
+        ...(draftApplied===undefined?{}:{draftApplied}),
         ...(settings.applyInstructions ? {
           canApply:true,
           ...(appliedInstructionsRevision === undefined ? {} : { appliedInstructionsRevision }),
@@ -292,6 +335,8 @@ export async function startLocalWorkspaceServer(options: {
         } else respond(res, 404, { error: 'NOT_FOUND' });
       }
       catch (error) {
+        if(error instanceof Error&&error.message==='TORI_AGENT_BUSY'){respond(res,409,{error:'AGENT_BUSY'});return;}
+        if(error instanceof SettingsError&&error.code==='TORI_SETTINGS_INVALID'){respond(res,404,{error:'NOT_FOUND'});return;}
         if (error instanceof SettingsError && error.code === 'TORI_SETTINGS_STALE') {
           respond(res, 409, { error: 'SETTINGS_CHANGED' }); return;
         }

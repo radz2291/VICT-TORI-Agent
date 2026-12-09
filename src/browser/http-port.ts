@@ -1,3 +1,4 @@
+import { createAgentManagementPort } from './agent-management-port.ts';
 import { createProviderConnectionsPort } from './provider-connections-port.ts';
 import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from './port';
 import { createInstructionsPort } from './instructions-port.ts';
@@ -74,6 +75,7 @@ export function createHttpWorkspacePort(): WorkspacePort {
     };
   };
   return {
+    agentManagement: createAgentManagementPort(disconnect),
     instructions: createInstructionsPort(disconnect),
     agentInstructions: profileId=>createInstructionsPort(disconnect,profileId),
     providerConnections: createProviderConnectionsPort(disconnect),

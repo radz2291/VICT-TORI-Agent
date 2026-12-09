@@ -29,12 +29,16 @@ function previewModel(modelId:string,provider='offline-fixture'){
       const reviewer=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
         get:()=>({kind:'text',text:'I can see the blue notebook plan. I would add a clear review deadline.'}),
       })});
+      const checklist=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
+        get:()=>({kind:'text',text:'Checklist: choose a deadline, then confirm who owns the review.'}),
+      })});
       const notSeen=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
         get:()=>({kind:'text',text:'I do not see that detail in this conversation yet.'}),
       })});
       return {...plan,provider,modelId,doStream(request:Parameters<typeof plan.doStream>[0]){
         const system=JSON.stringify(request.prompt.filter(item=>item.role==='system'));
         const history=JSON.stringify(request.prompt.filter(item=>item.role==='assistant'));
+        if(/Answer with a checklist/i.test(system))return checklist.doStream(request);
         return /Review the user-visible|reviewer|REVIEWER/i.test(system)
           ? (/blue notebook/.test(history)?reviewer:notSeen).doStream(request)
           : (/blue notebook/.test(history)
@@ -60,7 +64,7 @@ try {
   await settings.mutate({action:'set-default',revision:b.view.revision,
     selection:{connectionId,modelId:'deterministic-1',modeId:'chat-only',tools:[]}});
   const server=await startLocalWorkspaceServer({assetsDir:join(root,'browser-build'),instructions:runtime.instructions,
-    agentInstructions:runtime.agentInstructions,providerConnections:settings,inspectNative:runtime.inspectNative,
+    agentManagement:runtime.agentManagement,agentInstructions:runtime.agentInstructions,providerConnections:settings,inspectNative:runtime.inspectNative,
     providerSignIn:{async start(){throw Error('Account sign-in is disabled in the simulated preview.');},
       async finish(){return false;},close(){}},
     createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'synthetic',installedConversation:runtime.installedConversation})});

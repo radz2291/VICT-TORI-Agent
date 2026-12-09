@@ -15,6 +15,7 @@ export interface WorkspaceRuntime {
   selectConversationModel?(sessionId:string,id:string|null,revision:number,stillCurrent:()=>boolean):Promise<void>;
   createConversation?():Promise<string>;
   selectResponder?(sessionId:string,profileId:string,expectedRevision:number):Promise<void>;
+  readTurnAuthor?(sessionId:string,turn:AgentTurnRecord):string|undefined;
   readonly agents:readonly {id:string;title:string}[];
   readonly hub:AgentStreamHub;
   turnAvailable?(sessionId:string):Promise<boolean>;
@@ -84,7 +85,8 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const run=id===null?undefined:runs.get(id);
       const running=run?.phase==='running';
       const history=id===null?[]:running?run.baseline:await runtime.history(id);
-      const draft = running && run.answer !== '' ? [{id:run.turn.turnId+':assistant',role:'assistant' as const,text:run.answer,...(run.author?{author:run.author}:{})}] : [];
+      const author=running?(run.author??(id===null?undefined:runtime.readTurnAuthor?.(id,run.turn))):undefined;
+      const draft = running && run.answer !== '' ? [{id:run.turn.turnId+':assistant',role:'assistant' as const,text:run.answer,...(author?{author}:{})}] : [];
       const turnAvailable=id!==null&&(!runtime.turnAvailable||await runtime.turnAvailable(id));
       const messages=running?[...history,run.user,...draft]:history;
       const document=opts.installedConversation?.current();
@@ -147,7 +149,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
             return turn.turnId;
           }
           const run:Run={turn,baseline,user:{id:turn.turnId+':user',role:'user',text},
-            answer:'',author,phase:'running',tools:new Map(),subscriberId:randomUUID(),
+            answer:'',author:runtime.readTurnAuthor ? runtime.readTurnAuthor(id,turn) : author,phase:'running',tools:new Map(),subscriberId:randomUUID(),
             ...(request&&digest?{request:{id:request.requestId,digest}}:{})};
           runs.set(id,run);changed();
           async function settle(settled:AgentTurnRecord|undefined){

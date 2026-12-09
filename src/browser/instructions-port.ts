@@ -3,6 +3,7 @@ export interface InstructionsDraft {
   readonly instructions: string;
   readonly canApply?: true;
   readonly appliedInstructionsRevision?: number;
+  readonly draftApplied?: boolean;
 }
 
 export type DraftSave = { state: 'saved'; draft: InstructionsDraft } | { state: 'conflict' };
@@ -38,8 +39,10 @@ export function createInstructionsPort(onDisconnect: () => void, profileId?:stri
         (!Number.isSafeInteger(data.appliedInstructionsRevision) || data.appliedInstructionsRevision < 0 || data.canApply !== true)) {
       throw new Error('Invalid applied instructions response');
     }
+    if (data.draftApplied !== undefined && typeof data.draftApplied !== 'boolean') throw new Error('Invalid draft status');
     return {
       revision: data.revision, instructions: data.instructions,
+      ...(data.draftApplied === undefined ? {} : {draftApplied: data.draftApplied}),
       ...(data.canApply === true ? { canApply: true as const } : {}),
       ...(data.appliedInstructionsRevision === undefined ? {} : { appliedInstructionsRevision: data.appliedInstructionsRevision }),
     };

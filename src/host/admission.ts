@@ -9,6 +9,7 @@ export interface SessionBinding {
   readonly threadId: string;
   readonly profileId: string;
   readonly responderRevision?: number;
+  readonly activationRootId?: string;
 }
 
 export interface MountBinding {
@@ -73,7 +74,8 @@ function toolKey(tool: Tool): string {
 
 function sameSession(a: SessionBinding, b: SessionBinding | undefined): boolean {
   return b !== undefined && a.id === b.id && a.workspaceId === b.workspaceId &&
-    a.threadId === b.threadId && a.profileId === b.profileId && a.responderRevision === b.responderRevision;
+    a.threadId === b.threadId && a.profileId === b.profileId && a.responderRevision === b.responderRevision &&
+    a.activationRootId === b.activationRootId;
 }
 
 /**
@@ -94,7 +96,7 @@ export function createToriAdmissionResolver(inputs: ToriAdmissionInputs): AgentT
       applicationId: mount.applicationId, applicationReleaseVersion: mount.applicationReleaseVersion,
       releaseSelectionRevision: mount.releaseSelectionRevision,
     };
-    const candidates = mount.agentActivations.filter(a => a.id === session.profileId)
+    const candidates = mount.agentActivations.filter(a => a.id === (session.activationRootId ?? session.profileId))
       .map(a => Object.freeze({id:a.id,profileVersion:a.profileVersion,activationVersion:a.activationVersion}));
     const selected = await inputs.readSelection(request.actor, session, request.selectors.selectionId);
     const choice = selected && Object.freeze({
@@ -137,7 +139,7 @@ export function createToriAdmissionResolver(inputs: ToriAdmissionInputs): AgentT
     const authorized = await inputs.authorizeSession(request.actor, request.threadId);
     if (!authorized || authorized.threadId !== request.threadId) return;
     const session = Object.freeze({id:authorized.id,workspaceId:authorized.workspaceId,
-      threadId:authorized.threadId,profileId:authorized.profileId,responderRevision:authorized.responderRevision});
+      threadId:authorized.threadId,profileId:authorized.profileId,responderRevision:authorized.responderRevision,activationRootId:authorized.activationRootId});
     const binding = await readBinding(request, session);
     if (!binding) return;
     const executor = await inputs.prepareExecutor(binding, session);

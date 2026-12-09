@@ -40,6 +40,7 @@ export interface ExecutionVariantInputs {
   /** Fresh registry populated with the parent's exact inherited dependencies. */
   createRegistry(): AgentProfileRegistry;
   readonly reopen?: ExecutionVariantReceipt;
+  readonly customChatProfile?: Readonly<{id:string;revision:number}>;
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -60,10 +61,15 @@ function sameRoute(a: AppliedVariantRoute, b: AppliedVariantRoute) {
 export function prepareExecutionVariant(input: ExecutionVariantInputs) {
   const {session,mount,parent,choice,route,policy,appliedInstructions,reopen} = input;
   const profile = parent.profile.profile;
-  const matchingParents = mount.agentActivations.filter(entry => entry.id === session.profileId);
+  const custom=input.customChatProfile;
+  const matchingParents = mount.agentActivations.filter(entry => entry.id === (session.activationRootId ?? session.profileId));
+  if(custom ? (custom.id!==session.profileId || session.activationRootId!==profile.id ||
+      !custom.id.startsWith('tori.custom.') || !Number.isSafeInteger(custom.revision) || custom.revision<1 ||
+      !appliedInstructions || parent.capabilities.length || choice.requestedTools.length || policy.permittedTools.length) :
+      (session.activationRootId!==undefined || session.profileId!==profile.id)) return;
   if (matchingParents.length !== 1 || matchingParents[0]?.profileVersion !== parent.agentProfileVersion ||
       matchingParents[0]?.activationVersion !== parent.activationVersion ||
-      session.profileId !== profile.id || choice.profileId !== profile.id ||
+      choice.profileId !== session.profileId ||
       choice.targetActivationVersion !== parent.activationVersion ||
       choice.settingsRevision !== policy.settingsRevision || choice.policyRevision !== policy.revision ||
       !sameRoute(route, policy.activeRoute) || !route.credentialRef || !route.routeId ||
@@ -90,7 +96,7 @@ export function prepareExecutionVariant(input: ExecutionVariantInputs) {
       appliedInstructions.revision < 1)) return;
 
   // An explicitly empty applied instruction clears the owner override.
-  const override = appliedInstructions?.text || undefined;
+  const override = custom ? (appliedInstructions?.text || 'You are a helpful assistant.') : (appliedInstructions?.text || undefined);
   const text = override ?? parent.instructions.artifact.text;
   const instructionsDigest = digest(text);
   const variantId = 'tori-variant-' + digest(JSON.stringify([
@@ -101,6 +107,7 @@ export function prepareExecutionVariant(input: ExecutionVariantInputs) {
     choice.selectionId,choice.settingsRevision,choice.policyRevision,
     route.routeId,route.providerConnectionId,route.connectionRevision,digest(route.credentialRef),route.providerId,route.modelId,
     choice.behaviorMode,keys,appliedInstructions?.revision ?? null,
+    ...(custom?[custom.id,custom.revision]:[]),
   ]));
   if (reopen && (reopen.variantId !== variantId || reopen.instructionsDigest !== instructionsDigest ||
       reopen.credentialRef !== route.credentialRef)) return;
@@ -117,9 +124,10 @@ export function prepareExecutionVariant(input: ExecutionVariantInputs) {
   // Connection selection belongs to the trusted host, never the inherited
   // profile's provider environment variable.
   delete modelProfile.providerCredentialVar;
-  registry.registerProfile({...profile,revision:variantId,instructions,modelProfile,
+  const profileId=custom?.id??profile.id;
+  registry.registerProfile({...profile,id:profileId,revision:variantId,instructions,modelProfile,
     capabilities:allowedTools.map(ref => ({id:ref.capabilityId,revision:ref.capabilityRevision}))});
-  const activation = registry.activateAgentProfile({id:profile.id,revision:variantId});
+  const activation = registry.activateAgentProfile({id:profileId,revision:variantId});
   if (activation.instructions.artifact.text !== text ||
       reopen && reopen.activationVersion !== activation.activationVersion) return;
 

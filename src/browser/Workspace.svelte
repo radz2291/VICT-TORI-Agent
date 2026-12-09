@@ -32,6 +32,7 @@
   }
   let session = $derived(view?.sessions.find(item => item.id === view?.sessionId));
   let agent = $derived(view?.agents.find(item => item.id === view?.agentId));
+  let agentUnavailable = $derived(view?.responderRevision !== undefined && !agent);
   let running = $derived(view?.run?.phase === 'running');
 
   onMount(() => {
@@ -193,21 +194,23 @@
             <Environment active={showEnvironment} providerConnections={port.providerConnections} port={port.instructions}
               agentProfiles={view.responderRevision===undefined?undefined:view.agents}
               agentInstructions={view.responderRevision===undefined?undefined:port.agentInstructions}
+              agentManagement={view.responderRevision===undefined?undefined:port.agentManagement}
               modelSelection={view.modelSelection} selectModel={port.selectModel} simulated={view.qualificationMode === 'synthetic'}
               blockAccountSignIn={!!view.conversationModel && view.qualificationMode==='synthetic'} />
             {#if view.qualificationMode}<p class="preview-note">{view.qualificationMode === 'synthetic' ? 'Local test workspace. Replies use a simulated provider.' : 'Local test workspace. Connections and chats belong to this preview.'}</p>{/if}
           </div>
         {/if}
         <div class="chat-page" class:setup-required={setupRequired} class:chat-empty={!view.messages.length} hidden={showEnvironment}>
-          {#if view.agents.length > 1}
+          {#if view.agents.length > 1 || agentUnavailable}
             <div class="agent-controls">
               <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending || (view.responderRevision!==undefined && running)}>
                 <Select.Trigger aria-label="Agent" class="chat-picker">
-                  <span class="picker-meta">Agent</span><span class="picker-value">{agent?.title ?? 'Choose agent'}</span>
+                  <span class="picker-meta">Agent</span><span class="picker-value">{agent?.title ?? (agentUnavailable ? 'Choose another agent' : 'Choose agent')}</span>
                   <ChevronDown size={14} aria-hidden="true" />
                 </Select.Trigger>
                 <Select.Portal><Select.Content align="start">{#each view.agents as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
               </Select.Root>
+              {#if agentUnavailable}<p class="responder-unavailable" role="status">This agent is no longer available. Choose another to continue. Your draft stays here.</p>{/if}
             </div>
           {/if}
           {#if setupRequired}
@@ -226,7 +229,7 @@
                 native.projection.activeRunId === (running ? view.run?.id : null)
                 ? native.projection : undefined}
               <NativeConversation release={native?.release} document={native?.document} {projection}
-                agentId={view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
+                agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
                 oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
                 conversationModel={view.conversationModel} modelChanging={pending}
                 onModelUsed={choice=>{if(oneMessageChoice?.id===choice.id&&oneMessageChoice.settingsRevision===choice.settingsRevision)oneMessageChoice=undefined;}} />
@@ -328,6 +331,7 @@
   .chat-page{display:flex;flex-direction:column;box-sizing:border-box;gap:.6rem;width:min(100%,52rem);height:calc(100dvh - 3.85rem);min-height:25rem;margin-inline:auto;padding:.85rem clamp(.75rem,3vw,1.5rem) 1rem}
   .agent-controls,.composer-controls{flex:none;min-width:0;align-self:start}
   .agent-controls{padding-inline:.6rem}
+  .responder-unavailable{font-size:.8rem;margin:.2rem 0;color:#80502b;line-height:1.35}
   .composer-controls{padding-inline:.6rem}
   .chat-page :global(.chat-picker){width:auto;max-width:100%;min-width:0;min-height:2.15rem;justify-content:start;gap:.45rem;padding-inline:.55rem;border-color:transparent;background:transparent;color:var(--ink);box-shadow:none;font-size:.8rem}
   .chat-page :global(.chat-picker:hover:not([disabled])),.chat-page :global(.chat-picker[data-state="open"]){background:#edf0eb;border-color:var(--rule)}

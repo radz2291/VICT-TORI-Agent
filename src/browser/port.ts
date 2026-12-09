@@ -83,6 +83,7 @@ export interface TurnSendRequest {
 }
 
 export interface WorkspacePort {
+  readonly agentManagement?:import('./agent-management-port').AgentManagementPort;
   readonly instructions?: InstructionsPort;
   readonly agentInstructions?: (profileId:string)=>InstructionsPort;
   readonly providerConnections?: ProviderConnectionsPort;

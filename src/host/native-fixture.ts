@@ -30,6 +30,7 @@ import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-
 import type { WorkspaceModelSelection } from './workspace-projection.ts';
 import { createPlanSummaryPort } from './plan-summary-port.ts';
 import type { UiLocalStateDecl } from '@victframework/ui';
+import type { AgentMutation } from '../settings/agent-management.ts';
 import type { CredentialCheck, SettingsCatalog } from '../settings/owner-settings.ts';
 
 const OFFLINE_AGENTS = Object.freeze([
@@ -427,6 +428,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     if(!existingActor) await stores.actors.upsert(actorRecord);
     const actor=authenticatedActorContext(await stores.actors.get(ownerId),ownerId);
     const owner=product.forOwner(actor);
+    const management=owner.profiles?.();
+    const profileUses=new Map<string,number>();
+    const sessionUses=new Set<string>();
+    function editable(id:string){if(profileUses.has(id))throw new Error('TORI_AGENT_BUSY');}
     if(switchProof&&!switchProof.ownerConfig){
       let settings=await owner.settings.view();
       if(settings.connections.length===0){
@@ -451,12 +456,21 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           return matches[0]??owner.createSession(agent.id,agent.title+' workspace');
         });
     const sessionById=new Map(selectedSessions.map(session=>[session.id,session]));
-    const availableProfile=(id:string)=>agents.some(a=>a.id===id) &&
-      readMount()?.agentActivations.some(a=>a.id===id) === true;
+    const parentFor=(id:string)=>management?.read(id)?.status==='active'?agents[0]!.id:id;
+    const availableProfile=(id:string)=>
+      (agents.some(a=>a.id===id)||management?.read(id)?.status==='active')&&
+      readMount()?.agentActivations.some(a=>a.id===parentFor(id))===true;
     function participantInstructions(profileId:string){
-      if(!shared||!availableProfile(profileId))throw new Error('TORI_PROFILE_UNAVAILABLE');
+      if(!shared)throw new Error('TORI_PROFILE_UNAVAILABLE');
+      if(management?.read(profileId))return management.instructions(profileId,()=>editable(profileId));
+      if(!availableProfile(profileId))throw new Error('TORI_PROFILE_UNAVAILABLE');
       return owner.agentInstructions(profileId);
     }
+    const selectableAgents=()=>[...agents,...(management?.list().filter(entry=>entry.status==='active')??[])];
+    const agentsView=()=>({profiles:[
+      ...agents.map(agent=>({...agent,builtin:true,revision:0,status:'active' as const})),
+      ...(management?.list()??[]),
+    ]});
     async function settledTranscript(sessionId:string):Promise<FixtureMessage[]> {
       const session=requireSession(sessionId);
       const conversationId=conversationIdForThreadId(session.threadId);
@@ -475,7 +489,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           try{receipt=await service.getTurn(actor,pin.turnId);}catch{continue;}
           receipts.set(pin.turnId,receipt);
         }
-        const label=agents.find(agent=>agent.id===pin.participantId)?.title;
+        const label=agents.find(agent=>agent.id===pin.participantId)?.title ??
+          management?.author(pin.participantId,pin.activationVersion,pin.agentProfileVersion);
         if(!label||receipt.status!=='completed'||receipt.threadId!==session.threadId||
            receipt.agentProfileVersion!==pin.agentProfileVersion||
            receipt.admission?.activationVersion!==pin.activationVersion)continue;
@@ -512,9 +527,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       reconcileAbandonedRun:denyTool,requestApproval:denyTool,consumeApproval:denyTool,updateInvocationStatus:denyTool,
     };
     const hub=new AgentStreamHub({ledger:stores.streamLedger});
-    function observeExecution(prepared:PreparedMastraTurnExecutor,temporary=false){
+    function observeExecution(prepared:PreparedMastraTurnExecutor,temporary=false,recordAttribution?:()=>void){
       const executor=prepared.executor;
       return {...executor,executeTurn(...args:Parameters<typeof executor.executeTurn>){
+        recordAttribution?.();
         const operation=track(executor.executeTurn(...args));
         if(temporary)track(operation.finally(()=>prepared.productAgent.flush()));
         return operation;
@@ -627,10 +643,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         entry.activationVersion===input.parent.activationVersion &&
         entry.agentProfileVersion===input.parent.profileVersion);
       if(!activation) return;
+      const custom=management?.read(input.session.profileId);
+      if(custom?.status==='archived')return;
       const permittedTools=modeTools(effective.selection.modeId,input.session.profileId);
       if(!permittedTools)return;
       return prepareExecutionVariant({
         ...input,parent:activation,route:appliedRoute,
+        ...(custom?{customChatProfile:{id:custom.id,revision:custom.revision}}:{}),
         policy:{revision:shared?input.choice.policyRevision:'1',settingsRevision:String(effective.settingsRevision),activeRoute:appliedRoute,
           behaviorModes:[effective.selection.modeId],permittedTools},
                 appliedInstructions:shared
@@ -643,7 +662,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     async function readSelection(requester:Parameters<ToriAdmissionInputs['readSelection']>[0],
       session:Parameters<ToriAdmissionInputs['readSelection']>[1],selectionId?:string){
       if(requester.actorId!==actor.actorId) return;
-      const activation=readMount()?.agentActivations.find(a=>a.id===session.profileId);
+      const activation=readMount()?.agentActivations.find(a=>a.id===(session.activationRootId??session.profileId));
       if(!activation) return;
       if(liveSelection){
         let r:number;
@@ -688,7 +707,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           if(!shared)return session;
           const responder=owner.readResponder(session.id);
           if(!availableProfile(responder.profileId))return;
-          return {...session,profileId:responder.profileId,responderRevision:responder.revision};
+          const activationRootId=parentFor(responder.profileId);
+          return {...session,profileId:responder.profileId,responderRevision:responder.revision,
+            ...(activationRootId===responder.profileId?{}:{activationRootId})};
         } catch { return; }
       },
       readSelection,
@@ -697,7 +718,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         if(liveSelection){
           const mount=readMount();
           const choice=await readSelection(actor,session);
-          const parent=mount?.agentActivations.find(entry=>entry.id===session.profileId);
+          const parent=mount?.agentActivations.find(entry=>entry.id===(session.activationRootId??session.profileId));
           const snapshot=readPlanChoice(Number(binding.settingsRevision));
           if(!mount||!choice||!parent||!snapshot||choice.settingsRevision!==binding.settingsRevision||
             snapshot.route.providerConnectionId!==binding.providerConnectionId||
@@ -715,7 +736,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         if(switchProof){
           const mount=readMount();
           const choice=await readSelection(actor,session,binding.selectionId);
-          const parent=mount?.agentActivations.find(entry=>entry.id===session.profileId);
+          const parent=mount?.agentActivations.find(entry=>entry.id===(session.activationRootId??session.profileId));
           if(!mount || !parent || !choice || choice.settingsRevision!==binding.settingsRevision) return;
           const derived=await derive({session,mount,parent,choice});
           if(!derived || derived.activationVersion!==binding.activationVersion ||
@@ -742,6 +763,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               latest.route.connectionRevision!==configured.route.connectionRevision||
               latest.route.modelId!==configured.route.modelId||
               latest.route.providerConnectionId!==configured.route.providerConnectionId)return;
+            const custom=management?.read(session.profileId);
+            if(session.activationRootId&&(custom?.status!=='active'||!profileUses.has(session.profileId)))return;
             return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:binding.allowedTools,
               ...(planSummary?.binding.route.provider===binding.providerId&&
                 planSummary.binding.route.model===binding.modelId?{providerSummary:planSummary.binding}:{}),
@@ -764,7 +787,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
                   return model;
                 },
               },
-            }),true);
+            }),true,custom?()=>management!.rememberAuthor(
+              custom.id,derived.activationVersion,derived.agentProfileVersion,custom.title):undefined);
           }
           if(!switchModels.some(id=>id===binding.modelId)) return;
           const response={kind:'text' as const,text:'Synthetic reply from '+binding.modelId};
@@ -812,7 +836,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       select(modelId,expectedRevision){liveSelection.select(planScope,{modelId,expectedRevision});},
     }:undefined;
     return Object.freeze({
-      agents, hub,installedConversation:native.installedConversation,modelSelection,
+      get agents(){return selectableAgents();}, hub,installedConversation:native.installedConversation,modelSelection,
       ...(switchProof?.ownerConfig?{
         providerConnections:createProviderConnectionsPort(owner.settings,{
           consentRouteIds:ownerConfig!.adapters.filter(adapter=>adapter.authorization==='sign-in').map(adapter=>adapter.routeId),
@@ -828,6 +852,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           const state=await owner.settings.view();
           const configured=await ownerRoute(state.revision,
             shared?owner.readSession(session.id).defaultSelectionId??undefined:undefined);
+          if(shared&&!availableProfile(owner.readResponder(sessionId).profileId))return false;
           return !!configured && modeTools(configured.effective.selection.modeId,shared?owner.readResponder(session.id).profileId:session.profileId)!==undefined;
         },
       }:{}),
@@ -845,7 +870,12 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         ...(liveSelection||switchProof?.ownerConfig?{applyInstructions:(revision:number)=>owner.settings.applyInstructions(revision)}:{}),
       }),
             ...(shared?{
-        listAgentInstructions:()=>agents.filter(agent=>availableProfile(agent.id)),
+        listAgentInstructions:selectableAgents,
+        agentManagement:management?Object.freeze({view:agentsView,mutate(input:AgentMutation){
+          if(closed)throw new Error('TORI_PROFILE_UNAVAILABLE');
+          if('id' in input)editable(input.id);
+          management.mutate(input);return agentsView();
+        }}):undefined,
         async createConversation(){
           if(closed||!availableProfile(agents[0]!.id))throw new Error('TORI_SESSION_UNAVAILABLE');
           const next=owner.createSession(agents[0]!.id,'Conversation '+(selectedSessions.length+1));
@@ -862,9 +892,15 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           owner.setSessionModel(sessionId,id);
         },
         agentInstructions:participantInstructions,
+        readTurnAuthor(sessionId:string,turn:import('@victframework/runtime').AgentTurnRecord){
+          const session=requireSession(sessionId);
+          if(turn.threadId!==session.threadId||!turn.admission)return;
+          return management?.executionAuthor(turn.admission.activationVersion,turn.agentProfileVersion) ??
+            agents.find(agent=>agent.id===owner.readResponder(sessionId).profileId)?.title;
+        },
         async selectResponder(sessionId:string,profileId:string,expectedRevision:number){
           requireSession(sessionId);
-          if(!availableProfile(profileId)||!owner.selectResponder(sessionId,profileId,expectedRevision))
+          if(sessionUses.has(sessionId)||!availableProfile(profileId)||!owner.selectResponder(sessionId,profileId,expectedRevision))
             throw new Error('TORI_RESPONDER_UNAVAILABLE');
         },
       }:{}),
@@ -893,15 +929,31 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const session=requireSession(sessionId);
         if(typeof text!=='string'||!text.trim()) throw new Error('TORI_FIXTURE_INPUT_INVALID');
         if(shared&&request?.selectionId)throw new Error('TORI_ONE_MESSAGE_OVERRIDE_UNAVAILABLE');
+        const participant=shared?owner.readResponder(session.id).profileId:undefined;
+        if(participant!==undefined&&(!availableProfile(participant)||sessionUses.has(sessionId)))
+          throw new Error('TORI_RESPONDER_UNAVAILABLE');
+        if(participant){
+          sessionUses.add(sessionId);
+          profileUses.set(participant,(profileUses.get(participant)??0)+1);
+        }
+        let held=!!participant;
+        const release=()=>{
+          if(!held||!participant)return;
+          held=false;sessionUses.delete(sessionId);
+          const remaining=(profileUses.get(participant)??1)-1;
+          if(remaining)profileUses.set(participant,remaining);else profileUses.delete(participant);
+        };
+        try{
         const selectionId=shared?owner.readSession(session.id).defaultSelectionId??undefined:request?.selectionId;
         const settingsRevision=shared?String((await owner.settings.view()).revision):request?.expectedSettingsRevision;
-        return track(service.startTurn(actor,{threadId:session.threadId,input:text,idempotencyKey:request?.idempotencyKey??randomUUID(),
+        return await track(service.startTurn(actor,{threadId:session.threadId,input:text,idempotencyKey:request?.idempotencyKey??randomUUID(),
           ...(selectionId?{selectionId}:{}),
           ...((switchProof||liveSelection) && settingsRevision!==undefined?
             {expectedSettingsRevision:settingsRevision}:{})}).then(result=>{
-          track(result.outcomePromise);
+          track(result.outcomePromise.finally(release));
           return result;
         }));
+        }catch(error){release();throw error;}
       },
       async stop(sessionId:string,turnId:string){
         const session=requireSession(sessionId);

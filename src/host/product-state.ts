@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createOwnerSettings, type SettingsCatalog } from '../settings/owner-settings.ts';
 import { createSqliteSettingsRepository } from '../settings/sqlite-settings-repository.ts';
 import { openWorkspaceStore, type WorkspaceActor } from '../workspace/store.ts';
+import { openAgentManagement } from '../settings/agent-management.ts';
 import { openCredentialVault } from '../secrets/credential-vault.ts';
 
 type SettingsOptions=Parameters<typeof createOwnerSettings>[0];
@@ -42,8 +43,15 @@ export function openToriProductState(options:{
   const credentialsPath=dbPath('credentials.sqlite');
   let workspace:ReturnType<typeof openWorkspaceStore>|undefined;
   let settingsDatabase:DatabaseSync|undefined;
+  let profileLease:DatabaseSync|undefined;
   let vault:ReturnType<typeof openCredentialVault>|undefined;
   try{
+    // This isolated local mode uses a single host per workspace. The SQLite write
+    // lease is released by the OS on crash before the next host reconciles turns.
+    if(options.sharedConversation){
+      profileLease=new DatabaseSync(dbPath('agent-management-owner-lock.sqlite'));
+      try{profileLease.exec('BEGIN IMMEDIATE');}catch{throw new Error('TORI_WORKSPACE_IN_USE');}
+    }
     vault=openCredentialVault(credentialsPath,{key:options.vaultKey});
     workspace=openWorkspaceStore(workspacePath,{ownerActorId:options.ownerActorId,sharedConversation:options.sharedConversation});
     settingsDatabase=new DatabaseSync(settingsPath);
@@ -56,6 +64,7 @@ export function openToriProductState(options:{
       ...(options.probe===undefined?{}:{probe:options.probe}), ...(options.normalizeEndpoint?{normalizeEndpoint:options.normalizeEndpoint}:{}),
       ...(options.onRemove===undefined?{}:{onRemove:options.onRemove}),
     });
+    const profiles=options.sharedConversation?openAgentManagement(metadata,personal.id):undefined;
     const perAgent=new Map<string, ReturnType<typeof createOwnerSettings>>();
     let closed=false;
     function assertOwner(actor:WorkspaceActor){
@@ -65,6 +74,7 @@ export function openToriProductState(options:{
       forOwner(actor:WorkspaceActor){
         assertOwner(actor);
         return Object.freeze({workspace:personal,settings,
+          profiles:profiles?()=>{assertOwner(actor);return profiles;}:undefined,
           listSessions:()=>{assertOwner(actor);return abc.listSessions(actor,personal.id);},
           readResponder:(sessionId:string)=>{assertOwner(actor);return abc.readResponder(actor,{workspaceId:personal.id,sessionId});},
           readSession:(sessionId:string)=>{assertOwner(actor);return abc.resolveSession(actor,{workspaceId:personal.id,sessionId});},
@@ -96,11 +106,11 @@ export function openToriProductState(options:{
       close(){
         if(closed)return;
         closed=true;
-        try{metadata.close();} finally{try{abc.close();} finally{credentials.close();}}
+        try{metadata.close();} finally{try{abc.close();} finally{try{credentials.close();}finally{profileLease?.close();}}}
       },
     });
   }catch(error){
-    try{settingsDatabase?.close();} finally{try{workspace?.close();} finally{vault?.close();}}
+    try{settingsDatabase?.close();} finally{try{workspace?.close();} finally{try{vault?.close();}finally{profileLease?.close();}}}
     throw error;
   }
 }

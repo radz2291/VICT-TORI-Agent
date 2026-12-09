@@ -55,7 +55,7 @@ try{
   });
   const server=await startLocalWorkspaceServer({
     assetsDir:join(varDir,'browser-product-review'),instructions:runtime.instructions,
-    agentInstructions:runtime.agentInstructions,
+    agentInstructions:runtime.agentInstructions,agentManagement:runtime.agentManagement,
     providerConnections:runtime.providerConnections,providerSignIn:signIn,inspectNative:runtime.inspectNative,
     createWorkspacePort:createWorkspacePorts(runtime,{qualificationMode:'chatgpt-plan',
       installedConversation:runtime.installedConversation}),

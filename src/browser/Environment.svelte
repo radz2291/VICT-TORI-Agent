@@ -2,6 +2,8 @@
   import { Tabs } from '@victframework/ui-svelte/catalog/tabs';
   import Bot from '@lucide/svelte/icons/bot';
   import Plug from '@lucide/svelte/icons/plug';
+  import AgentManagement from './AgentManagement.svelte';
+  import type { AgentManagementPort, ManagedAgent } from './agent-management-port';
   import SettingsNotice from './SettingsNotice.svelte';
   import ProviderConnections from './ProviderConnections.svelte';
   import type { ProviderConnectionsPort } from './provider-connections-port';
@@ -16,6 +18,7 @@
     readonly port?: InstructionsPort;
     readonly agentProfiles?: readonly {id:string;title:string}[];
     readonly agentInstructions?: (id:string)=>InstructionsPort;
+    readonly agentManagement?: AgentManagementPort;
     readonly providerConnections?: ProviderConnectionsPort;
     readonly active?: boolean;
     readonly simulated?: boolean;
@@ -23,9 +26,11 @@
     readonly modelSelection?: ModelSelectionView;
     readonly selectModel?: (id: string, revision: number) => Promise<void>;
   }
-  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions }: Props = $props();
+  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions, agentManagement }: Props = $props();
   let selectedProfile=$state<string>();
-  let profile=$derived(agentProfiles?.find(agent=>agent.id===selectedProfile)??agentProfiles?.[0]);
+  let agentsRefresh=$state<symbol>();
+  let managedProfile=$state.raw<ManagedAgent>();
+  let profile=$derived(managedProfile??agentProfiles?.find(agent=>agent.id===selectedProfile)??agentProfiles?.[0]);
   let legacyDraft=$state('');
   let port=$derived(profile&&agentInstructions?agentInstructions(profile.id):globalPort);
   let section = $state('models');
@@ -62,9 +67,10 @@
   // different applied draft merely from two unequal revision numbers.
   let confirmedApplied = $state<{revision:number; text:string}>();
   let appliedThisText = $derived(!!saved && saved.appliedInstructionsRevision !== undefined &&
-    (saved.revision === saved.appliedInstructionsRevision ||
+    (saved.draftApplied ?? (saved.revision === saved.appliedInstructionsRevision ||
       (confirmedApplied?.revision === saved.appliedInstructionsRevision &&
-        confirmedApplied?.text === saved.instructions)));
+        confirmedApplied?.text === saved.instructions))));
+  let isBuiltIn = $derived(!managedProfile || managedProfile.builtin);
   let instructionStatus = $derived(dirty ? 'Unsaved changes' :
     appliedThisText ? 'Active' : saved?.appliedInstructionsRevision !== undefined ? 'Applied version active' :
     saved?.instructions ? 'Draft saved' : 'No instructions');
@@ -79,6 +85,15 @@
   async function selectProfile(id:string){
     if(busy||dirty||profile?.id===id||!agentProfiles?.some(item=>item.id===id))return;
     selectedProfile=id; saved=undefined; confirmedApplied=undefined; draft=''; conflict=false;
+    await reload();
+  }
+
+  async function selectManagedProfile(next: ManagedAgent) {
+    if (busy || dirty) return;
+    if (next.id === profile?.id && next.revision === saved?.revision) { managedProfile = next; return; }
+    managedProfile = next;
+    selectedProfile = next.id;
+    saved = undefined; confirmedApplied = undefined; draft = ''; conflict = false;
     await reload();
   }
 
@@ -108,8 +123,8 @@
       const next = await port.read();
       if (!mounted) return;
       saved = next;
-      if (next.appliedInstructionsRevision === next.revision)
-        confirmedApplied = { revision: next.revision, text: next.instructions };
+      if (next.appliedInstructionsRevision !== undefined && (next.draftApplied ?? next.appliedInstructionsRevision === next.revision))
+        confirmedApplied = { revision: next.appliedInstructionsRevision, text: next.instructions };
       draft = next.instructions;
       conflict = false;
     } catch {
@@ -138,6 +153,7 @@
           confirmedApplied = { revision: result.draft.appliedInstructionsRevision, text: result.draft.instructions };
         draft = result.draft.instructions;
         notice = 'Instructions applied.';
+        agentsRefresh = Symbol();
       }
     } catch {
       if (mounted) error = 'Could not apply the saved instructions. Try again.';
@@ -162,6 +178,7 @@
         saved = result.draft;
         draft = result.draft.instructions;
         notice = 'Draft saved.';
+        agentsRefresh = Symbol();
       }
     } catch {
       if (mounted) error = 'Could not save the draft. Your edits are still here.';
@@ -211,11 +228,12 @@
       {/if}
       {#if port}
         <Tabs.Content value="instructions" forceMount hidden={section !== 'instructions'} class="settings-panel">
+          {#if agentManagement}<AgentManagement port={agentManagement} active={!!active && section === 'instructions'} selectedId={profile?.id} selectProfile={selectManagedProfile} editorDirty={busy || dirty} refreshKey={agentsRefresh} />{/if}
           <section class="instructions-card" aria-labelledby="instructions-title">
             <div class="instruction-header">
               <div>
-                <h2 id="instructions-title">{profile ? profile.title + ' instructions' : 'Agent instructions'}</h2>
-                {#if profile && agentProfiles}
+                <h2 id="instructions-title" tabindex="-1">{profile ? profile.title + ' instructions' : 'Agent instructions'}</h2>
+                {#if profile && agentProfiles && !agentManagement}
                   <Select.Root type="single" value={profile.id} onValueChange={selectProfile} disabled={busy || dirty}>
                     <Select.Trigger aria-label="Agent to configure">{profile.title}</Select.Trigger>
                     <Select.Portal><Select.Content>
@@ -223,9 +241,9 @@
                     </Select.Content></Select.Portal>
                   </Select.Root>
                 {/if}
-                <p id="draft-scope">{profile ? 'Applies only to '+profile.title+' in future replies across its chats. Save a draft, then apply it.' : saved?.canApply ? 'Guide how Tori responds. Applied instructions stay in use until you apply a different version.' : 'Save a draft for later. This workspace cannot apply it to replies.'}</p>
+                <p id="draft-scope">{profile ? 'Applies only to '+profile.title+' in future replies across its chats. '+(managedProfile?.status==='archived'?'Restore this agent to use it in chat.':'Save a draft, then apply it.') : saved?.canApply ? 'Guide how Tori responds. Applied instructions stay in use until you apply a different version.' : 'Save a draft for later. This workspace cannot apply it to replies.'}</p>
               </div>
-              {#if saved}<span class="instruction-status" class:instruction-active={appliedThisText && !dirty}>{profile&&appliedThisText&&!saved.instructions?'Built-in':instructionStatus}</span>{/if}
+              {#if saved}<span class="instruction-status" class:instruction-active={appliedThisText && !dirty}>{profile&&isBuiltIn&&appliedThisText&&!saved.instructions?'Built-in':instructionStatus}</span>{/if}
             </div>
             {#if saved}
               <form onsubmit={save}>
@@ -239,7 +257,7 @@
                     saved.appliedInstructionsRevision !== undefined ? 'Apply the saved text to replace the active version.' :
                     saved.instructions ? (saved.canApply ? 'The draft does not affect replies until you apply it.' : 'This draft is saved locally.') : 'Write instructions to get started.'}</p>
                   <div class="actions">
-                    {#if profile && saved.appliedInstructionsRevision!==undefined && !dirty && !conflict &&
+                    {#if profile && isBuiltIn && saved.appliedInstructionsRevision!==undefined && !dirty && !conflict &&
                         !(appliedThisText && !saved.instructions)}
                       <Button.Root type="button" onclick={useBuiltIn} disabled={busy}>Restore built-in</Button.Root>
                     {/if}
