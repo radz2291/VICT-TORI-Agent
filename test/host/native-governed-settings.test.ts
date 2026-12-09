@@ -13,7 +13,7 @@ test('owner grants a strict declared read subset only in the synthetic-governed 
   try {
     const {mkdir}=await import('node:fs/promises');
     const synthetic=join(base,'synthetic'), stock=join(base,'stock');
-    await mkdir(synthetic); await mkdir(stock);
+    await mkdir(synthetic,{mode:0o700}); await mkdir(stock,{mode:0o700});
     const runtime=await openNativeGovernedToolQualification({directory:synthetic,vaultKey});
     let saved:unknown, sessionId:string|undefined, withheldTurnId:string|undefined;
     try {
