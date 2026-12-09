@@ -1,0 +1,48 @@
+id: tori
+routes:
+  - id: home
+    path: /
+    screenId: fixture
+screens:
+  - id: fixture
+    title: Tori qualification fixture
+    layout: []
+capabilityRefs:
+  - id: tori.qualification.lookup
+    revision: "1"
+  - id: tori.qualification.withheld-lookup
+    revision: "1"
+agents:
+  - schema: vict.agent-profile@1
+    id: tori
+    revision: "1"
+    instructions:
+      id: tori.fixture.instructions
+      revision: "1"
+    memoryPolicy:
+      id: tori.fixture.memory
+      revision: "1"
+    modelProfile:
+      id: fixture-model
+      revision: "1"
+      provider: offline-fixture
+      routerModel: offline-fixture/deterministic-1
+    capabilities:
+        - id: tori.qualification.lookup
+          revision: "1"
+        - id: tori.qualification.withheld-lookup
+          revision: "1"
+    generation: {}
+    turnPolicy:
+      schema: vict.agent-turn-policy@2
+      mode: until-completion-or-cancel
+    adapter:
+      id: "@victframework/mastra"
+      revision: "6"
+      runtimePackages:
+        "@mastra/core": 1.64.0
+        "@mastra/memory": 1.28.2
+        "@mastra/libsql": 1.22.3
+        "@mastra/observability": 1.17.5
+purposes:
+  agent:tori@1: Qualify owner-selected synthetic read-only grants through the native conversation.

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startLocalWorkspaceServer } from '../src/host/local-http.ts';
-import { makeToriPlanSelection, openNativeConversationQualification, openNativeFixture, openNativePlanConversationQualification, openNativeProviderConfigurationQualification } from '../src/host/native-fixture.ts';
+import { makeToriPlanSelection, openNativeConversationQualification, openNativeFixture, openNativeGovernedToolQualification, openNativePlanConversationQualification, openNativeProviderConfigurationQualification } from '../src/host/native-fixture.ts';
 import { createWorkspacePorts } from '../src/host/workspace-projection.ts';
 import { withSyntheticBrowserReasoning } from '../src/host/qualification-reasoning-fixture.ts';
 import { createDeterministicOfflineModel } from '@victframework/mastra';
@@ -12,7 +12,8 @@ import { PLAN_MODEL_PREFERENCE, PLAN_PROVIDER_ID } from '../src/host/plan-model-
 
 const modelPreview=process.argv[2]==='--synthetic-local-native-models';
 const productReview=process.argv[2]==='--synthetic-local-product-review';
-const providerConfig=productReview||process.argv[2]==='--synthetic-local-provider-config';
+const governedTools=process.argv[2]==='--synthetic-local-governed-tools';
+const providerConfig=governedTools||productReview||process.argv[2]==='--synthetic-local-provider-config';
 const nativeConversation=productReview||providerConfig||modelPreview||process.argv[2]==='--synthetic-local-native-conversation';
 const reasoningPreview=process.argv[3]==='--exercise-reasoning';
 const stopPreview=process.argv[3]==='--exercise-stop';
@@ -35,7 +36,7 @@ const planSelection=modelPreview?makeToriPlanSelection({
   },
 }):undefined;
 try{
-  const open=providerConfig?openNativeProviderConfigurationQualification:nativeConversation?openNativeConversationQualification:openNativeFixture;
+  const open=governedTools?openNativeGovernedToolQualification:providerConfig?openNativeProviderConfigurationQualification:nativeConversation?openNativeConversationQualification:openNativeFixture;
   runtime=planSelection?await openNativePlanConversationQualification({directory,vaultKey,planSelection}):await open({directory,vaultKey,
     ...(stopPreview||reasoningPreview?{beforeStream:async (profileId:string,signal:AbortSignal|undefined)=>{
       // Keep the first profile in-flight long enough to use the actual browser Stop control.
@@ -47,7 +48,7 @@ finally{vaultKey.fill(0);}
 try{
   if(nativeConversation&&!runtime.installedConversation)throw new Error('TORI_NATIVE_CONVERSATION_REQUIRED');
   const server=await startLocalWorkspaceServer({
-    assetsDir:join(varDir,productReview?'browser-product-review':nativeConversation?'browser-native-candidate':'browser-build'),instructions:runtime.instructions,
+    assetsDir:join(varDir,governedTools?'browser-build':productReview?'browser-product-review':nativeConversation?'browser-native-candidate':'browser-build'),instructions:runtime.instructions,
     ...(runtime.inspectNative ? { inspectNative: runtime.inspectNative } : {}),
     ...(providerConfig&&runtime.providerConnections?{providerConnections:runtime.providerConnections}:{}),
     createWorkspacePort:createWorkspacePorts(reasoningPreview?withSyntheticBrowserReasoning(runtime):runtime,{qualificationMode:'synthetic',

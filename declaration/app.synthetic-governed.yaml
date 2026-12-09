@@ -1,0 +1,10 @@
+format: vict-composite@1
+app:
+  id: tori.stage01-governed-tool
+  name: Tori synthetic governed-tool qualification
+  revision: "1"
+  composition: {}
+modules:
+  - declarations/tori-synthetic-governed.yaml
+  - declarations/reviewer.yaml
+  - declarations/conversation.yaml
