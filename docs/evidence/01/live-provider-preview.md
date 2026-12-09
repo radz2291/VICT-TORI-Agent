@@ -28,3 +28,11 @@ Both live providers ran in the same isolated Windows workspace. The previously a
 - With two separate browser chats, ChatGPT and GLM were both active. ChatGPT Stop was confirmed by its cancelled receipt while GLM remained running and its chat did not show the other chat's test marker. This alone is not a completed isolation test.
 
 The long GLM run did not finish during observation and was explicitly stopped; a subsequent short GLM turn completed. The installed candidate passed all 81 TypeScript Node regression tests again. Keep the completion part of the concurrent isolation gate open, along with the live summary and final qualification gates.
+
+## Follow-up: live overlapping sessions and exact Stop
+
+On the repaired installed preview, two separately authenticated local clients exercised the ordinary native Conversation send and Stop endpoints. Each selected a different declared session. The test used two independently authorized real models and opposite randomly generated synthetic markers.
+
+- Both runs were observed active before Stop: GLM at 3488.7 ms, ChatGPT at 3555.6 ms, then GLM still active at 3557.3 ms on one runner's monotonic clock. An attempted Stop of the GLM run from the ChatGPT session was rejected (HTTP 409). The correct-session Stop succeeded at 3583.2 ms. Both terminal states were observed by 12729.2 ms.
+- VICT recorded GLM 5.3 Flash as cancelled and GPT-6.2 Sol as completed. The surviving assistant reply carried its own marker; neither projected chat contained the other's marker. This native HTTP overlap evidence complements the earlier browser send and Stop runs. It does not verify all tool/receipt scope cases or restart after this specific overlap.
+- A9 readiness: the current owner-configured launch path does not wire the explicit summary source. The live ChatGPT diagnostic accordingly reported not-configured. This is not provider denial; neither exact-route live emission nor browser summary-and-Stop has been established. Do not enable generic reasoning.
