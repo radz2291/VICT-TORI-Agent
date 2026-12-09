@@ -2,16 +2,21 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {existsSync,mkdtempSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {authenticatedActorContext,ConversationDeletionCoordinator} from '@victframework/runtime';
 import {OwnerConversationDeleteCommand} from '@victframework/control';
 import {createSqliteConversationControlErasure,createSqliteAgentControlStores,createSqliteAgentGovernanceStore,openDatabase} from '@victframework/store-sqlite';
 import {createDedicatedMastraStore,createGovernedMemoryDeletionPort,mastraResourceIdForActor} from '@victframework/mastra';
+import {startLocalWorkspaceServer} from '../../src/host/local-http.ts';
+import {bindArchivedDeletePort} from '../../src/host/archived-delete.ts';
+import {archivedDeleteEndpoint} from '../../src/browser/archived-delete-port.ts';
 import {openWorkspaceStore} from '../../src/workspace/store.ts';
 
 test('installed opt-in Tori durable fence with real owner provenance, exact control erasure and disposable local Mastra leaf',async()=>{
+ const serving=process.argv[2]==='--serve-disposable-only';
+ if(serving&&process.argv.length!==4)throw new Error('Expected the exact built asset directory.');
  const base=mkdtempSync(join(tmpdir(),'tori-delete-integrated-qualification-'));
  const actorId='synthetic-owner';
  const actor=authenticatedActorContext({actorId,roles:[],scopes:['conversation.delete'],status:'active',createdAt:1},actorId);
@@ -26,12 +31,13 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
  const personal=workspace.ensureDefaultWorkspace(actor);
  const profile='fixture.agent';
  const bootstrap=workspace.createSession(actor,{workspaceId:personal.id,profileId:profile,title:'Unverified'});
- const marker='private-fixture-'+randomUUID();
+ const marker='Archived fixture '+randomUUID().slice(0,8);
  const target=workspace.createOwnerChat(actor,{workspaceId:personal.id,profileId:profile,title:marker});
  const sibling=workspace.createOwnerChat(actor,{workspaceId:personal.id,profileId:profile,title:'Keep sibling'});
  const source=workspace.createOwnerChat(actor,{workspaceId:personal.id,profileId:profile,title:'Referenced'});
  const archive=(id:string)=>workspace.mutateChatMetadata(actor,{workspaceId:personal.id,sessionId:id,operation:'archive',expectedRevision:0});
  const arch=archive(target.id)!;archive(bootstrap.id);archive(source.id);
+ const siblingArchive=archive(sibling.id)!;
  const selection={workspaceId:personal.id,chatId:target.id,archiveRevision:arch.revision};
  const session={workspaceId:personal.id,sessionId:target.id};
  assert.equal(workspace.readChatCreationOrigin(actor,session),'owner-created');
@@ -88,18 +94,78 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
        return result;
      }}
    })});
+ let api=command();
+ let hostVerified=true;
+ let changes=0;
+ const currentAvailable=()=>workspace.listSessions(actor,personal.id).flatMap(row=>{
+  const scope={workspaceId:personal.id,sessionId:row.id};
+  const chat=workspace.readChatMetadata(actor,scope);
+  if(!chat.archived||workspace.readChatCreationOrigin(actor,scope)!=='owner-created'||row.id===source.id)return [];
+  return [{chatId:row.id,archiveRevision:chat.revision}];
+ });
+ const transport=bindArchivedDeletePort({owner:actor,workspaceId:personal.id,
+  command:{prepare:(...args)=>api.prepare(...args),cancel:(...args)=>api.cancel(...args),confirm:(...args)=>api.confirm(...args)},
+  verifiedHostCapability:()=>hostVerified,eligible:currentAvailable,notifyWorkspaceChanged:()=>{changes++;}});
+ const serverOptions={assetsDir:serving?resolve(process.argv[3]!):base,createWorkspacePort:()=>({
+  read:async()=>({revision:0,sessions:[],agents:[],sessionId:null,agentId:null,messages:[],run:null,
+    chatManagement:workspace.listSessions(actor,personal.id).map(row=>({...workspace.readChatMetadata(actor,{
+      workspaceId:personal.id,sessionId:row.id}),busy:false})),
+  }),
+  subscribe:()=>()=>{},selectSession:async()=>{},selectAgent:async()=>{},send:async()=>{},stop:async()=>{},
+ })};
+ if(serving){
+  c.db.prepare("UPDATE vict_agent_turn SET status='completed' WHERE turn_id=?").run(record.turnId);
+  const preview=await startLocalWorkspaceServer({...serverOptions,archivedDeletion:transport});
+  console.log(JSON.stringify({bootstrap:preview.bootstrapUrl,target:marker}));
+  try{await new Promise<void>(done=>{process.once('SIGINT',done);process.once('SIGTERM',done);});}
+  finally{await preview.close();journal.close();c.close();workspace.close();await mastra.close();}
+  return;
+ }
+ const ordinaryServer=await startLocalWorkspaceServer(serverOptions);
  try{
-  let api=command();
+  const b=await fetch(ordinaryServer.bootstrapUrl,{redirect:'manual'});
+  const cookie=b.headers.get('set-cookie')!.split(';')[0]!;
+  assert.equal((await fetch(ordinaryServer.origin+archivedDeleteEndpoint,{headers:{cookie}})).status,404);
+ }finally{await ordinaryServer.close();}
+ const local=await startLocalWorkspaceServer({...serverOptions,archivedDeletion:transport});
+ const endpoint=local.origin+archivedDeleteEndpoint;
+ const bootstrapResponse=await fetch(local.bootstrapUrl,{redirect:'manual'});
+ const cookie=bootstrapResponse.headers.get('set-cookie')!.split(';')[0]!;
+ const headers={cookie,origin:local.origin,'content-type':'application/json'};
+ const post=(payload:unknown)=>fetch(endpoint,{headers,method:'POST',body:JSON.stringify(payload)});
+ const request=async(payload:unknown)=>{
+  const reply=await post(payload);assert.equal(reply.status,200);
+  return await reply.json();
+ };
+ const pick={chatId:target.id,archiveRevision:arch.revision};
+ try{
+  assert.equal((await fetch(endpoint)).status,401);
+  assert.equal((await fetch(endpoint,{headers:{...headers,origin:'https://different.invalid'},method:'POST',body:'{}'})).status,403);
+  assert.equal((await post({...pick,operation:'prepare',actorId:'client-claimed'})).status,400);
+  hostVerified=false;
+  assert.deepEqual(await (await fetch(endpoint,{headers})).json(),{eligible:[]});
+  assert.deepEqual(await request({...pick,operation:'prepare'}),{status:'unavailable'});
+  hostVerified=true;
+  const eligibility=(await (await fetch(endpoint,{headers})).json()).eligible;
+  assert.ok(eligibility.some((x:{chatId:string})=>x.chatId===target.id));
+  assert.ok(eligibility.some((x:{chatId:string})=>x.chatId===sibling.id));
+  const cancelled=await request({...pick,operation:'prepare'});assert.equal(cancelled.status,'confirmation-required');
+  assert.equal(cancelled.title,marker);
+  assert.deepEqual(await request({...pick,operation:'cancel',receiptId:cancelled.receiptId}),{status:'cancelled'});
+  assert.deepEqual(await request({...pick,operation:'confirm',receiptId:cancelled.receiptId}),{status:'refused'});
+  assert.equal(domainCalls,0);assert.equal(memoryCalls,0);
+
   assert.deepEqual(api.prepare(actor,{...selection,chatId:bootstrap.id,archiveRevision:1}),{status:'refused'});
   lineage='referenced';assert.deepEqual(api.prepare(actor,{...selection,chatId:source.id,archiveRevision:1}),{status:'refused'});
   lineage='unknown';assert.deepEqual(api.prepare(actor,selection),{status:'refused'});
   lineage='leaf';canErase=false;assert.deepEqual(api.prepare(actor,selection),{status:'refused'});canErase=true;
-  const grant=api.prepare(actor,selection);assert.equal(grant.status,'confirmation-required');
+  const grant=await request({...pick,operation:'prepare'});assert.equal(grant.status,'confirmation-required');
   assert.equal(grant.title,marker);
-  const confirmed={...selection,confirmation:{receiptId:grant.receiptId}};
-  lineageVersion='fixture.leaf.2';assert.deepEqual(await api.confirm(actor,confirmed),{status:'refused'});
+  const confirmed={...pick,operation:'confirm',receiptId:grant.receiptId};
+  assert.deepEqual(await request({...confirmed,chatId:sibling.id,archiveRevision:siblingArchive.revision}),{status:'refused'});
+  lineageVersion='fixture.leaf.2';assert.deepEqual(await request(confirmed),{status:'refused'});
   lineageVersion='fixture.leaf.1';
-  assert.deepEqual(await api.confirm(actor,confirmed),{status:'deleting'});
+  assert.deepEqual(await request(confirmed),{status:'deleting'});
   assert.equal((await journal.listDeletionIntents())[0]!.state,'pending');
   assert.equal(memoryCalls,0);
   assert.throws(()=>workspace.resolveSession(actor,session),/SCOPE_DENIED/);
@@ -118,8 +184,8 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
   c.db.prepare("UPDATE vict_agent_turn SET status='completed' WHERE turn_id=?").run(record.turnId);
   lineage='unknown';await api.resumeFenced();assert.equal(domainCalls,1);assert.equal(memoryCalls,0);
   lineage='leaf';await api.resumeFenced();
-  assert.deepEqual(await api.confirm(actor,confirmed),{status:'deleted'});
-  assert.equal(domainCalls,2);assert.equal(memoryCalls,1);
+  assert.deepEqual(await request(confirmed),{status:'deleted'});
+  assert.equal(domainCalls,2);assert.equal(memoryCalls,1);assert.equal(changes,2);
   assert.equal(await stores.turns.getTurn(record.turnId),undefined);
   assert.ok(await stores.turns.getTurn('sibling-turn'));
   assert.equal(hasCanary(workspacePath),false);
@@ -127,5 +193,5 @@ test('installed opt-in Tori durable fence with real owner provenance, exact cont
   assert.equal(hasCanary(join(base,'control.sqlite')),false);
   assert.ok(workspace.listSessions(actor,personal.id).some(x=>x.id===sibling.id));
   assert.deepEqual((await journal.listDeletionIntents())[0]?.receipts.map(x=>x.step),['application-domain','memory-store']);
- }finally{journal.close();c.close();workspace.close();await mastra.close();}
+ }finally{await local.close();journal.close();c.close();workspace.close();await mastra.close();}
 });

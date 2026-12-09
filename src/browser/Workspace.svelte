@@ -1,5 +1,7 @@
 <script lang="ts">
   import ArchiveIcon from '@lucide/svelte/icons/archive';
+  import { AlertDialog } from '@victframework/ui-svelte/catalog/alert-dialog';
+  import type { ArchivedDeleteSelection } from './archived-delete-port';
   import { Dialog } from '@victframework/ui-svelte/catalog/dialog';
   import ChatActions from './ChatActions.svelte';
   import type { ChatMetadataMutation } from '../workspace/store';
@@ -30,6 +32,53 @@
   let archiveFrom:HTMLElement|undefined;
   let archiveError=$state('');
   let restoring=$state<string>();
+  let deleteEligible=$state.raw<readonly ArchivedDeleteSelection[]>([]);
+  let deleteTarget=$state<{scope:ArchivedDeleteSelection;receiptId:string;title:string}>();
+  let deleteBusy=$state(false);
+  let deleteMessage=$state('');
+  let eligibilityVersion=0;
+  async function refreshDeleteEligibility(){
+    const version=++eligibilityVersion;
+    const available=await port?.archivedDeletion?.eligible().catch(()=>[])??[];
+    if(version===eligibilityVersion&&archiveOpen)deleteEligible=available;
+  }
+  function canDelete(id:string,revision:number){
+    return deleteEligible.some(x=>x.chatId===id&&x.archiveRevision===revision);
+  }
+  async function prepareDelete(chatId:string,archiveRevision:number){
+    if(deleteBusy||!port?.archivedDeletion||!canDelete(chatId,archiveRevision))return;
+    deleteBusy=true;archiveError='';deleteMessage='';
+    const scope={chatId,archiveRevision};
+    try{
+      const outcome=await port.archivedDeletion.request({operation:'prepare',...scope});
+      if(outcome.status!=='confirmation-required'){archiveError='This chat is not available for deletion.';return;}
+      if(!archiveOpen||!canDelete(chatId,archiveRevision)){
+        await port.archivedDeletion.request({operation:'cancel',...scope,receiptId:outcome.receiptId});return;
+      }
+      deleteTarget={scope,receiptId:outcome.receiptId,title:outcome.title};
+    }catch{archiveError='Could not prepare deletion. No deletion was requested.';}
+    finally{deleteBusy=false;}
+  }
+  async function cancelDelete(){
+    const target=deleteTarget;
+    if(!target||deleteBusy)return;
+    deleteTarget=undefined;
+    try{await port?.archivedDeletion?.request({operation:'cancel',...target.scope,receiptId:target.receiptId});}
+    catch{/* No confirmation was issued. The receipt expires. */}
+  }
+  async function confirmDelete(){
+    const target=deleteTarget;
+    if(!target||deleteBusy||!port?.archivedDeletion)return;
+    deleteBusy=true;archiveError='';
+    try{
+      const result=await port.archivedDeletion.request({operation:'confirm',...target.scope,receiptId:target.receiptId});
+      if(result.status==='deleted')deleteMessage='Chat deleted.';
+      else if(result.status==='deleting')deleteMessage='Deletion started. It is not complete yet.';
+      else if(result.status==='refused')archiveError='This chat changed. Deletion was refused.';
+      else archiveError='Could not verify deletion. Reopen Archived chats to check.';
+    }catch{archiveError='Could not verify deletion. Reopen Archived chats to check.';}
+    finally{deleteTarget=undefined;deleteBusy=false;void refreshDeleteEligibility();}
+  }
   let chatMetadata=$derived(view?.chatManagement);
   let archivedChats=$derived(chatMetadata?.filter(chat=>chat.archived)??[]);
   let currentChat=$derived(chatMetadata?.find(chat=>chat.id===session?.id));
@@ -39,7 +88,7 @@
   };
   function openArchived(event:MouseEvent){
     archiveFrom=event.currentTarget instanceof HTMLElement?event.currentTarget:undefined;
-    archiveError='';archiveOpen=true;
+    archiveError='';deleteMessage='';deleteEligible=[];archiveOpen=true;void refreshDeleteEligibility();
   }
   function chatActionFallback(){
     const el=document.querySelector<HTMLElement>('.sidebar [aria-current="page"]') ??
@@ -52,7 +101,7 @@
     restoring=id;archiveError='';
     try{await chatAction({operation:'restore',sessionId:id,expectedRevision:revision});}
     catch{archiveError='This chat changed elsewhere. Try again.';}
-    finally{restoring=undefined;}
+    finally{restoring=undefined;void refreshDeleteEligibility();}
   }
   let reasoning = $state.raw<ReasoningView>();
   let thinkingByChat = $state.raw<ReadonlyMap<string,ReadonlyMap<string,string>>>(new Map());
@@ -377,11 +426,16 @@
         <Dialog.Title>Archived chats</Dialog.Title>
         <Dialog.Description>Restore a chat to bring it back to the conversation list.</Dialog.Description>
         {#if archiveError}<p role="alert">{archiveError}</p>{/if}
+        {#if deleteMessage}<p role="status">{deleteMessage}</p>{/if}
         {#if archivedChats.length}
           <ul class="archived-list">
             {#each archivedChats as chat (chat.id)}
-              <li><span>{chat.title}</span><Button.Root type="button" disabled={!!restoring||chat.busy} aria-label={'Restore '+chat.title}
-                onclick={()=>restoreChat(chat.id,chat.revision)}>{restoring===chat.id?'Restoring…':'Restore'}</Button.Root></li>
+              <li><span>{chat.title}</span><div class="archived-actions"><Button.Root type="button" disabled={!!restoring||chat.busy} aria-label={'Restore '+chat.title}
+                onclick={()=>restoreChat(chat.id,chat.revision)}>{restoring===chat.id?'Restoring…':'Restore'}</Button.Root>
+                {#if canDelete(chat.id,chat.revision)}
+                  <Button.Root type="button" disabled={!!restoring||chat.busy||deleteBusy} aria-label={'Delete '+chat.title}
+                    onclick={()=>prepareDelete(chat.id,chat.revision)}>Delete</Button.Root>
+                {/if}</div></li>
             {/each}
           </ul>
         {:else}<p class="archived-empty" role="status">No archived chats.</p>{/if}
@@ -389,9 +443,25 @@
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>
+  <AlertDialog.Root open={!!deleteTarget} onOpenChange={(open)=>{if(!open)void cancelDelete();}}>
+    <AlertDialog.Portal>
+      <AlertDialog.Overlay />
+      <AlertDialog.Content class="archived-chats-dialog">
+        <AlertDialog.Title>Delete {deleteTarget?.title??'this chat'}?</AlertDialog.Title>
+        <AlertDialog.Description>This permanently deletes this chat and its messages. You cannot restore it.</AlertDialog.Description>
+        <div class="archived-actions">
+          <AlertDialog.Cancel disabled={deleteBusy}>Cancel</AlertDialog.Cancel>
+          <Button.Root type="button" variant="destructive" onclick={confirmDelete} disabled={deleteBusy||!deleteTarget}>
+            {deleteBusy?'Deleting…':'Delete permanently'}
+          </Button.Root>
+        </div>
+      </AlertDialog.Content>
+    </AlertDialog.Portal>
+  </AlertDialog.Root>
 </ControlScope>
 
 <style>
+  .archived-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.35rem}
   .conversation-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.2rem}
   .conversation-row :global(.chat-actions-trigger){margin-inline-end:.15rem}
   .mobile-chat-management{display:none}

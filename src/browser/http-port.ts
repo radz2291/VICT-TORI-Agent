@@ -1,4 +1,5 @@
 import type { InlineVersionCommand } from './inline-version-port.ts';
+import { archivedDeleteEndpoint,type ArchivedDeleteRequest,type ArchivedDeleteResult,type ArchivedDeleteSelection } from './archived-delete-port.ts';
 import type { ChatMetadataMutation } from '../workspace/store';
 import { createAgentManagementPort } from './agent-management-port.ts';
 import { createProviderConnectionsPort } from './provider-connections-port.ts';
@@ -76,7 +77,23 @@ export function createHttpWorkspacePort(): WorkspacePort {
       }).finally(() => { checking = false; });
     };
   };
+  async function archiveDeleteRequest(input?:ArchivedDeleteRequest) {
+    const response=await fetch(archivedDeleteEndpoint,{credentials:'same-origin',cache:'no-store',redirect:'error',
+      ...(input?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}:{})});
+    if(response.status===401){disconnect();throw new WorkspaceDisconnected();}
+    if(response.status===404&&!input)return {eligible:[]};
+    if(!response.ok)throw new Error('Chat deletion request rejected');
+    return await response.json();
+  }
   return {
+    archivedDeletion:{
+      async eligible(){return (await archiveDeleteRequest() as {eligible:readonly ArchivedDeleteSelection[]}).eligible;},
+      async request(input){
+        const outcome=await archiveDeleteRequest(input) as ArchivedDeleteResult;
+        if(outcome.status==='deleted'||outcome.status==='deleting')await read().then(publish,()=>undefined);
+        return outcome;
+      },
+    },
     agentManagement: createAgentManagementPort(disconnect),
     instructions: createInstructionsPort(disconnect),
     agentInstructions: profileId=>createInstructionsPort(disconnect,profileId),

@@ -1,3 +1,5 @@
+import { archivedDeleteEndpoint,type ArchivedDeletePort } from '../browser/archived-delete-port.ts';
+import { isBoundArchivedDeletePort,parseArchivedDeleteRequest } from './archived-delete.ts';
 import { randomBytes } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -185,6 +187,7 @@ function parseAgentMutation(value:unknown):AgentMutation|undefined{
 /** Trusted local launcher: never publish the returned bootstrap URL. */
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
+  archivedDeletion?:ArchivedDeletePort;
   providerConnections?: ProviderConnectionsPort;
   providerSignIn?: EnvironmentPlanSignIn;
   // Explicit offline qualification evidence; not mounted by the live plan launcher.
@@ -269,6 +272,27 @@ export async function startLocalWorkspaceServer(options: {
     const session = supplied.length === 1 ? sessions.get(supplied[0].slice(cookieName.length + 1)) : undefined;
     if (!session) { respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return; }
     const port = session.port;
+    if(raw===archivedDeleteEndpoint){
+      const deletion=options.archivedDeletion;
+      if(!isBoundArchivedDeletePort(deletion)){respond(res,404,{error:'NOT_FOUND'});return;}
+      if(req.method==='GET'){
+        respond(res,200,{eligible:await deletion.eligible()});return;
+      }
+      if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
+      if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+        respond(res,415,{error:'JSON_REQUIRED'});return;
+      }
+      const parsed=await readJson(req,LIMIT);
+      if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
+      const input=parsed.kind==='valid'&&parseArchivedDeleteRequest(parsed.value);
+      if(!input){respond(res,400,{error:'INVALID_ACTION'});return;}
+      if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+      const result=await deletion.request(input);
+      if(result.status==='deleting'||result.status==='deleted')port.refreshAfterSettingsChange?.();
+      respond(res,200,result);return;
+    }
+
 
     if (raw === '/api/inspection/native' && options.inspectNative) {
       if (req.method !== 'GET') {

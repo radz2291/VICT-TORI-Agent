@@ -1,3 +1,4 @@
+import type { ArchivedDeletePort } from './archived-delete-port';
 import type { ChatMetadata, ChatMetadataMutation } from '../workspace/store';
 import type { ProviderConnectionsPort } from './provider-connections-port';
 import type { UiLocalStateDecl, UiRenderPlan } from '@victframework/ui';
@@ -87,6 +88,7 @@ export interface TurnSendRequest {
 
 export interface WorkspacePort {
   inlineVersion?(input:import('./inline-version-port').InlineVersionCommand):Promise<void>;
+  readonly archivedDeletion?:ArchivedDeletePort;
   readonly agentManagement?:import('./agent-management-port').AgentManagementPort;
   readonly instructions?: InstructionsPort;
   readonly agentInstructions?: (profileId:string)=>InstructionsPort;
