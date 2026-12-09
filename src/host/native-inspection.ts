@@ -1,3 +1,4 @@
+import { TREE_DELETE_ACTION,TREE_DELETE_RESOURCE } from './branch-tree-owner-action.ts';
 import { createHash } from 'node:crypto';
 import {
   projectAppInspector, readAppInspectorBriefing, readAppInspectorTrace,
@@ -44,6 +45,8 @@ export type NativeInspectionResult =
       }>;
       readonly draftSaveTrace?: ReturnType<typeof readAppInspectorTrace>;
       readonly chatActionTraces?: Partial<Record<keyof typeof chatActions,ReturnType<typeof readAppInspectorTrace>>>;
+      readonly deleteOwnerCommand?:Readonly<{releaseVersion:string;resourceId:string;actionId:string;sourceStamp:string;effect:'irreversible';execution:'governed-owner-command'}>;
+      readonly deleteActionTrace?:ReturnType<typeof readAppInspectorTrace>;
       readonly versionActionTraces?: Partial<Record<keyof typeof versionActions,ReturnType<typeof readAppInspectorTrace>>>;
       readonly coverage: ReadonlyArray<Pick<NativeBriefing['domains'][number], 'area' | 'coverage' | 'count'>>;
       readonly limits: {
@@ -54,6 +57,7 @@ export type NativeInspectionResult =
 
 const unavailable = () => ({ state: 'unavailable' } as const);
 const stale = () => ({ state: 'stale' } as const);
+const evidenceYamlSha=(capture:AppInspectorSourceCapture,file:string)=>capture.state==='saved'?capture.evidence.files.find(x=>x.file===file)?.sha256:undefined;
 const fileLimit = 512 * 1024;
 const captureLimit = 8 * 1024 * 1024;
 
@@ -163,8 +167,20 @@ export async function inspectNativeQualification(input: NativeInspectionInput): 
         entity.source.state==='matched'&&entity.source.span.file==='declarations/inline-versions.yaml');
       if(action)versionActionTraces[name]=readAppInspectorTrace({state:'allowed',model},action.key,{direction:'downstream',depth:2});
     }
+    const deleteAction=model.entities.find(entity=>entity.kind==='action'&&entity.localId===TREE_DELETE_ACTION&&
+      entity.source.state==='matched'&&entity.source.span.file==='declarations/archived-tree-delete.yaml');
+    const deleteActionTrace=deleteAction?readAppInspectorTrace({state:'allowed',model},deleteAction.key,{direction:'downstream',depth:2}):undefined;
+    const deleteTarget=deleteActionTrace?.state==='available'?deleteActionTrace.nodes.find(n=>n.kind==='resource'&&n.localId===TREE_DELETE_RESOURCE):undefined;
+    const deleteFile=evidenceYamlSha(capture,'declarations/archived-tree-delete.yaml');
+    const deleteOwnerCommand=deleteActionTrace?.state==='available'&&deleteAction&&deleteTarget&&deleteFile&&
+      deleteActionTrace.edges.some(edge=>edge.from===deleteAction.key&&edge.to===deleteTarget.key&&edge.kind==='writes'&&
+        edge.sources.some(source=>source.includes('native-owner-command')))
+      ?{releaseVersion:expected.releaseVersion,resourceId:TREE_DELETE_RESOURCE,actionId:TREE_DELETE_ACTION,
+        sourceStamp:'sha256:'+deleteFile,effect:'irreversible' as const,execution:'governed-owner-command' as const}:undefined;
+
     return {
       state: 'available',
+      ...(deleteOwnerCommand?{deleteOwnerCommand,deleteActionTrace}:{}),
       ...(Object.keys(chatActionTraces).length?{chatActionTraces}:{}),
       ...(Object.keys(versionActionTraces).length?{versionActionTraces}:{}),
       ...(draftSaveTrace?{draftSaveTrace}:{}),

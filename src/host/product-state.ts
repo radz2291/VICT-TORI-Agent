@@ -20,6 +20,7 @@ export function openToriProductState(options:{
   readonly ownerActorId:string;
   readonly sharedConversation?:boolean;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
+  readonly guardedBranchTreeReview?:true;
   readonly vaultKey:Uint8Array;
   readonly catalog:SettingsCatalog;
   readonly probe?:SettingsOptions['probe'];
@@ -34,7 +35,7 @@ export function openToriProductState(options:{
      (process.platform!=='win32'&&(directory.mode&0o077)!==0)) {
     throw new Error('TORI_STATE_DIRECTORY_INVALID');
   }
-  assertDedicatedDeletionStartup(dir,options.dedicatedDeletionStartup,options.sharedConversation===true);
+  assertDedicatedDeletionStartup(dir,options.dedicatedDeletionStartup,options.sharedConversation===true,options.guardedBranchTreeReview===true);
   function dbPath(name:string){
     const p=join(dir,name);
     const file=lstatSync(p,{throwIfNoEntry:false});

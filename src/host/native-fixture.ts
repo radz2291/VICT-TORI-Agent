@@ -1,3 +1,5 @@
+import { TREE_DELETE_ACTION,treeDeleteAuthoringContracts,treeDeleteContracts,type ArchivedTreeSelection,type createTreeDeleteBinding } from './branch-tree-owner-action.ts';
+import { verifyDedicatedBranchTreeReview } from './dedicated-deletion-startup.ts';
 import type { DedicatedDeletionStartupPermit } from './dedicated-deletion-startup.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, lstatSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -146,7 +148,7 @@ type PlanSelection=ReturnType<typeof createPlanModelSelection>;
 type PlanSummary=Omit<Parameters<typeof createPlanSummaryPort>[0],'resolveWorkspaceId'>;
 type CompileInput=Parameters<typeof checked>[1];
 
-async function compileNativeConversation(directory:string,authorizedPlan?:Route,toolQualification=false,shared=false,inlineReview=false){
+async function compileNativeConversation(directory:string,authorizedPlan?:Route,toolQualification=false,shared=false,inlineReview=false,treeDelete=false){
   const nativeDraft=shared;
   const {aiConversationAuthoringDescriptors}=await import('@victframework/ui-ai-svelte/authoring-metadata');
   const root=mkdtempSync(join(directory,'native-release-'));
@@ -157,6 +159,7 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
     const manifest=parse(readFileSync(appFile,'utf8'));
     manifest.modules.push('declarations/chat-management.yaml');
     if(inlineReview)manifest.modules.push('declarations/inline-versions.yaml');
+    if(treeDelete)manifest.modules.push('declarations/archived-tree-delete.yaml');
     writeFileSync(appFile,stringify(manifest),'utf8');
   }
   if(authorizedPlan){
@@ -187,7 +190,7 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
   if(nativeDraft&&!draftState)throw new Error('TORI_NATIVE_DRAFT_DOCUMENT_UNAVAILABLE');
   const catalog:CompileInput={...conversationCompilerCatalog,
     contracts:[...conversationCompilerCatalog.contracts,...(nativeDraft?nativeDraftCompilerContracts:[]),
-      ...(shared?chatAuthoringContracts:[]),...(inlineReview?versionAuthoringContracts:[])],
+      ...(shared?chatAuthoringContracts:[]),...(inlineReview?versionAuthoringContracts:[]),...(treeDelete?treeDeleteAuthoringContracts:[])],
     uiExtensions:[...aiConversationAuthoringDescriptors,modelSelectorAuthoringDescriptor,composerOptionsDescriptor,...(nativeDraft?[agentDraftButtonDescriptor]:[])],
     ...(toolQualification?{capabilities:[...conversationCompilerCatalog.capabilities,...toolGrant.map(ref=>({id:ref.capabilityId,revision:ref.capabilityRevision}))]}:{}),
   };
@@ -204,6 +207,7 @@ async function prepareMount(context:{
   draftAdapter?:ApplicationDataAdapter;
   chatAdapter?:ReturnType<typeof createChatManagementAdapter>;
   versionAdapter?:ApplicationDataAdapter;
+  ownerDelete?:ReturnType<typeof createTreeDeleteBinding>;
 }) {
   const {appId,alias,agents,build,instructions,route,installed}=context;
   const {candidate,plan}=build;
@@ -238,7 +242,8 @@ async function prepareMount(context:{
   const noWorkflow=async()=>{throw new Error('TORI_FIXTURE_WORKFLOW_DENIED');};
   const mount:NativeApplicationMount={
     deploymentRef:alias,plan,renderer,dataAdapter,contracts:installed?[...conversationContracts,
-      ...(draftAdapter?nativeDraftContracts:[]),...(chatAdapter?chatContracts:[]),...(versionAdapter?versionContracts:[])]:[],workflows:[],
+      ...(draftAdapter?nativeDraftContracts:[]),...(chatAdapter?chatContracts:[]),...(versionAdapter?versionContracts:[]),...(context.ownerDelete?treeDeleteContracts:[])]:[],workflows:[],
+    ...(context.ownerDelete?{ownerCommands:[context.ownerDelete.registration]}:{}),
     ...(installed?{agentActions:installed.registrations}:{}),
     releaseManifest:{schema:APPLICATION_RELEASE_SCHEMA,applicationId:appId,applicationRevision:candidate.declaration.revision,
       applicationVersion:plan.applicationVersion,renderer:{id:renderer.id,revision:renderer.revision},
@@ -246,7 +251,9 @@ async function prepareMount(context:{
       activation:{kind:'policy',selection:'latest'}},
     runtime:{readSelection:noWorkflow,readActivationIdentity:noWorkflow},
   };
-  const host=createNativeApplicationHost({appId,alias,graphIds:[],authorize:installed?.authorize??(()=>undefined)});
+  const host=createNativeApplicationHost({appId,alias,graphIds:[],authorize:installed?.authorize??(()=>undefined),
+    ...(context.ownerDelete?{authorizeOwnerCommand:context.ownerDelete.authorize}:{}),
+  });
   const selection=await host.publish(prepareNativeAgentApplicationAssembly({
     mount,declaredAgentProfiles:refs,agentActivations:activations,
     contractRefs:candidate.assembly.contractRefs,capabilityRefs:candidate.assembly.capabilityRefs,
@@ -267,6 +274,7 @@ interface RuntimeOptions {
   readonly directory:string;
   readonly vaultKey:Uint8Array;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
+  readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>}>;
   /** Synthetic test barrier. The actual turn cancellation signal must reach the model. */
   readonly beforeStream?:(profileId:string,signal:AbortSignal|undefined)=>Promise<void>;
 }
@@ -413,13 +421,15 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const shared=ownerConfig?.sharedConversation===true;
   const inlineReview=ownerConfig?.experimentalInlineVersionReview!==undefined;
   const glmReview=ownerConfig?.experimentalInlineVersionReview==='approved-development-glm';
+  if(options.guardedTreeDelete&&(!inlineReview||glmReview||!options.dedicatedDeletionStartup||
+     !verifyDedicatedBranchTreeReview(options.directory,options.dedicatedDeletionStartup)))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
   if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
     throw new Error('TORI_INLINE_REVIEW_OFFLINE_ONLY');
   const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));
   const modeId=ownerConfig?.modeId??switchMode;
   const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
   const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
-    ownerActorId:ownerId,sharedConversation:shared,dedicatedDeletionStartup:options.dedicatedDeletionStartup,catalog:switchProof?{
+    ownerActorId:ownerId,sharedConversation:shared,dedicatedDeletionStartup:options.dedicatedDeletionStartup,...(options.guardedTreeDelete?{guardedBranchTreeReview:true as const}:{}),catalog:switchProof?{
       routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel,normalizeEndpoint})=>({id:routeId,models,label,probesWithModel,customEndpoint:!!normalizeEndpoint})):
         [{id:switchRouteId,models:switchModels.map(id=>({id}))}],
       modes:[{id:modeId,capabilities:[]},...(toolQualification?[{id:toolMode,capabilities:toolGrant}]:[])],
@@ -445,7 +455,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   let mutateOwnerChat:((input:import('../workspace/store.ts').ChatMetadataMutation)=>boolean)|undefined;
   let branchPaths:ReturnType<typeof openInlinePaths>|undefined;
   try {
-    const generated=nativeConversation?await compileNativeConversation(options.directory,liveSelection?route:undefined,toolQualification,shared,inlineReview):undefined;
+    const generated=nativeConversation?await compileNativeConversation(options.directory,liveSelection?route:undefined,toolQualification,shared,inlineReview,options.guardedTreeDelete!==undefined):undefined;
     const build=generated?.build??(plan
       ?compilePlanQualification(mkdtempSync(join(options.directory,'native-release-')),{appId,route})
       :checked(offlineDeclarationDirectory,{}));
@@ -458,7 +468,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     }}):undefined;
     const native=await prepareMount({
       appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
-      agents,route,build,installed,toolQualification,sharedConversation:shared,versionAdapter:inline?.adapter,instructions:plan?planInstructions:activeInstructions,
+      agents,route,build,installed,toolQualification,sharedConversation:shared,versionAdapter:inline?.adapter,ownerDelete:options.guardedTreeDelete?.binding,instructions:plan?planInstructions:activeInstructions,
       ...(generated?.draftState?{draftAdapter:makeNativeDraftAdapter({ownerActorId:ownerId,async write(input){
         if(!writeDraft)throw new Error('TORI_NATIVE_DRAFT_UNAVAILABLE');return writeDraft(input);
       }})}:{}),
@@ -471,15 +481,17 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     const stores=control=createSqliteAgentControlStores({path:controlPath});
     const week=7*24*60*60*1000;
     const dedicated=memory=await createDedicatedMastraStore({
-      dataDir:options.directory,...(inlineReview?{experimentalConversationBranches:true as const}:{}),retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
+      dataDir:options.directory,...(options.guardedTreeDelete?{experimentalGuardedConversationTree:options.guardedTreeDelete.mode}:
+        inlineReview?{experimentalConversationBranches:true as const}:{}),retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
     });
     const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:dedicated.store,actorId:ownerId});
     const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:ownerId,threadCoordinator,includeCompletionState:true,includeSharedConversationIdentity:shared});
     const actorRecord={actorId:ownerId,status:'active' as const,roles:[],createdAt:Date.now(),
-      scopes:nativeConversation?['agent.turn.start','agent.turn.cancel','run.read']:['agent.turn.start','run.read']};
+      scopes:nativeConversation?['agent.turn.start','agent.turn.cancel','run.read',...(options.guardedTreeDelete?[TREE_DELETE_ACTION]:[])]:['agent.turn.start','run.read']};
     const existingActor=await stores.actors.get(ownerId);
     if(!existingActor) await stores.actors.upsert(actorRecord);
     const actor=authenticatedActorContext(await stores.actors.get(ownerId),ownerId);
+    if(options.guardedTreeDelete&&!actor.scopes.includes(TREE_DELETE_ACTION))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
     const owner=product.forOwner(actor);
     const visibleSession=(id:string)=>!options.dedicatedDeletionStartup||owner.listSessions().some(row=>row.id===id);
     const management=owner.profiles?.();
@@ -919,6 +931,29 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       select(modelId,expectedRevision){liveSelection.select(planScope,{modelId,expectedRevision});},
     }:undefined;
     const runtime = Object.freeze({
+      ...(options.guardedTreeDelete?{guardedDelete:{
+        async dispatch(input:ArchivedTreeSelection,receiptId:string){
+          const selection=native.host.current();
+          if(!selection||selection.releaseVersion!==native.selection.releaseVersion)return {status:'unavailable'} as const;
+          const reply=await native.host.dispatchOwnerCommand({
+            generation:selection.generation,releaseVersion:selection.releaseVersion,actionId:TREE_DELETE_ACTION,
+            recordId:input.chatId,confirmationId:receiptId,input,
+          },options.guardedTreeDelete!.binding.principal);
+          if(!reply.ok)return {status:'refused'} as const;
+          const value=reply.value;
+          if(!value||typeof value!=='object'||!('status'in value)||(value.status!=='deleting'&&value.status!=='deleted')||
+             reply.receipt.ownerConfirmationId!==receiptId||reply.receipt.releaseVersion!==selection.releaseVersion)
+              return {status:'unavailable'} as const;
+          return {status:value.status};
+        },
+        async nativeSnapshot(input:{rootId:string;resourceId:string}){
+          const {MemoryLibSQL}=await import('@mastra/libsql');
+          const nativeStore=await dedicated.store.getStore('memory');
+          if(!(nativeStore instanceof MemoryLibSQL))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
+          return nativeStore.dedicatedConversationTreeLifecycle({verifyArchivedFence:()=>false}).snapshot(input);
+        },
+      }}:{}),
+
       get agents(){return selectableAgents();}, hub,installedConversation:native.installedConversation,modelSelection,
       ...(switchProof?.ownerConfig?{
         providerConnections:createProviderConnectionsPort(owner.settings,{

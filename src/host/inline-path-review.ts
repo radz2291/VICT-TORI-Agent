@@ -55,6 +55,47 @@ export function openInlinePaths(directory:string){
         return Object.freeze(memberIds.map(id=>Object.freeze({id,parentId:id===rootId?null:children.get(id)!})));
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
+    /** Qualifying owner command only: this removes app locators/intent digests, never native history. */
+    eraseArchivedMembership(scope:{sessionId:string;rootConversationId:string;expectedConversationIds:readonly string[]},verifyFence:()=>boolean){
+      const sessionId=key(scope.sessionId),root=key(scope.rootConversationId);
+      const expected=[...scope.expectedConversationIds].map(key).sort();
+      if(!expected.includes(root)||new Set(expected).size!==expected.length)throw denied();
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        if(verifyFence()!==true)throw denied();
+        const actual=db.prepare('SELECT id FROM path WHERE session_id=? ORDER BY id').all(sessionId).map(row=>String(row.id));
+        const selected=active(sessionId);
+        const intents=db.prepare('SELECT source_id,child_id FROM intent WHERE session_id=?').all(sessionId);
+        if(actual.length===0){
+          if(selected||intents.length||expected.some(id=>sessionFor(id)!==undefined))throw denied();
+          db.exec('COMMIT');return {deleted:false};
+        }
+        if(actual.length!==expected.length||actual.some((id,i)=>id!==expected[i])||!selected||!expected.includes(selected))throw denied();
+        const parents=new Map<string,string>();
+        for(const row of intents){
+          if(typeof row.source_id!=='string'||typeof row.child_id!=='string'||!expected.includes(row.source_id)||
+            !expected.includes(row.child_id)||row.child_id===root||row.child_id===row.source_id||parents.has(row.child_id))throw denied();
+          parents.set(row.child_id,row.source_id);
+        }
+        if(parents.size!==expected.length-1)throw denied();
+        for(const id of expected){
+          const seen=new Set<string>();
+          let at=id;
+          while(at!==root){
+            const parent=parents.get(at);
+            if(!parent||seen.has(at))throw denied();
+            seen.add(at);at=parent;
+          }
+        }
+        // Detect unowned references rather than erasing records that another live app session depends on.
+        if(expected.some(id=>db.prepare('SELECT 1 FROM active WHERE path_id=? AND session_id<>?').get(id,sessionId)||
+          db.prepare('SELECT 1 FROM intent WHERE (source_id=? OR child_id=?) AND session_id<>?').get(id,id,sessionId)))throw denied();
+        db.prepare('DELETE FROM intent WHERE session_id=?').run(sessionId);
+        db.prepare('DELETE FROM active WHERE session_id=?').run(sessionId);
+        if(db.prepare('DELETE FROM path WHERE session_id=?').run(sessionId).changes!==expected.length)throw denied();
+        db.exec('COMMIT');return {deleted:true};
+      }catch(error){db.exec('ROLLBACK');throw error;}
+    },
     begin(sessionId:string,input:{requestId:string;sourceId:string;anchorId:string;text:string}){
       if(!own(sessionId,input.sourceId)||!input.text.trim())throw denied();
       const requested=digest(input.text), requestId=key(input.requestId), anchorId=key(input.anchorId);

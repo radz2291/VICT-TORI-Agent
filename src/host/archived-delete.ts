@@ -1,7 +1,7 @@
 import type { ArchivedDeletePort,ArchivedDeleteRequest,ArchivedDeleteResult,ArchivedDeleteSelection } from '../browser/archived-delete-port.ts';
 
 type VICTOwnerDeleteCommand<Actor> = {
-  prepare(actor:Actor,input:unknown):ArchivedDeleteResult;
+  prepare(actor:Actor,input:unknown):ArchivedDeleteResult|Promise<ArchivedDeleteResult>;
   cancel(actor:Actor,input:unknown):ArchivedDeleteResult;
   confirm(actor:Actor,input:unknown):Promise<ArchivedDeleteResult>;
 };
@@ -48,7 +48,7 @@ export function bindArchivedDeletePort<Actor>(options:Readonly<{
       const scope={workspaceId:options.workspaceId,chatId:input.chatId,archiveRevision:input.archiveRevision};
       if(input.operation==='prepare'){
         if(!options.eligible().some(x=>x.chatId===input.chatId&&x.archiveRevision===input.archiveRevision))return {status:'refused'} as const;
-        const result=options.command.prepare(options.owner,scope);
+        const result=await options.command.prepare(options.owner,scope);
         return result.status==='confirmation-required'?{
           status:result.status,title:result.title,receiptId:result.receiptId,expiresAt:result.expiresAt,
         }:{status:result.status};

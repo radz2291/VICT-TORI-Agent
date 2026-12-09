@@ -1,19 +1,23 @@
+import type {OwnerConversationDeleteTree,OwnerConversationDeleteTreeTarget} from '@victframework/control';
+import type {SqliteConversationControlTreeFence} from '@victframework/store-sqlite';
 import type {DatabaseSync} from 'node:sqlite';
 
 // Structural host port for the opt-in VICT Control candidate. Keeping this in
 // Tori lets the default app continue to use the unchanged package lock.
 type Target=Readonly<{actorId:string;workspaceId:string;chatId:string;conversationId:string;
-  archiveRevision:number;releaseVersion:string;lineageRevision:string}>;
+  archiveRevision:number;releaseVersion:string;lineageRevision:string;tree?:OwnerConversationDeleteTree}>;
 type Grant=Readonly<{receiptId:string;expiresAt:number;target:Target}>;
 type Fence=Readonly<{receiptId:string;target:Target;state:'deleting'|'deleted'}>;
 export type ConversationDeletionQualification=Readonly<{
   /** Host-only authority. No record requests these values from the browser. */
   capture(scope:Readonly<{actorId:string;workspaceId:string;chatId:string;threadId:string}>):
-    Readonly<{releaseVersion:string;lineageRevision:string;status:'leaf'|'unknown'|'referenced';busy:boolean}>|undefined;
+    Readonly<{releaseVersion:string;lineageRevision:string;status:'leaf'|'exclusive-tree'|'unknown'|'referenced';busy:boolean;tree?:OwnerConversationDeleteTree}>|undefined;
   /** Verify exclusive native branch authority against the already fenced target. */
   hasExclusiveLeaf(fence:Fence):boolean;
   /** Whether actual control and memory deletion facilities are installed. */
   canErase(target:Target):boolean;
+  canEraseTree?(target:OwnerConversationDeleteTreeTarget):boolean;
+  hasExclusiveTree?(fence:Fence):boolean;
 }>;
 
 const noTarget=()=>new Error('TORI_CONVERSATION_ERASURE_SCOPE_DENIED');
@@ -47,13 +51,23 @@ export function createConversationDeletionAuthority(db:DatabaseSync,owner:string
     return fromRow(db.prepare('SELECT * FROM tori_conversation_deletion_fence WHERE chat_id=? OR conversation_id=?')
       .get(target.chatId,target.conversationId));
   }
+  const sameIds=(a:readonly string[],b:readonly string[])=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
+  function sameTree(a:OwnerConversationDeleteTree|undefined,b:OwnerConversationDeleteTree|undefined){
+    if(!a||!b)return a===b;
+    return a.nativeRootId===b.nativeRootId&&a.nativeResourceId===b.nativeResourceId&&a.nativeTopologyRevision===b.nativeTopologyRevision&&
+      sameIds(a.nativeThreadIds,b.nativeThreadIds)&&sameIds(a.controlThreadIds,b.controlThreadIds);
+  }
   function same(a:Target,b:Target){
     return a.actorId===b.actorId&&a.workspaceId===b.workspaceId&&a.chatId===b.chatId&&a.conversationId===b.conversationId&&
-      a.archiveRevision===b.archiveRevision&&a.releaseVersion===b.releaseVersion&&a.lineageRevision===b.lineageRevision;
+      a.archiveRevision===b.archiveRevision&&a.releaseVersion===b.releaseVersion&&a.lineageRevision===b.lineageRevision&&sameTree(a.tree,b.tree);
   }
   function hasExclusiveLeafFence(f:Fence){
     const durable=readFence(f.receiptId);
-    return durable?.state==='deleting'&&same(durable.target,f.target)&&host.hasExclusiveLeaf(durable)===true;
+    return durable?.state==='deleting'&&!durable.target.tree&&same(durable.target,f.target)&&host.hasExclusiveLeaf(durable)===true;
+  }
+  function hasExclusiveTreeFence(f:Fence){
+    const durable=readFence(f.receiptId);
+    return durable?.state==='deleting'&&!!durable.target.tree&&same(durable.target,f.target)&&host.hasExclusiveTree?.(durable)===true;
   }
   const tx={
     readCurrent(actorId:string,workspaceId:string,chatId:string){
@@ -70,14 +84,14 @@ export function createConversationDeletionAuthority(db:DatabaseSync,owner:string
       const snapshot=host.capture({actorId,workspaceId,chatId,threadId});
       if(!snapshot)return;
       const target:Target={actorId,workspaceId,chatId,conversationId:match[1],archiveRevision:Number(row.revision),
-        releaseVersion:snapshot.releaseVersion,lineageRevision:snapshot.lineageRevision};
+        releaseVersion:snapshot.releaseVersion,lineageRevision:snapshot.lineageRevision,...(snapshot.tree?{tree:snapshot.tree}:{})};
       return {target,title:String(row.title),userCreated:true,archived:true,busy:snapshot.busy,lineage:snapshot.status};
     },
     readGrant(receiptId:string):Grant|undefined{
       const row=db.prepare('SELECT data,expires FROM tori_conversation_deletion_grant WHERE receipt=?').get(receiptId);
       return row?{receiptId,expiresAt:Number(row.expires),target:JSON.parse(String(row.data)) as Target}:undefined;
     },
-    readFence,readTargetFence,hasExclusiveLeafFence,
+    readFence,readTargetFence,hasExclusiveLeafFence,hasExclusiveTreeFence,
     putGrant(grant:Grant){
       db.prepare('INSERT INTO tori_conversation_deletion_grant VALUES (?,?,?)')
         .run(grant.receiptId,grant.expiresAt,JSON.stringify(grant.target));
@@ -101,6 +115,13 @@ export function createConversationDeletionAuthority(db:DatabaseSync,owner:string
     listDeleting:()=>db.prepare("SELECT * FROM tori_conversation_deletion_fence WHERE state='deleting' ORDER BY chat_id")
       .all().flatMap(row=>{const current=fromRow(row);return current?[current]:[];}),
     canErase:(target:Target)=>target.actorId===owner&&host.canErase(target)===true,
+    canEraseTree:(target:OwnerConversationDeleteTreeTarget)=>target.actorId===owner&&host.canEraseTree?.(target)===true,
+    verifyControlTreeFence(scope:SqliteConversationControlTreeFence){
+      const f=readFence(scope.ownerReceiptId);
+      const tree=f?.target.tree;
+      return !!f&&!!tree&&f.target.actorId===scope.actorId&&scope.actorId===owner&&
+        f.target.lineageRevision===scope.lineageRevision&&sameIds(tree.controlThreadIds,scope.threadIds)&&hasExclusiveTreeFence(f);
+    },
     verifyControlFence(scope:Readonly<{actorId:string;threadId:string;fenceId:string}>){
       const f=readFence(scope.fenceId);
       return !!f&&f.target.actorId===scope.actorId&&scope.actorId===owner&&
@@ -109,7 +130,7 @@ export function createConversationDeletionAuthority(db:DatabaseSync,owner:string
     /** Metadata only. The caller must prove Control and Mastra separately. */
     eraseWorkspaceMetadata(fence:Fence){
       const deleted=transaction(()=>{
-        if(fence.target.actorId!==owner||!hasExclusiveLeafFence(fence))throw noTarget();
+        if(fence.target.actorId!==owner||!(fence.target.tree?hasExclusiveTreeFence(fence):hasExclusiveLeafFence(fence)))throw noTarget();
         const {workspaceId,chatId,conversationId,archiveRevision}=fence.target;
         const row=db.prepare(`SELECT s.thread_id,s.workspace_id,c.archived,c.revision FROM tori_work_session s
           JOIN tori_chat_lifecycle c ON c.session_id=s.id

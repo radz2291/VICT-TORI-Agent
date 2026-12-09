@@ -1,0 +1,18 @@
+id: archived-tree-delete
+resources:
+  - schema: vict.resource@1
+    id: tori.workspace.archived-conversation
+    revision: "1"
+    identity: { key: id }
+    fields:
+      - { name: id, type: string }
+    mutations:
+      - { op: delete, effect: irreversible, inputContractId: tori.archived-delete.selection, outputContractId: tori.archived-delete.outcome, permissions: [conversation.delete] }
+actions:
+  - { id: conversation.delete, revision: "1", kind: mutation, resourceId: tori.workspace.archived-conversation, resourceRevision: "1", op: delete, inputContractId: tori.archived-delete.selection, inputContractRevision: "1", outputContractId: tori.archived-delete.outcome, outputContractRevision: "1" }
+contractRefs:
+  - { id: tori.archived-delete.selection, revision: "1" }
+  - { id: tori.archived-delete.outcome, revision: "1" }
+purposes:
+  resource:tori.workspace.archived-conversation@1: Scope the committed archived owner chat and all its verified branch versions without exposing private content.
+  action:conversation.delete: Confirm permanent erasure of the exact archived chat set under the dedicated VICT owner command and recover its outcome before reporting completion.

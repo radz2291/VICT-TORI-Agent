@@ -33,9 +33,10 @@ function marker(directory:string){
 }
 
 /** Every compatible ordinary product open checks this before opening any DB. */
-export function assertDedicatedDeletionStartup(directory:string,permit:DedicatedDeletionStartupPermit|undefined,shared:boolean) {
+export function assertDedicatedDeletionStartup(directory:string,permit:DedicatedDeletionStartupPermit|undefined,shared:boolean,explicitGuardedReview=false) {
   const current=marker(directory);
   if(!current&&!permit)return;
+  if(explicitGuardedReview&&current==='branch-tree-review'&&shared&&permit&&verifyDedicatedBranchTreeReview(directory,permit))return;
   if(current!=='branch-disabled'||!permit||!shared||!verifyDedicatedBranchDisabled(directory,permit))throw unavailable();
 }
 
