@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { addModule, checked } from '@victframework/scaffolder/composite';
 import { parse } from 'yaml';
+import { modelSelectorAuthoringDescriptor } from '../src/host/model-selector-authoring.ts';
 
 const source = fileURLToPath(new URL('../declaration/', import.meta.url));
 
@@ -24,7 +25,7 @@ export async function verifyConversationDeclaration(metadataFile: string) {
     rmSync(join(scratch, modulePath));
     const fragment = parse(readFileSync(join(source, modulePath), 'utf8'));
     const native = {
-      uiExtensions: aiConversationAuthoringDescriptors,
+      uiExtensions: [...aiConversationAuthoringDescriptors, modelSelectorAuthoringDescriptor],
       // Compiler catalog only: there are deliberately no capability implementations or authority grants.
       contracts: [
         { id: 'tori.conversation.send-input', revision: '1', presentationFields: { text: 'string' } },
@@ -45,9 +46,9 @@ export async function verifyConversationDeclaration(metadataFile: string) {
     assert.equal(plan.revision, '1');
     assert.ok(plan.sourceDigest);
     assert.deepEqual(plan.extensions.map(({ extensionId, revision }) => extensionId + '@' + revision).sort(),
-      ['vict.ai.prompt-input@3', 'vict.ai.transcript@1']);
+      ['vict.ai.model-selector@1', 'vict.ai.prompt-input@3', 'vict.ai.transcript@1']);
     assert.deepEqual(Object.keys(fragment.documents[0].localState).sort(),
-      ['message', 'running', 'sendEnabled', 'stopEnabled', 'transcriptData']);
+      ['message', 'modelEnabled', 'modelOptions', 'modelSelection', 'modelVisible', 'running', 'sendEnabled', 'stopEnabled', 'transcriptData']);
 
     assert.equal(build.candidate.assembly.agents.length, 2);
     assert.ok(build.sourceEvidence.entries.some(({ key, span }) => key === 'document:tori.conversation@1' && span.file === modulePath));

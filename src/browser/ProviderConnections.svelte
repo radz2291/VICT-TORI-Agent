@@ -4,6 +4,7 @@
   import { AlertDialog } from '@victframework/ui-svelte/catalog/alert-dialog';
   import { Dialog } from '@victframework/ui-svelte/catalog/dialog';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import KeyRound from '@lucide/svelte/icons/key-round';
   import Plug from '@lucide/svelte/icons/plug';
   import Plus from '@lucide/svelte/icons/plus';
@@ -13,6 +14,7 @@
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import { Select } from '@victframework/ui-svelte/catalog/select';
   import { Checkbox } from '@victframework/ui-svelte/catalog/checkbox';
+  import { Combobox } from '@victframework/ui-svelte/catalog/combobox';
   import type { ProviderConnectionAction, ProviderConnectionsPort, ProviderConnectionsView, Thinking, Capability } from './provider-connections-port';
 
   let { port, active = true }: {port: ProviderConnectionsPort; active?: boolean} = $props();
@@ -27,6 +29,10 @@
   let addOpen = $state(false);
   let addDialogPortals: HTMLDivElement | undefined = $state();
   let addRouteId = $state('');
+  let providerQuery = $state('');
+  let modelQuery = $state('');
+  let hasAddSecret = $state(false);
+  let testing = $state(false);
   let addLabel = $state('');
   let addEndpoint = $state('');
   let addCustomModel = $state('');
@@ -58,6 +64,24 @@
   const mode = $derived(view?.modes.find(item => item.id === modeId));
   const defaultModelSpec = $derived(connectionRoute?.customEndpoint&&connection?.modelIds.includes(defaultModel) ? {id:defaultModel,thinking:undefined} : connectionRoute?.models.find(model => model.id === defaultModel));
   const providerLabel = (routeId: string) => view?.routes.find(route=>route.id===routeId)?.label ?? (routeId==='openai-api'?'OpenAI API key':routeId);
+  const providerOptions = $derived(manualRoutes.map(route => ({value: route.id, label: providerLabel(route.id)})));
+  const modelOptions = $derived(addRoute?.models.map(model => ({value: model.id, label: model.id})) ?? []);
+  const matches = (item: {label: string; value: string}, query: string) =>
+    (item.label + ' ' + item.value).toLowerCase().includes(query.trim().toLowerCase());
+  const visibleProviders = $derived(providerOptions.filter(item => matches(item, providerQuery)));
+  const visibleModels = $derived(modelOptions.filter(item => matches(item, modelQuery)));
+
+  function chooseAddProvider(id: string) {
+    if (id === addRouteId) return;
+    addRouteId = id;
+    addModels = [];
+    modelQuery = '';
+    addEndpoint = '';
+    addCustomModel = '';
+    if (addSecret) addSecret.value = '';
+    hasAddSecret = false;
+  }
+
   const key = (tool: Capability) => JSON.stringify([tool.capabilityId,tool.capabilityRevision]);
 
   const currentCheck=$derived(checked && checked.id===connection?.id && checked.revision===connection?.revision &&
@@ -73,8 +97,8 @@
     if (replacementSecret) replacementSecret.value = '';
     selectedId = selected?.id ?? '';
     editModels = [...(selected?.modelIds ?? [])];
-    testModel = selected?.modelIds.length === 1 ? selected.modelIds[0]! : '';
     const chosen = from?.defaultSelection?.connectionId === id ? from?.defaultSelection : undefined;
+    testModel = chosen?.modelId ?? selected?.modelIds[0] ?? '';
     defaultModel = chosen?.modelId ?? (selected?.modelIds.length === 1 ? selected.modelIds[0]! : '');
     modeId = chosen?.modeId ?? (from?.modes.length === 1 ? from.modes[0]!.id : '');
     thinking = chosen?.thinking ?? '';
@@ -123,6 +147,7 @@
     const testedRevision = connection?.revision;
 
     busy = true;
+    testing = action.action === 'test';
     notice = '';
     noticeKind = 'success';
     error = '';
@@ -162,7 +187,7 @@
       }[action.action];
     } catch {
       error = 'Could not update provider settings. Reload before trying again.';
-    } finally { busy = false; }
+    } finally { busy = false; testing = false; }
   }
 
   async function signIn(){
@@ -176,6 +201,7 @@
     event.preventDefault();
     const secret = addSecret?.value ?? '';
     if (addSecret) addSecret.value = '';
+    hasAddSecret = false;
     if (!secret || !addLabel.trim() || !addRoute) return;
     if (addRoute.customEndpoint) {
       if (!addEndpoint.trim() || !addCustomModel.trim()) return;
@@ -212,43 +238,79 @@
       <div class="header-actions">
         <Button.Root type="button" class="provider-icon" aria-label="Refresh provider connections" title="Refresh connections" onclick={() => load(true)} disabled={busy}><RefreshCw size={16} aria-hidden="true" /></Button.Root>
         {#if manualRoutes.length}
-          <Dialog.Root bind:open={addOpen}>
+          <Dialog.Root bind:open={addOpen} onOpenChange={(open) => { if (!open) { hasAddSecret = false; providerQuery = ''; modelQuery = ''; if (addSecret) addSecret.value = ''; } }}>
             <Dialog.Trigger class="provider-primary" disabled={busy}><Plus size={16} aria-hidden="true" /> Add connection</Dialog.Trigger>
             <Dialog.Portal>
               <Dialog.Overlay />
-              <Dialog.Content class="provider-dialog">
+              <Dialog.Content class="provider-dialog provider-add-dialog">
                 <div class="dialog-head"><Dialog.Title>Add a provider connection</Dialog.Title><Dialog.Close class="provider-icon" aria-label="Close add connection" title="Close"><X size={16} aria-hidden="true" /></Dialog.Close></div>
-                <Dialog.Description>Choose a provider and the models Tori can use.</Dialog.Description>
+                <Dialog.Description>Connect a provider with an API key.</Dialog.Description>
                 {#if error}<p role="alert">{error}</p>{/if}
-        <form onsubmit={add}>
-          <label for="provider-label">Connection name</label>
-          <input id="provider-label" bind:value={addLabel} required />
-          <label for="provider-route">Provider route</label>
-          <Select.Root type="single" value={addRouteId} onValueChange={(id) => { addRouteId=id; addModels=[]; }} disabled={busy}>
-            <Select.Trigger id="provider-route">{addRoute ? providerLabel(addRoute.id) : 'Choose a provider route'}</Select.Trigger>
-            <Select.Portal to={addDialogPortals}><Select.Content>{#each manualRoutes as route (route.id)}
-              <Select.Item value={route.id} label={providerLabel(route.id)}>{providerLabel(route.id)}</Select.Item>
-            {/each}</Select.Content></Select.Portal>
-          </Select.Root>
-          {#if addRoute?.customEndpoint}
-            <label for="provider-custom-endpoint">API base URL</label>
-            <input id="provider-custom-endpoint" type="url" placeholder="https://api.example.com/v1" bind:value={addEndpoint} required />
-            <label for="provider-custom-model">Model ID</label>
-            <input id="provider-custom-model" bind:value={addCustomModel} spellcheck="false" required />
-            <p>Use a public HTTPS endpoint that supports OpenAI Chat Completions.</p>
-          {:else if addRoute}
-            <label for="provider-add-models">Allowed models</label>
-            <Select.Root type="multiple" bind:value={addModels} disabled={busy}>
-              <Select.Trigger id="provider-add-models">{addModels.join(', ') || 'Choose models'}</Select.Trigger>
-              <Select.Portal to={addDialogPortals}><Select.Content>{#each addRoute.models as model (model.id)}
-                <Select.Item value={model.id} label={model.id}>{model.id}</Select.Item>
-              {/each}</Select.Content></Select.Portal>
-            </Select.Root>
-          {/if}
-          <label for="provider-secret">API key</label>
-          <input id="provider-secret" bind:this={addSecret} type="password" autocomplete="new-password" spellcheck="false" required />
-          <Button.Root type="submit" class="provider-primary" disabled={busy || !addRoute || (addRoute.customEndpoint ? !addEndpoint.trim() || !addCustomModel.trim() : !addModels.length)}>Save connection</Button.Root>
-        </form>
+                <form class="add-form" onsubmit={add}>
+                  <div class="add-fields">
+                    <div class="field">
+                      <label for="provider-route">Provider</label>
+                      <Combobox.Root type="single" value={addRouteId} items={providerOptions}
+                        onValueChange={chooseAddProvider} onOpenChange={(open) => { if (!open) providerQuery = ''; }} disabled={busy}>
+                        <div class="vict-combobox-control">
+                          <Combobox.Input id="provider-route" aria-label="Provider route" placeholder="Search providers" oninput={(event) => providerQuery = event.currentTarget.value} />
+                          <Combobox.Trigger aria-label="Browse providers"><ChevronDown size={16} aria-hidden="true" /></Combobox.Trigger>
+                        </div>
+                        <Combobox.Portal to={addDialogPortals}>
+                          <Combobox.Content align="start" collisionPadding={16} class="provider-picker">
+                            {#each visibleProviders as item (item.value)}
+                              <Combobox.Item value={item.value} label={item.label}>{item.label}</Combobox.Item>
+                            {:else}<p class="picker-empty">No providers match.</p>{/each}
+                          </Combobox.Content>
+                        </Combobox.Portal>
+                      </Combobox.Root>
+                    </div>
+                    {#if addRoute}
+                      <div class="field">
+                        <label for="provider-label">Connection name</label>
+                        <input id="provider-label" bind:value={addLabel} placeholder="e.g. Work API" required />
+                      </div>
+                      {#if addRoute.customEndpoint}
+                        <div class="field">
+                          <label for="provider-custom-endpoint">API base URL</label>
+                          <input id="provider-custom-endpoint" type="url" placeholder="https://api.example.com/v1" bind:value={addEndpoint} required />
+                          <p>Use a public HTTPS endpoint that supports OpenAI Chat Completions.</p>
+                        </div>
+                        <div class="field">
+                          <label for="provider-custom-model">Model ID</label>
+                          <input id="provider-custom-model" bind:value={addCustomModel} spellcheck="false" required />
+                        </div>
+                      {:else}
+                        <div class="field">
+                          <label for="provider-add-models">Allowed models</label>
+                          <Combobox.Root type="multiple" bind:value={addModels} items={modelOptions}
+                            onOpenChange={(open) => { if (!open) modelQuery = ''; }} disabled={busy}>
+                            <div class="vict-combobox-control">
+                              <Combobox.Input id="provider-add-models" placeholder="Search models" oninput={(event) => modelQuery = event.currentTarget.value} />
+                              <Combobox.Trigger aria-label="Browse models"><ChevronDown size={16} aria-hidden="true" /></Combobox.Trigger>
+                            </div>
+                            <Combobox.Portal to={addDialogPortals}>
+                              <Combobox.Content align="start" collisionPadding={16} class="provider-picker">
+                                {#each visibleModels as item (item.value)}
+                                  <Combobox.Item value={item.value} label={item.label}>{item.label}</Combobox.Item>
+                                {:else}<p class="picker-empty">No models match.</p>{/each}
+                              </Combobox.Content>
+                            </Combobox.Portal>
+                          </Combobox.Root>
+                          <p aria-live="polite">{addModels.length ? `${addModels.length} selected: ${addModels.join(', ')}` : 'Choose one or more models.'}</p>
+                        </div>
+                      {/if}
+                      <div class="field">
+                        <label for="provider-secret">API key</label>
+                        <input id="provider-secret" bind:this={addSecret} type="password" autocomplete="new-password" spellcheck="false" required oninput={(event) => hasAddSecret = !!event.currentTarget.value} />
+                      </div>
+                    {/if}
+                  </div>
+                  <div class="dialog-actions">
+                    <Dialog.Close disabled={busy}>Cancel</Dialog.Close>
+                    <Button.Root type="submit" class="provider-primary" disabled={busy || !addRoute || !addLabel.trim() || !hasAddSecret || (addRoute.customEndpoint ? !addEndpoint.trim() || !addCustomModel.trim() : !addModels.length)}>Save connection</Button.Root>
+                  </div>
+                </form>
                 <div bind:this={addDialogPortals}></div>
               </Dialog.Content>
             </Dialog.Portal>
@@ -303,8 +365,8 @@
                 </Select.Root>
               {:else}<span class="field-value" id="provider-test-model">{testModel}</span>{/if}
               <Button.Root type="button" disabled={busy || !connection.modelIds.includes(testModel)} onclick={() => connection && connection.modelIds.includes(testModel) &&
-                mutate({action:'test',connectionId:connection.id,modelId:testModel})}>Test connection</Button.Root>
-              {#if currentCheck}<p class="check-result" class:check-good={currentCheck.kind==='passed'} role="status">{checkText[currentCheck.kind]}</p>{/if}
+                mutate({action:'test',connectionId:connection.id,modelId:testModel})}>{testing ? 'Testing connection' : 'Test connection'}</Button.Root>
+              {#if testing}<p role="status">Testing {testModel}…</p>{:else if currentCheck}<p class="check-result" class:check-good={currentCheck.kind==='passed'} role="status">{checkText[currentCheck.kind]} <span class="checked-model">{currentCheck.model}</span></p>{/if}
             </div>
           </section>
 
@@ -456,5 +518,14 @@
   :global(.provider-icon){width:2.35rem;padding:0;border:1px solid #e3e6de;border-radius:.55rem;background:#fff;color:#354035;box-shadow:none}
   :global(.provider-primary){color:#fff;background:#26362b;border:1px solid #26362b;border-radius:.55rem;padding:0 .7rem;font-weight:610}
   :global(.provider-dialog){max-width:min(29rem,calc(100vw - 1.5rem));max-height:calc(100dvh - 2rem);overflow:auto}
+    :global(.provider-dialog.provider-add-dialog){overflow:visible}
+  :global(.provider-picker){max-height:min(15rem,var(--bits-floating-available-height, 50dvh));overflow:auto;overscroll-behavior:contain}
+  .add-form{gap:0}
+  .add-fields{display:grid;gap:.8rem;max-height:calc(100dvh - 15rem);overflow-y:auto;overflow-x:hidden;padding:.2rem .1rem}
+  .field{display:grid;gap:.3rem;min-width:0}
+  .field p,.picker-empty,.checked-model{font-size:.8rem;color:#586358;line-height:1.4;overflow-wrap:anywhere}
+  .picker-empty{padding:.5rem}
+  .dialog-actions{display:flex;justify-content:flex-end;gap:.55rem;margin-top:1rem;padding-top:.8rem;border-top:1px solid #e8ebe5}
+  .checked-model{display:block}
   .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
 </style>

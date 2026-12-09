@@ -3,6 +3,7 @@
   import { DocumentHost } from '@victframework/ui-svelte';
   import { aiAuthoringDescriptors, aiAuthoringImplementations } from '@victframework/ui-ai-svelte/authoring';
   import type { UiValue } from '@victframework/ui';
+  import { isPinnedModelSelector } from '../host/model-selector-authoring';
   import type {
     NativeConversationDispatch,
     NativeConversationDocument,
@@ -10,6 +11,7 @@
     NativeConversationRelease,
     NativeConversationRequest,
     OneMessageModelChoice,
+    ModelSelectionView,
   } from './port';
 
   interface Props {
@@ -18,14 +20,17 @@
     readonly projection?: NativeConversationProjection;
     readonly agentId?: string | null;
     readonly modelChoice?: OneMessageModelChoice;
+    readonly oneMessageModels?: ModelSelectionView;
+    readonly onModelChoice?: (choice: OneMessageModelChoice | undefined) => void;
     readonly onModelUsed?: (choice:OneMessageModelChoice)=>void;
     readonly hostDispatch?: NativeConversationDispatch;
   }
 
-  let { release, document, projection, agentId, hostDispatch, modelChoice, onModelUsed }: Props = $props();
+  let { release, document, projection, agentId, hostDispatch, modelChoice, oneMessageModels, onModelChoice, onModelUsed }: Props = $props();
 
-  const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3']);
+  const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1']);
   const descriptors = aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision));
+  const modelSelectorPinned = isPinnedModelSelector(descriptors.find(item => item.id === 'vict.ai.model-selector'));
   const implementations = aiAuthoringImplementations.filter(({ extensionId, revision }) => exact.has(extensionId + '@' + revision));
   const sameRelease = (left: NativeConversationRelease | undefined, right: NativeConversationRelease) =>
     !!left && left.applicationVersion === right.applicationVersion &&
@@ -33,7 +38,7 @@
     left.conversationSourceDigest === right.conversationSourceDigest;
 
   let selected = $derived.by(() => {
-    if (!release?.applicationVersion || !release.selectionOccurrence || !release.conversationSourceDigest ||
+    if (!modelSelectorPinned || !release?.applicationVersion || !release.selectionOccurrence || !release.conversationSourceDigest ||
         !document || !projection || !sameRelease(release, document.release) || !sameRelease(release, projection.release) ||
         document.plan?.schema !== 'vict.ui-render-plan@1' ||
         !document.localState || !Array.isArray(document.plan.structure) ||
@@ -62,9 +67,25 @@
     if (key === 'message' && typeof value === 'string') {
       draftText = value;
       if(oversizedAt===scopeKey)oversizedAt=undefined;
+    } else if (key === 'modelSelection' && typeof value === 'string' && !projection?.activeRunId) {
+      if (value === 'default') onModelChoice?.(undefined);
+      else if (oneMessageModels?.models.some(item => item.id === value)) {
+        onModelChoice?.({ id:value, settingsRevision:oneMessageModels.revision });
+      }
     }
   }
+  const defaultTitle = $derived(oneMessageModels?.models.find(item => item.id === oneMessageModels?.selectedModelId)?.title);
+  const chosen = $derived(modelChoice?.settingsRevision === oneMessageModels?.revision
+    ? oneMessageModels?.models.find(item => item.id === modelChoice?.id) : undefined);
+  const modelData = $derived(JSON.stringify({ version:1, models:[
+    { id:'default', label:defaultTitle ? 'Default · ' + defaultTitle : 'Use workspace default', group:'Workspace default' },
+    ...(oneMessageModels?.models.map(item => ({ id:item.id, label:'Next reply · ' + item.title, group:'This message only' })) ?? []),
+  ] }));
   let stateValues = $derived({
+    modelOptions:modelData,
+    modelSelection:modelChoice ? chosen?.id ?? 'Choose model again' : 'default',
+    modelVisible:!!(oneMessageModels?.models.length || modelChoice),
+    modelEnabled:!!(onModelChoice && !selected?.projection.activeRunId),
     transcriptData: selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',
     running: typeof selected?.projection.activeRunId === 'string' && selected.projection.activeRunId.length > 0,
     sendEnabled: !!(hostDispatch && agentId && selected?.projection.sessionId && !selected.projection.activeRunId &&

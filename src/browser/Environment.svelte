@@ -50,6 +50,16 @@
   let error = $state('');
   let mounted = true;
   let dirty = $derived(saved !== undefined && saved.instructions !== draft);
+  // The Settings revision also changes when providers change. Do not infer a
+  // different applied draft merely from two unequal revision numbers.
+  let confirmedApplied = $state<{revision:number; text:string}>();
+  let appliedThisText = $derived(!!saved && saved.appliedInstructionsRevision !== undefined &&
+    (saved.revision === saved.appliedInstructionsRevision ||
+      (confirmedApplied?.revision === saved.appliedInstructionsRevision &&
+        confirmedApplied?.text === saved.instructions)));
+  let instructionStatus = $derived(dirty ? 'Unsaved changes' :
+    appliedThisText ? 'Active' : saved?.appliedInstructionsRevision !== undefined ? 'Applied version active' :
+    saved?.instructions ? 'Draft saved' : 'No instructions');
 
   onMount(() => {
     mounted = true;
@@ -66,6 +76,8 @@
       const next = await port.read();
       if (!mounted) return;
       saved = next;
+      if (next.appliedInstructionsRevision === next.revision)
+        confirmedApplied = { revision: next.revision, text: next.instructions };
       draft = next.instructions;
       conflict = false;
     } catch {
@@ -90,8 +102,10 @@
         error = 'The saved draft changed elsewhere. Reload it before applying.';
       } else {
         saved = result.draft;
+        if (result.draft.appliedInstructionsRevision !== undefined)
+          confirmedApplied = { revision: result.draft.appliedInstructionsRevision, text: result.draft.instructions };
         draft = result.draft.instructions;
-        notice = 'Saved instructions applied. The next turn uses them.';
+        notice = 'Instructions applied.';
       }
     } catch {
       if (mounted) error = 'Could not apply the saved instructions. Try again.';
@@ -165,35 +179,46 @@
       {/if}
       {#if port}
         <Tabs.Content value="instructions" forceMount hidden={section !== 'instructions'} class="settings-panel">
-    <section class="instructions-card" aria-labelledby="instructions-title"><h2 id="instructions-title">Agent instructions</h2>
-    <p id="draft-scope">
-      {saved?.canApply ? 'Save edits as a draft. Apply the saved draft to use it on the next turn.' :
-        "Instructions are saved locally as a draft. They aren't applied to a live model yet."}
-    </p>
-    {#if saved}
-      <form onsubmit={save}>
-        <label for="agent-instructions">Tori instructions</label>
-        <textarea id="agent-instructions" aria-describedby="draft-scope" bind:value={draft} maxlength={32768} rows="9" readonly={busy}></textarea>
-        <div class="actions">
-          <Button.Root type="submit" disabled={busy || conflict || !dirty}>{busy && !conflict ? 'Saving…' : 'Save draft'}</Button.Root>
-          {#if saved.canApply && port.apply}
-            <Button.Root type="button" onclick={apply} disabled={busy || conflict || dirty}>
-              {applying ? 'Applying.' : 'Apply saved instructions'}
-            </Button.Root>
-          {/if}
-          {#if conflict}
-            <Button.Root type="button" onclick={reload} disabled={busy}>Discard edits and load saved draft</Button.Root>
-          {/if}
-        </div>
-      </form>
-    {:else if busy}
-      <p role="status">Loading instructions…</p>
-    {:else}
-      <Button.Root type="button" onclick={reload}>Try again</Button.Root>
-    {/if}
-    {#if error}<p role="alert">{error}</p>{/if}
-    <SettingsNotice message={notice} dismiss={() => notice = ''} />
-    </section>
+          <section class="instructions-card" aria-labelledby="instructions-title">
+            <div class="instruction-header">
+              <div>
+                <h2 id="instructions-title">Agent instructions</h2>
+                <p id="draft-scope">{saved?.canApply ? 'Guide how Tori responds. Applied instructions stay in use until you apply a different version.' : 'Save a draft for later. This workspace cannot apply it to replies.'}</p>
+              </div>
+              {#if saved}<span class="instruction-status" class:instruction-active={appliedThisText && !dirty}>{instructionStatus}</span>{/if}
+            </div>
+            {#if saved}
+              <form onsubmit={save}>
+                <label class="sr-only" for="agent-instructions">Tori instructions</label>
+                <textarea id="agent-instructions" aria-describedby="draft-scope" bind:value={draft} maxlength={32768} rows="8"
+                  placeholder="For example: Keep replies concise and explain trade-offs." readonly={busy}></textarea>
+                <div class="instruction-footer">
+                  <p>{conflict ? 'Your edits are still here.' :
+                    dirty ? (saved.appliedInstructionsRevision !== undefined ? 'Your applied instructions are unchanged.' : 'Save this draft before applying it.') :
+                    appliedThisText ? 'Used for new replies.' :
+                    saved.appliedInstructionsRevision !== undefined ? 'Apply the saved text to replace the active version.' :
+                    saved.instructions ? (saved.canApply ? 'The draft does not affect replies until you apply it.' : 'This draft is saved locally.') : 'Write instructions to get started.'}</p>
+                  <div class="actions">
+                    {#if conflict}
+                      <Button.Root type="button" onclick={reload} disabled={busy}>Discard edits and load saved draft</Button.Root>
+                    {:else if dirty}
+                      <Button.Root type="submit" class="instruction-primary" disabled={busy}>{busy ? 'Saving…' : 'Save draft'}</Button.Root>
+                    {:else if saved.canApply && port?.apply && !appliedThisText && (saved.instructions || saved.appliedInstructionsRevision !== undefined)}
+                      <Button.Root type="button" class="instruction-primary" onclick={apply} disabled={busy} aria-label="Apply saved instructions">
+                        {applying ? 'Applying…' : 'Apply to future replies'}
+                      </Button.Root>
+                    {/if}
+                  </div>
+                </div>
+              </form>
+            {:else if busy}
+              <p role="status">Loading instructions.</p>
+            {:else}
+              <Button.Root type="button" onclick={reload}>Try again</Button.Root>
+            {/if}
+            {#if error}<p role="alert">{error}</p>{/if}
+            <SettingsNotice message={notice} dismiss={() => notice = ''} />
+          </section>
         </Tabs.Content>
       {/if}
     </Tabs.Root>
@@ -209,12 +234,18 @@
   @media(max-width:420px){.settings :global(.settings-tabs [data-tabs-trigger]){font-size:.8rem;padding-inline:.55rem}}
   .instructions-card,.model-setting{box-sizing:border-box;border:1px solid #e4e5df;border-radius:.85rem;background:#fff;padding:1rem 1.15rem;min-width:0}
   h2{margin:0;font-size:1rem;letter-spacing:-.015em}
-  #draft-scope{color:#4b5753;margin:.45rem 0 1.3rem}
+  .instruction-header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:.55rem 1rem;margin-bottom:.95rem}
+  #draft-scope{color:#4b5753;margin:.35rem 0 0;font-size:.84rem;line-height:1.45}
+  .instruction-status{display:inline-flex;align-items:center;min-height:1.45rem;padding:.1rem .5rem;border-radius:1rem;background:#f0f2ed;color:#4e5950;font-size:.73rem;font-weight:600;white-space:nowrap}
+  .instruction-active{background:#e8f0e6;color:#2a533a}
+  .instruction-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.55rem 1rem;min-height:2.25rem}
+  .instruction-footer p{margin:0;color:#4b5753;font-size:.8rem;line-height:1.4}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .actions :global(.instruction-primary){min-height:2.25rem;background:#26362b;border-color:#26362b;color:white;padding-inline:.85rem;font-size:.83rem}
   .model-setting{display:grid;justify-items:start;gap:.5rem;padding-block:.85rem}
   .model-setting p{margin:0;color:#4b5753}
   form{display:grid;gap:.65rem}
-  label{font-weight:600}
-  textarea{box-sizing:border-box;width:100%;min-height:9rem;resize:vertical;padding:.8rem;border:1px solid #727973;border-radius:.45rem;background:#fff;color:#212526;font:inherit}
+  textarea{box-sizing:border-box;width:100%;min-height:9rem;resize:vertical;padding:.8rem;border:1px solid #cbd2c7;border-radius:.6rem;background:#fafbf8;color:#212526;font:inherit}
   textarea:focus-visible{outline:2px solid #37584d;outline-offset:2px}
   .actions{display:flex;flex-wrap:wrap;gap:.5rem}
   [role="alert"]{color:#8a250c}

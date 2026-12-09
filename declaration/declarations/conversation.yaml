@@ -94,6 +94,39 @@ documents:
           stop:
             invokeAction:
               actionId: tori.conversation.stop
+        slots:
+          footer:
+            name: footer
+            children: [model-control]
+      model-control:
+        id: model-control
+        kind: conditional
+        branches:
+          - when: model-available
+            children: [model-selector]
+      model-selector:
+        id: model-selector
+        kind: component
+        definitionId: vict.ai.model-selector
+        revision: "1"
+        classes: [tori-inline-model]
+        props:
+          data:
+            type: ref
+            path: state.modelOptions
+          model:
+            type: ref
+            path: state.modelSelection
+          allowActions:
+            type: ref
+            path: state.modelEnabled
+          inline:
+            type: literal
+            value: true
+        outputs:
+          modelChange:
+            setState:
+              key: modelSelection
     localState:
       message:
         key: message
@@ -115,10 +148,32 @@ documents:
         key: stopEnabled
         type: boolean
         initial: false
+      modelOptions:
+        key: modelOptions
+        type: string
+        initial: '{"version":1,"models":[]}'
+      modelSelection:
+        key: modelSelection
+        type: string
+        initial: default
+      modelVisible:
+        key: modelVisible
+        type: boolean
+        initial: false
+      modelEnabled:
+        key: modelEnabled
+        type: boolean
+        initial: false
     componentDefinitions: {}
     styleSources: {}
     tokens: {}
-    conditions: {}
+    conditions:
+      model-available:
+        id: model-available
+        kind: localState
+        when:
+          type: ref
+          path: state.modelVisible
     assets: {}
 purposes:
   screen:conversation: Review the current conversation and compose a message using stock VICT controls.

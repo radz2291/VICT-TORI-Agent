@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import SettingsIcon from '@lucide/svelte/icons/settings';
   import { onMount } from 'svelte';
   import { Conversation } from '@victframework/ui-ai-svelte';
@@ -105,6 +106,13 @@
     }
   }
   let hasSettings = $derived(!!(port?.instructions || port?.providerConnections || view?.modelSelection));
+  let setupRequired = $derived(nativeConversationRequired && hasSettings && !running && !view?.run &&
+    !view?.messages.length && !!view?.nativeConversation?.projection &&
+    !view.nativeConversation.projection.canSend && !view.nativeConversation.projection.canChooseModel);
+  let defaultModel = $derived(view?.oneMessageModels?.models.find(item => item.id === view?.oneMessageModels?.selectedModelId));
+  let chosenModel = $derived(oneMessageChoice?.settingsRevision === view?.oneMessageModels?.revision
+    ? view?.oneMessageModels?.models.find(item => item.id === oneMessageChoice?.id)
+    : undefined);
 </script>
 
 <ControlScope>
@@ -139,7 +147,7 @@
             {#if view.sessions.length > 1 && !showEnvironment}
               <div class="mobile-switcher">
                 <Select.Root type="single" value={session?.id ?? ''} onValueChange={(id) => select('session',id)} disabled={pending}>
-                  <Select.Trigger aria-label="Switch conversation">Chats</Select.Trigger>
+                  <Select.Trigger aria-label="Switch conversation">Chats <ChevronDown size={14} aria-hidden="true" /></Select.Trigger>
                   <Select.Portal><Select.Content>{#each view.sessions as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
                 </Select.Root>
               </div>
@@ -164,42 +172,23 @@
             {#if view.qualificationMode}<p class="preview-note">{view.qualificationMode === 'synthetic' ? 'Local test workspace. Replies use a simulated provider.' : 'Local test workspace. Connections and chats belong to this preview.'}</p>{/if}
           </div>
         {/if}
-        <div class="chat-page" hidden={showEnvironment}>
-          {#if view.agents.length > 1 || view.modelSelection || view.oneMessageModels?.models.length}
-            <div class="chat-controls">
-              {#if view.agents.length > 1}
-                <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending}>
-                  <Select.Trigger aria-label="Agent">{agent?.title ?? 'Choose agent'}</Select.Trigger>
-                  <Select.Portal><Select.Content>{#each view.agents as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
-                </Select.Root>
-              {/if}
-              {#if view.oneMessageModels?.models.length || oneMessageChoice}
-                <Select.Root type="single" value={oneMessageChoice ? (oneMessageChoice.settingsRevision===view.oneMessageModels?.revision ? oneMessageChoice.id : '') : 'default'} disabled={running}
-                  onValueChange={id=>{const models=view?.oneMessageModels;
-                    oneMessageChoice=id&&id!=='default'&&models?.models.some(option=>option.id===id)
-                      ? {id,settingsRevision:models.revision}:undefined;}}>
-                  <Select.Trigger aria-label="Model for this message">{oneMessageChoice
-                    ? (oneMessageChoice.settingsRevision===view.oneMessageModels?.revision
-                      ? (view.oneMessageModels?.models.find(item=>item.id===oneMessageChoice?.id)?.title ?? 'Choose model again')
-                      : 'Choose model again')
-                    : (view.oneMessageModels?.models.find(item=>item.id===view.oneMessageModels?.selectedModelId)?.title
-                      ? 'Default: '+view.oneMessageModels?.models.find(item=>item.id===view.oneMessageModels?.selectedModelId)?.title
-                      : 'Model for this message')}</Select.Trigger>
-                  <Select.Portal><Select.Content>
-                    <Select.Item value="default" label="Use workspace default">Use workspace default</Select.Item>
-                    {#each view.oneMessageModels?.models ?? [] as item (item.id)}
-                      <Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>
-                    {/each}
-                  </Select.Content></Select.Portal>
-                </Select.Root>
-              {/if}
-              {#if view.modelSelection}<Button.Root type="button" class="model-link" onclick={openEnvironment}>{view.modelSelection.models.find(item=>item.id===view?.modelSelection?.selectedModelId)?.title ?? 'Choose model'}</Button.Root>{/if}
+        <div class="chat-page" class:setup-required={setupRequired} hidden={showEnvironment}>
+          {#if view.agents.length > 1}
+            <div class="agent-controls">
+              <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending}>
+                <Select.Trigger aria-label="Agent" class="chat-picker">
+                  <span class="picker-meta">Agent</span><span class="picker-value">{agent?.title ?? 'Choose agent'}</span>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </Select.Trigger>
+                <Select.Portal><Select.Content align="start">{#each view.agents as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
+              </Select.Root>
             </div>
           {/if}
-          {#if nativeConversationRequired && hasSettings && !running && !view.run && !view.messages.length && view.nativeConversation?.projection && !view.nativeConversation.projection.canSend && !view.nativeConversation.projection.canChooseModel}
-            <div class="first-use">
-              <p>Set up a model to send your first message.</p>
-              <Button.Root type="button" onclick={openEnvironment}>Set up a model</Button.Root>
+          {#if setupRequired}
+            <div class="first-use" aria-labelledby="tori-first-use-title">
+              <h2 id="tori-first-use-title">Set up your first model</h2>
+              <p>Connect a provider to start chatting with Tori.</p>
+              <Button.Root type="button" class="first-use-action" onclick={openEnvironment}>Set up a model</Button.Root>
             </div>
           {/if}
           <div class="thread">
@@ -212,6 +201,7 @@
                 ? native.projection : undefined}
               <NativeConversation release={native?.release} document={native?.document} {projection}
                 agentId={view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
+                oneMessageModels={view.oneMessageModels} onModelChoice={choice => oneMessageChoice = choice}
                 onModelUsed={choice=>{if(oneMessageChoice?.id===choice.id&&oneMessageChoice.settingsRevision===choice.settingsRevision)oneMessageChoice=undefined;}} />
             {:else}
               <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'How can I help?' : 'Choose a conversation to begin.'}>
@@ -225,7 +215,7 @@
           </div>
           {#if view.run}
             {@const phase = view.run.phase}
-            <div class="response-status" aria-label="Current response">
+            <div class="response-status" aria-label="Latest response">
               <p class:quiet-complete={phase==='completed'} role="status">{({running:'Responding',completed:'Response complete',cancelled:'Response stopped',failed:'Response failed',interrupted:'Response interrupted'})[phase]}</p>
               {#if running && reasoning?.turnId === view.run.id}
                 {#if reasoning.unavailable}<p role="status">Earlier reasoning isn't replayed after reconnecting.</p>{/if}
@@ -244,6 +234,34 @@
                   {#each view.run.tools as item (item.id)}<div class="vict-ai"><Tool title={item.label + ' · ' + item.state} state={item.state} /></div>{/each}
                 </details>
               {/if}
+            </div>
+          {/if}
+          {#if !setupRequired && (view.modelSelection || (!nativeConversationRequired && (view.oneMessageModels?.models.length || oneMessageChoice)))}
+            <div class="composer-controls" aria-label="Message options">
+              {#if !nativeConversationRequired && (view.oneMessageModels?.models.length || oneMessageChoice)}
+                <Select.Root type="single" value={oneMessageChoice ? (chosenModel?.id ?? '') : 'default'} disabled={running}
+                  onValueChange={id=>{const models=view?.oneMessageModels;
+                    oneMessageChoice=id&&id!=='default'&&models?.models.some(option=>option.id===id)
+                      ? {id,settingsRevision:models.revision}:undefined;}}>
+                  <Select.Trigger aria-label="Model for this message" class="chat-picker model-picker" title={chosenModel?.title ?? (!oneMessageChoice ? defaultModel?.title : undefined)}>
+                    <span class="picker-meta" class:temporal={!!oneMessageChoice}>{oneMessageChoice ? 'This message only' : defaultModel ? 'Default' : 'Model'}</span>
+                    <span class="picker-value">{oneMessageChoice ? chosenModel?.title ?? 'Choose model again' : defaultModel?.title ?? 'Choose a model'}</span>
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </Select.Trigger>
+                  <Select.Portal><Select.Content align="start" side="top" sideOffset={6}>
+                    <Select.Item value="default" label="Use workspace default">Use workspace default</Select.Item>
+                    {#if view.oneMessageModels?.models.length}
+                      <Select.Group>
+                        <Select.GroupHeading class="message-choice-heading">This message only</Select.GroupHeading>
+                        {#each view.oneMessageModels.models as item (item.id)}
+                          <Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>
+                        {/each}
+                      </Select.Group>
+                    {/if}
+                  </Select.Content></Select.Portal>
+                </Select.Root>
+              {/if}
+              {#if view.modelSelection}<Button.Root type="button" class="model-link" onclick={openEnvironment}>{view.modelSelection.models.find(item=>item.id===view?.modelSelection?.selectedModelId)?.title ?? 'Choose model'}</Button.Root>{/if}
             </div>
           {/if}
         </div>
@@ -274,20 +292,52 @@
   .surface{box-sizing:border-box;display:flex;flex-direction:column;min-width:0;min-height:100dvh}
   .topbar{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:.7rem;min-height:3.85rem;padding:.65rem clamp(.85rem,3vw,2rem);border-bottom:1px solid var(--rule);background:#fafaf8}
   h1{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1rem;font-weight:630;letter-spacing:-.014em}
-  .quick-controls,.chat-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
-  .topbar :global(.top-settings),.chat-controls :global(.model-link){background:transparent;color:var(--ink);border:1px solid var(--rule);box-shadow:none;border-radius:.6rem;min-height:2.35rem;font-size:.8rem;padding-inline:.7rem}
+  .quick-controls,.agent-controls,.composer-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+  .topbar :global(.top-settings),.composer-controls :global(.model-link){background:transparent;color:var(--ink);border:1px solid var(--rule);box-shadow:none;border-radius:.6rem;min-height:2.35rem;font-size:.8rem;padding-inline:.7rem}
   .topbar :global(.top-settings),.sidebar :global(.settings-link){gap:.45rem;align-items:center}.topbar :global(.only-mobile){display:none;min-width:2.4rem;padding:0;justify-content:center}
   .chat-page{display:flex;flex-direction:column;box-sizing:border-box;gap:.6rem;width:min(100%,52rem);height:calc(100dvh - 3.85rem);min-height:25rem;margin-inline:auto;padding:.85rem clamp(.75rem,3vw,1.5rem) 1rem}
-  .chat-controls{flex:none;min-width:0}.chat-controls :global(button[aria-label="Agent"]){width:auto;max-width:100%;min-height:2.35rem;padding-inline:.75rem;font-size:.8rem}
+  .agent-controls,.composer-controls{flex:none;min-width:0;align-self:start}
+  .agent-controls{padding-inline:.6rem}
+  .composer-controls{padding-inline:.6rem}
+  .chat-page :global(.chat-picker){width:auto;max-width:100%;min-width:0;min-height:2.15rem;justify-content:start;gap:.45rem;padding-inline:.55rem;border-color:transparent;background:transparent;color:var(--ink);box-shadow:none;font-size:.8rem}
+  .chat-page :global(.chat-picker:hover:not([disabled])),.chat-page :global(.chat-picker[data-state="open"]){background:#edf0eb;border-color:var(--rule)}
+  .chat-page :global(.chat-picker svg){flex:none;color:#626961}
+  .picker-meta{flex:none;color:#626961;font-size:.72rem;font-weight:550}
+  .picker-meta.temporal{border-radius:.35rem;background:#e5eee5;padding:.14rem .35rem;color:#315340}
+  .picker-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  :global(.message-choice-heading){margin-top:.1rem;border-top:1px solid #e4e5df;padding:.45rem .55rem .2rem;color:#626961;font-size:.73rem;font-weight:620}
   .thread{flex:1;min-height:0;min-width:0}
   .thread > :global(section),.thread :global(.vict-ai:has(>.vict-ai-conversation)){height:100%;min-height:0}
   .thread :global(.vict-ai-conversation){color:var(--ink);font-size:.94rem}
   .thread :global(.vict-ai-empty){margin:clamp(1rem,14vh,8rem) auto 0;padding:.75rem;color:var(--ink);font-weight:650;font-size:clamp(1.6rem,5vw,2.35rem);letter-spacing:-.05em}
   .thread :global(.vict-ai-composer){border-color:#d9ddd4;border-radius:1rem;background:var(--paper);box-shadow:0 4px 18px #2527220b}
-  .first-use{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45rem .9rem;padding:.65rem .8rem;border:1px solid #dce3d7;border-radius:.75rem;background:#eef1eb;font-size:.87rem}
+  .thread :global(.tori-inline-model){min-width:0;max-width:100%}
+  .thread :global(.tori-inline-model button[aria-haspopup="menu"]){max-width:min(27rem,calc(100vw - 7rem));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .thread :global(.tori-inline-model button[aria-haspopup="menu"] svg){flex:none}
+  .first-use{display:grid;justify-items:center;align-content:center;gap:.6rem;text-align:center;padding:.7rem}
+  .first-use h2{margin:0;font-size:clamp(1.35rem,5vw,1.9rem);font-weight:650;letter-spacing:-.045em}
   .first-use p,.response-status p{margin:0}
-  .response-status{flex:none;color:var(--muted);font-size:.8rem;max-height:30dvh;overflow:auto}
+  .first-use p{max-width:28rem;color:var(--muted);font-size:.88rem}
+  .first-use :global(.first-use-action){margin-top:.28rem;background:#26362b;border-color:#26362b;color:#fff}
+  .setup-required .thread :global(.vict-ai-empty){display:none}
+  .response-status{flex:none;color:var(--muted);font-size:.8rem;max-height:30dvh;overflow:auto;padding-inline:.75rem}
   .response-details summary{color:#50564e;cursor:pointer;padding:.25rem 0;font-size:.8rem}
+  @supports(grid-template-rows:subgrid){
+    .chat-page{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:0}
+    .agent-controls{grid-column:1;grid-row:1;margin-bottom:.2rem}
+    .thread{grid-column:1;grid-row:2/5;display:grid;grid-template-rows:subgrid;align-items:stretch}
+    .thread > :global(section:has(.vict-ai-conversation)),
+    .thread :global(.vict-ai:has(>.vict-ai-conversation)),
+    .thread :global(.vict-ai-conversation){
+      display:grid;grid-template-rows:subgrid;grid-row:1/-1;height:auto;min-height:0;min-width:0;
+    }
+    .thread :global(.vict-ai-feed-root){grid-column:1;grid-row:1}
+    .thread :global(.vict-ai-conversation > :is(.vict-ai-composer,:has(.vict-ai-composer))){grid-column:1;grid-row:3}
+    .first-use{grid-column:1;grid-row:2;align-self:center;justify-self:center;z-index:1}
+    .response-status{grid-column:1;grid-row:3;z-index:1}
+    .composer-controls{grid-column:1;grid-row:5;margin-top:.2rem}
+    .thread :global(.vict-ai-conversation > p[role="alert"]){grid-column:1;grid-row:3}
+  }
   .quiet-complete{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .settings-page{box-sizing:border-box;width:min(100%,52rem);margin-inline:auto;padding:clamp(.8rem,3vw,1.75rem)}
   .preview-note,.workspace-message,.workspace-error{color:var(--muted);font-size:.88rem}
@@ -302,5 +352,8 @@
     .mobile-brand{flex:none}
     .heading{flex:1}
     .quick-controls{flex:none}
+    .chat-page{padding:.55rem .55rem .6rem}
+    .agent-controls,.composer-controls{padding-inline:.3rem}
+    .thread :global(.vict-ai-messages){padding-inline:.65rem}
   }
 </style>
