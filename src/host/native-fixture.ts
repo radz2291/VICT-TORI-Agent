@@ -377,7 +377,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
   modeId:string;
   providerApprovedSummary?:PlanSummary;
   sharedConversation?:boolean;
-  experimentalInlineVersionReview?:true|'approved-development-glm';
+  experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen';
 }){
   const seen=new Set<string>();
   for(const adapter of options.adapters){
@@ -408,7 +408,7 @@ export function openNativeProviderConfigurationQualification(options:RuntimeOpti
 }
 
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
-  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;experimentalInlineVersionReview?:true|'approved-development-glm'}>;
+  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'}>;
   readonly observeDispatch?: (modelId:string)=>void;
 },nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary,toolQualification=false){
   const plan=route.createModel!==undefined;
@@ -421,10 +421,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const shared=ownerConfig?.sharedConversation===true;
   const inlineReview=ownerConfig?.experimentalInlineVersionReview!==undefined;
   const glmReview=ownerConfig?.experimentalInlineVersionReview==='approved-development-glm';
-  if(options.guardedTreeDelete&&(!inlineReview||glmReview||!options.dedicatedDeletionStartup||
+  const guardedInline=ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-fresh'?'initialize-fresh':
+    ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-reopen'?'reopen-existing':undefined;
+  if(options.guardedTreeDelete&&(!inlineReview||glmReview||guardedInline||!options.dedicatedDeletionStartup||
      !verifyDedicatedBranchTreeReview(options.directory,options.dedicatedDeletionStartup)))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
   if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
     throw new Error('TORI_INLINE_REVIEW_OFFLINE_ONLY');
+  const guardedMode=options.guardedTreeDelete?.mode??guardedInline;
   const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));
   const modeId=ownerConfig?.modeId??switchMode;
   const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
@@ -481,8 +484,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     const stores=control=createSqliteAgentControlStores({path:controlPath});
     const week=7*24*60*60*1000;
     const dedicated=memory=await createDedicatedMastraStore({
-      dataDir:options.directory,...(options.guardedTreeDelete?{experimentalGuardedConversationTree:options.guardedTreeDelete.mode}:
-        inlineReview?{experimentalConversationBranches:true as const}:{}),retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
+      dataDir:options.directory,...(guardedMode?{experimentalGuardedConversationTree:guardedMode}:inlineReview?{experimentalConversationBranches:true as const}:{}),retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
     });
     const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:dedicated.store,actorId:ownerId});
     const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:ownerId,threadCoordinator,includeCompletionState:true,includeSharedConversationIdentity:shared});
@@ -1053,7 +1055,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         async project(sessionId:string,current:readonly FixtureMessage[]){
           requireSession(sessionId);
           return projectInlineVersions({active:paths.active(sessionId)!,pathIds:paths.list(sessionId),current,
-            read:id=>settledTranscript(sessionId,id),parent:versions.parent});
+            read:id=>settledTranscript(sessionId,id),parent:versions.parent,editOrigin:id=>paths.editOrigin(sessionId,id)});
         },
         archivedTreeScope(sessionId:string,expectedArchiveRevision:number):import('./inline-archive-scope.ts').ToriArchivedTreeScope{
           // Internal review boundary only. Do not route archived chats through
@@ -1089,9 +1091,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             if(!paths.own(sessionId,input.sourceId)||(await versions.read(input.sourceId)).find(row=>row.id===input.anchorId)?.role!=='user')
               throw new Error('TORI_VERSION_SCOPE_DENIED');
             const intent=paths.begin(sessionId,input);
-            const result=await versions.branch({conversationId:input.sourceId,cutoffMessageId:input.anchorId,requestId:input.requestId,includeBranchPoint:false});
+            const result=await versions.branch({conversationId:input.sourceId,cutoffMessageId:input.anchorId,requestId:input.requestId,includeBranchPoint:false,...(guardedMode?{editInheritedUser:true as const}:{})});
             if(intent.childId!==undefined&&intent.childId!==result.conversationId)throw new Error('TORI_VERSION_SCOPE_DENIED');
-            paths.finish(sessionId,input.requestId,result.conversationId);
+            paths.finish(sessionId,input.requestId,result.conversationId,result.parentConversationId);
             try {
             return await runtime.start(sessionId,input.text,{idempotencyKey:'inline-edit.'+createHash('sha256').update(JSON.stringify([sessionId,input.requestId])).digest('hex'),versionSend:versionSend});
             }catch(error){if(paths.active(sessionId)===result.conversationId)paths.select(sessionId,input.sourceId);throw error;}

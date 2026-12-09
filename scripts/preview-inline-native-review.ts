@@ -9,11 +9,12 @@ import {startLocalWorkspaceServer} from '../src/host/local-http.ts';
 import {createDeterministicOfflineModel,OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER} from '@victframework/mastra';
 
 const live=process.argv[2]==='--approved-development-glm-inline-review';
-if((!live&&process.argv[2]!=='--synthetic-inline-review')||process.argv.length!==3)throw new Error('TORI_EXPLICIT_OFFLINE_REVIEW_REQUIRED');
+const guarded=process.argv[2]==='--synthetic-guarded-inherited-review';
+if((!live&&!guarded&&process.argv[2]!=='--synthetic-inline-review')||process.argv.length!==3)throw new Error('TORI_EXPLICIT_OFFLINE_REVIEW_REQUIRED');
 const directory=await mkdtemp(join(tmpdir(),'tori-inline-browser-review-')),vaultKey=randomBytes(32);
 let attempts=0, blockedOnce=false;
 const model=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:(_,key)=>({kind:'text',text:'Synthetic response to '+String(key)})})});
-const runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey,sharedConversation:true,experimentalInlineVersionReview:live?'approved-development-glm':true,
+const runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey,sharedConversation:true,experimentalInlineVersionReview:live?'approved-development-glm':guarded?'guarded-synthetic-fresh':true,
   modeId:'chat-only',adapters:live?createMastraApiCatalogAdapters().filter(adapter=>adapter.routeId==='mastra-api:zai-coding-plan').flatMap(adapter=>{const models=adapter.models.filter(model=>model.id==='glm-5.3-flash');return models.length?[{...adapter,models}]:[];}):[{routeId:'synthetic-inline',providerId:OFFLINE_MODEL_PROVIDER,models:[{id:OFFLINE_MODEL_ID}],
     async probe(){return 'passed';},
     async prepare(){attempts++; if(attempts===3&&!blockedOnce){blockedOnce=true;throw new Error('synthetic prepare interruption');}return model;}

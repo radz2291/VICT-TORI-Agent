@@ -20,6 +20,6 @@ contractRefs:
   - { id: tori.conversation.version-receipt, revision: "1" }
 purposes:
   resource:tori.conversation.versions@1: Act on an owner chat's reachable native version or selected cursor, never copy its transcript.
-  action:tori.conversation.version.save: Replace an earlier user message in a new native version and admit one governed reply.
+  action:tori.conversation.version.save: Replace a reachable earlier user message in a new native version, keep the previous continuation, and admit one governed reply.
   action:tori.conversation.version.previous: Select the previous version of this message inside the same chat without running an agent.
   action:tori.conversation.version.next: Select the next version of this message inside the same chat without running an agent.

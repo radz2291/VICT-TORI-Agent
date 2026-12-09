@@ -17,6 +17,8 @@ export function openInlinePaths(directory:string){
     CREATE TABLE IF NOT EXISTS intent(session_id TEXT NOT NULL,request_id TEXT NOT NULL,
       source_id TEXT NOT NULL,anchor_id TEXT NOT NULL, digest TEXT NOT NULL,child_id TEXT,
       PRIMARY KEY(session_id,request_id));`);
+  if(!db.prepare('PRAGMA table_info(intent)').all().some(column=>column.name==='physical_parent_id'))
+    db.exec('ALTER TABLE intent ADD COLUMN physical_parent_id TEXT');
   const sessionFor=(pathId:string)=>(db.prepare('SELECT session_id AS sessionId FROM path WHERE id=?')
     .get(key(pathId)) as {sessionId?:string}|undefined)?.sessionId;
   const active=(sessionId:string)=>(db.prepare('SELECT path_id AS id FROM active WHERE session_id=?')
@@ -42,13 +44,13 @@ export function openInlinePaths(directory:string){
         key(sessionId); key(rootId);
         const memberIds=db.prepare('SELECT id FROM path WHERE session_id=? ORDER BY id').all(sessionId).map(row=>String(row.id));
         const selected=active(sessionId);
-        const intents=db.prepare('SELECT source_id,child_id FROM intent WHERE session_id=?').all(sessionId);
+        const intents=db.prepare('SELECT source_id,child_id,COALESCE(physical_parent_id,source_id) as parent_id FROM intent WHERE session_id=?').all(sessionId);
         const checked=new Set(memberIds), children=new Map<string,string>();
         if(!checked.has(rootId)||!selected||!checked.has(selected))throw denied();
-        for(const {source_id,child_id} of intents){
+        for(const {source_id,child_id,parent_id} of intents){
           if(typeof source_id!=='string'||typeof child_id!=='string'||!checked.has(source_id)||!checked.has(child_id)||
-            child_id===rootId||child_id===source_id||children.has(child_id))throw denied();
-          children.set(child_id,source_id);
+            typeof parent_id!=="string"||!checked.has(parent_id)||child_id===rootId||child_id===source_id||child_id===parent_id||children.has(child_id))throw denied();
+          children.set(child_id,parent_id);
         }
         if(children.size!==checked.size-1)throw denied();
         db.exec('COMMIT');
@@ -65,7 +67,7 @@ export function openInlinePaths(directory:string){
         if(verifyFence()!==true)throw denied();
         const actual=db.prepare('SELECT id FROM path WHERE session_id=? ORDER BY id').all(sessionId).map(row=>String(row.id));
         const selected=active(sessionId);
-        const intents=db.prepare('SELECT source_id,child_id FROM intent WHERE session_id=?').all(sessionId);
+        const intents=db.prepare('SELECT source_id,child_id,COALESCE(physical_parent_id,source_id) AS parent_id FROM intent WHERE session_id=?').all(sessionId);
         if(actual.length===0){
           if(selected||intents.length||expected.some(id=>sessionFor(id)!==undefined))throw denied();
           db.exec('COMMIT');return {deleted:false};
@@ -74,8 +76,8 @@ export function openInlinePaths(directory:string){
         const parents=new Map<string,string>();
         for(const row of intents){
           if(typeof row.source_id!=='string'||typeof row.child_id!=='string'||!expected.includes(row.source_id)||
-            !expected.includes(row.child_id)||row.child_id===root||row.child_id===row.source_id||parents.has(row.child_id))throw denied();
-          parents.set(row.child_id,row.source_id);
+            typeof row.parent_id!=='string'||!expected.includes(row.parent_id)||!expected.includes(row.child_id)||row.child_id===root||row.child_id===row.source_id||row.child_id===row.parent_id||parents.has(row.child_id))throw denied();
+          parents.set(row.child_id,row.parent_id);
         }
         if(parents.size!==expected.length-1)throw denied();
         for(const id of expected){
@@ -89,7 +91,7 @@ export function openInlinePaths(directory:string){
         }
         // Detect unowned references rather than erasing records that another live app session depends on.
         if(expected.some(id=>db.prepare('SELECT 1 FROM active WHERE path_id=? AND session_id<>?').get(id,sessionId)||
-          db.prepare('SELECT 1 FROM intent WHERE (source_id=? OR child_id=?) AND session_id<>?').get(id,id,sessionId)))throw denied();
+          db.prepare('SELECT 1 FROM intent WHERE (source_id=? OR child_id=? OR physical_parent_id=?) AND session_id<>?').get(id,id,id,sessionId)))throw denied();
         db.prepare('DELETE FROM intent WHERE session_id=?').run(sessionId);
         db.prepare('DELETE FROM active WHERE session_id=?').run(sessionId);
         if(db.prepare('DELETE FROM path WHERE session_id=?').run(sessionId).changes!==expected.length)throw denied();
@@ -112,12 +114,20 @@ export function openInlinePaths(directory:string){
         .run(sessionId,requestId,input.sourceId,anchorId,requested);
       return {};
     },
-    finish(sessionId:string,requestId:string,pathId:string){
+    editOrigin(sessionId:string,pathId:string){
+      if(!own(sessionId,pathId))throw denied();
+      const row=db.prepare('SELECT source_id,anchor_id FROM intent WHERE session_id=? AND child_id=?').get(sessionId,pathId);
+      if(!row)return undefined;
+      if(typeof row.source_id!=='string'||typeof row.anchor_id!=='string'||!own(sessionId,row.source_id))throw denied();
+      return Object.freeze({sourceId:row.source_id,anchorId:row.anchor_id});
+    },
+    finish(sessionId:string,requestId:string,pathId:string,physicalParent?:string){
       db.exec('BEGIN IMMEDIATE');
       try{
+        if(physicalParent!==undefined&&(!own(sessionId,physicalParent)||physicalParent===pathId))throw denied();
         attach(sessionId,pathId);
-        if(db.prepare('UPDATE intent SET child_id=? WHERE session_id=? AND request_id=? AND (child_id IS NULL OR child_id=?)')
-          .run(pathId,sessionId,requestId,pathId).changes!==1)throw denied();
+        if(db.prepare('UPDATE intent SET child_id=?,physical_parent_id=COALESCE(physical_parent_id,?) WHERE session_id=? AND request_id=? AND (child_id IS NULL OR child_id=?) AND (physical_parent_id IS NULL OR physical_parent_id=?)')
+          .run(pathId,physicalParent??null,sessionId,requestId,pathId,physicalParent??null).changes!==1)throw denied();
         select(sessionId,pathId);
         db.exec('COMMIT');
       }catch(error){db.exec('ROLLBACK');throw error;}
