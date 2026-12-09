@@ -52,3 +52,11 @@ A separate live run subsequently passed Stop while the Approved reasoning summar
 The approved architecture: Mastra owns the provider request and stream decoder; VICT–Mastra only gates and publishes approved, run-scoped summary events; Tori renders the existing VICT disclosure and routes Stop. Do not add a separate provider parser, summary generator, or alternate transport in Tori.
 
 The installed JS, declaration, and source map for the patched adapter matched the recorded archive byte-for-byte. A follow-up browser run showed the active summary area, but sampling did not verify two distinct rendered text updates. This does not close the gate. The current send request preserves exact session and settings-revision bindings but exposes no owner-mode per-turn route override; the previous live switch used the workspace default. Reuse the existing VICT admission/variant seam for the one-message choice rather than rewriting defaults or bypassing VICT.
+
+## Parallel integration checkpoint
+
+Tori ad40fa6 wires the existing VICT–Mastra summary source into the normal local Settings qualification launcher with explicit `--provider-approved-summary` opt-in. No alternate provider parser or chat transport was added; environment configuration is unchanged when the flag is absent. Tori e74ad0e passed the focused owner Settings test with two synthetic approved fragments on the scoped transient subscription, no replay after terminal, and no fragments in history. This is fixture proof, not two incremental live browser renders.
+
+Tori 1baa928 adds a model choice for one native Conversation turn. Six focused tests passed on matching local archives, including a stale choice returning 409 without sending, duplicate request not dispatching twice, and the next unmodified turn using the saved default. In the in-app browser, the isolated synthetic preview's model-b response was followed by a model-a response with no new selection. Both completed. Final combined live provider and summary proof are still required.
+
+A separate clean Windows staging tree verified all 14 local archive hashes and unchanged dependency metadata. Exact Node 24.22.3 / npm 11.19.1 install and independent Linux x64 qualification were launched; this is not a result or a final pack closure.
