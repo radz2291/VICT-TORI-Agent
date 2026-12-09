@@ -3,43 +3,54 @@ import { isAbsolute,join,resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const sealName='tori-dedicated-delete-mode';
-const sealBytes='tori.local.delete@1\nbranch-disabled\n';
+const seals={ 'branch-disabled':'tori.local.delete@1\nbranch-disabled\n', 'branch-tree-review':'tori.local.delete@1\nbranch-tree-review\n' } as const;
+type StartupMode=keyof typeof seals;
 const lockName='tori-dedicated-delete-startup.sqlite';
-const permits=new WeakMap<object,string>();
+const permits=new WeakMap<object,Readonly<{root:string;mode:StartupMode}>>();
 const unavailable=()=>new Error('TORI_DEDICATED_DELETE_UNAVAILABLE');
 /** Opaque, active only while the startup gate holds the durable host lease. */
-export type DedicatedDeletionStartupPermit=Readonly<{mode:'branch-disabled'}>;
+export type DedicatedDeletionStartupPermit=Readonly<{mode:StartupMode}>;
 
-export function createDedicatedDeletionWorkspace(directory:string) {
+export function createDedicatedDeletionWorkspace(directory:string,mode:StartupMode='branch-disabled') {
   if(!isAbsolute(directory))throw unavailable();
   const path=resolve(directory);
   // Creating a fresh path is the only way to install this mode. Never stamp
   // a pre-existing owner, branch review, imported, or previously open workspace.
   mkdirSync(path,{recursive:false,mode:0o700});
-  writeFileSync(join(path,sealName),sealBytes,{flag:'wx',mode:0o600});
+  writeFileSync(join(path,sealName),seals[mode],{flag:'wx',mode:0o600});
   return path;
 }
 
 function marker(directory:string){
   const path=join(directory,sealName);
   const file=lstatSync(path,{throwIfNoEntry:false});
-  if(!file)return false;
-  if(!file.isFile()||file.isSymbolicLink()||file.size!==Buffer.byteLength(sealBytes)||
-     readFileSync(path,'utf8')!==sealBytes)throw unavailable();
-  return true;
+  if(!file)return;
+  if(!file.isFile()||file.isSymbolicLink()||file.size>128)throw unavailable();
+  const seal=readFileSync(path,'utf8');
+  if(seal===seals['branch-disabled'])return 'branch-disabled';
+  if(seal===seals['branch-tree-review'])return 'branch-tree-review';
+  throw unavailable();
 }
 
 /** Every compatible ordinary product open checks this before opening any DB. */
 export function assertDedicatedDeletionStartup(directory:string,permit:DedicatedDeletionStartupPermit|undefined,shared:boolean) {
   const current=marker(directory);
   if(!current&&!permit)return;
-  if(!current||!permit||!shared||permits.get(permit)!==realpathSync(directory))throw unavailable();
+  if(current!=='branch-disabled'||!permit||!shared||!verifyDedicatedBranchDisabled(directory,permit))throw unavailable();
 }
 
 /** Branch exclusion isn't guessed from absence of rows: it is a distinct fresh
  * namespace bound to a host that omits all branch-writing routes. */
 export function verifyDedicatedBranchDisabled(directory:string,permit:DedicatedDeletionStartupPermit){
-  try{return marker(directory)&&permits.get(permit)===realpathSync(directory);}
+  return verifyPermit(directory,permit,'branch-disabled');
+}
+
+export function verifyDedicatedBranchTreeReview(directory:string,permit:DedicatedDeletionStartupPermit){
+  return verifyPermit(directory,permit,'branch-tree-review');
+}
+
+function verifyPermit(directory:string,permit:DedicatedDeletionStartupPermit,mode:StartupMode){
+  try{const allowed=permits.get(permit);return marker(directory)===mode&&allowed?.mode===mode&&allowed.root===realpathSync(directory);}
   catch{return false;}
 }
 
@@ -64,19 +75,21 @@ function pendingDurableFence(directory:string){
 
 export async function openDedicatedDeletionHost<T extends {close():Promise<void>|void}>(options:Readonly<{
   directory:string;
+  mode?:StartupMode;
   recover:(permit:DedicatedDeletionStartupPermit)=>Promise<Readonly<{pending:number}>>;
   openRoutes:(permit:DedicatedDeletionStartupPermit)=>Promise<T>;
 }>) {
   if(!isAbsolute(options.directory))throw unavailable();
   const root=realpathSync(options.directory);
   const original=lstatSync(resolve(options.directory));
-  if(!original.isDirectory()||original.isSymbolicLink()||!marker(root))throw unavailable();
+  const mode=options.mode??'branch-disabled';
+  if(!original.isDirectory()||original.isSymbolicLink()||marker(root)!==mode)throw unavailable();
   const path=join(root,lockName);
   const stat=lstatSync(path,{throwIfNoEntry:false});
   if(stat&&(!stat.isFile()||stat.isSymbolicLink()||realpathSync(path)!==path))throw unavailable();
   const lock=new DatabaseSync(path);
   let locked=false;
-  const permit=Object.freeze({mode:'branch-disabled'} as const);
+  const permit=Object.freeze({mode});
   function release(){
     permits.delete(permit);
     try{if(locked)lock.exec('ROLLBACK;');}finally{lock.close();}
@@ -85,9 +98,9 @@ export async function openDedicatedDeletionHost<T extends {close():Promise<void>
   try{
     lock.exec('PRAGMA busy_timeout=0; BEGIN IMMEDIATE;');
     locked=true;
-    permits.set(permit,root);
+    permits.set(permit,{root,mode});
     const recovered=await options.recover(permit);
-    if(recovered.pending!==0||pendingDurableFence(root)||!verifyDedicatedBranchDisabled(root,permit))throw unavailable();
+    if(recovered.pending!==0||pendingDurableFence(root)||!verifyPermit(root,permit,mode))throw unavailable();
     const host=await options.openRoutes(permit);
     let closed:Promise<void>|undefined;
     return {host,close(){
