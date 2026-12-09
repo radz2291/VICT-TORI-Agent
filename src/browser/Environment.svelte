@@ -308,7 +308,7 @@
     .settings{display:grid;gap:1.15rem}
   .settings :global(.settings-tabs){display:flex;gap:.35rem;border-bottom:1px solid var(--tori-border);margin-bottom:1rem;overflow-x:auto;background:transparent;padding:0}
   .settings :global(.settings-tabs [data-tabs-trigger]){display:inline-flex;gap:.45rem;align-items:center;justify-content:center;min-height:2.6rem;width:auto;flex:none;padding:.55rem .75rem;border:0;border-radius:.45rem .45rem 0 0;background:transparent;box-shadow:none;color:var(--tori-muted-ink);font-size:.84rem;white-space:nowrap}
-  .settings :global(.settings-tabs [data-state="active"]){box-shadow:inset 0 -2px var(--tori-primary);color:#243127;font-weight:650}
+  .settings :global(.settings-tabs [data-state="active"]){box-shadow:inset 0 -2px var(--tori-primary);color:#243127;font-weight:600}
   .settings :global(.settings-panel:not([hidden])){display:grid;gap:.8rem;min-width:0}
   @media(max-width:420px){.settings :global(.settings-tabs [data-tabs-trigger]){font-size:.8rem;padding-inline:.55rem}}
   .legacy-draft{white-space:pre-wrap;overflow-wrap:anywhere;}

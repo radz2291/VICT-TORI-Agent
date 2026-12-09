@@ -75,11 +75,8 @@ body {
   font-family: var(--tori-font-body);
 }
 
-.tori-shell :where(h1, h2, h3),
-:is(.provider-dialog, .agent-dialog) :where([data-dialog-title], [data-alert-dialog-title]) {
-  font-family: var(--tori-font-heading);
-  letter-spacing: -.02em;
-}
+/* Display type is reserved for the single page title. Section and dialog
+   headings use the same body family as the controls they describe. */
 
 .tori-shell .vict-ai {
   --radius: var(--tori-radius);

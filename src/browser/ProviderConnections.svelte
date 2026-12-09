@@ -539,7 +539,7 @@
 <style>
   section.providers{display:grid;gap:.9rem;min-width:0;border:1px solid var(--tori-border);border-radius:var(--tori-radius);background:var(--tori-surface);padding:clamp(.85rem,3vw,1.25rem)}
   h2,h3,p{margin:0}
-  h2{font-size:1rem;font-weight:600}h3{font-size:.9rem;font-weight:580}
+  h2{font-size:1rem;font-weight:600}h3{font-size:.9rem;font-weight:600}
   .provider-header,.method-title,.row-trailing,.row,.header-actions{display:flex;align-items:center;gap:.65rem}
   .provider-header{justify-content:space-between;flex-wrap:wrap}
   .provider-header p,.provider-empty p,.connection-heading p{font-size:.83rem;color:var(--tori-muted-ink);margin-top:.2rem;line-height:1.45}
@@ -549,7 +549,7 @@
   .providers :global(.provider-row){display:flex;justify-content:space-between;gap:.6rem;min-height:3.5rem;width:100%;padding:.6rem .75rem;box-shadow:none;border:0;border-radius:0;background:var(--tori-surface);color:var(--tori-ink);text-align:left}
   .providers :global(.provider-row:focus-visible){outline-offset:-3px}
   .method-title{min-width:0}.method-title small{display:block;font-size:.73rem;color:var(--tori-muted-ink)}
-  .connection-label,.connection-heading h2{overflow-wrap:anywhere}.connection-label{font-weight:550}
+  .connection-label,.connection-heading h2{overflow-wrap:anywhere}.connection-label{font-weight:500}
   .row-trailing{flex:none}
   .provider-badge{display:inline-flex;font-weight:600;font-size:.68rem;padding:.15rem .45rem;border-radius:1rem;background:var(--tori-muted);color:var(--tori-selected-ink)}
   .provider-badge.enabled{background:var(--tori-selected);color:var(--tori-selected-ink)}
@@ -567,12 +567,12 @@
   .provider-feedback{border-radius:var(--tori-radius);background:var(--tori-selected);padding:.55rem .65rem;font-size:.85rem}
   .row{flex-wrap:wrap}
   form,fieldset{display:grid;gap:.6rem;min-width:0}
-  label{font-size:.83rem;font-weight:580}
+  label{font-size:.83rem;font-weight:600}
   input{box-sizing:border-box;width:100%;padding:.55rem .65rem;border:1px solid var(--tori-field-border);border-radius:.5rem;font:inherit}
   [role="alert"]{color:var(--tori-danger-ink)}
   :global(.provider-icon),:global(.provider-primary){display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:2.35rem;font-size:.83rem;cursor:pointer}
   :global(.provider-icon){width:2.35rem;padding:0;border:1px solid var(--tori-border);border-radius:var(--tori-radius);background:var(--tori-surface);color:var(--tori-selected-ink);box-shadow:none}
-  :global(.provider-primary){color:var(--tori-surface);background:var(--tori-primary);border:1px solid var(--tori-primary);border-radius:var(--tori-radius);padding:0 .7rem;font-weight:610}
+  :global(.provider-primary){color:var(--tori-surface);background:var(--tori-primary);border:1px solid var(--tori-primary);border-radius:var(--tori-radius);padding:0 .7rem;font-weight:600}
   :global(.provider-dialog){max-width:min(29rem,calc(100vw - 1.5rem));max-height:calc(100dvh - 2rem);overflow:auto}
     :global(.provider-dialog.provider-add-dialog){--add-dialog-top:clamp(.75rem,8dvh,5rem);top:var(--add-dialog-top);transform:translateX(-50%);box-sizing:border-box;display:flex;flex-direction:column;max-height:calc(100dvh - var(--add-dialog-top) - .75rem);overflow:hidden;padding:clamp(.9rem,4dvh,1.5rem)}
   .field :global(.provider-picker){position:static;box-sizing:border-box;width:100%;max-height:min(12rem,28dvh);overflow:auto;overscroll-behavior:contain;border-radius:.5rem;box-shadow:none}
@@ -588,8 +588,8 @@
   .select-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .setting-input :global([data-select-trigger]){display:flex;justify-content:space-between;align-items:center;gap:.65rem}
   .setting-input :global([data-select-trigger] svg){flex:none;color:var(--tori-muted-ink)}
-  .default-summary strong,.connection-heading strong{font-weight:620}
-  .entry-step-title{font-size:.875rem;font-weight:620;outline:none}
+  .default-summary strong,.connection-heading strong{font-weight:600}
+  .entry-step-title{font-size:.875rem;font-weight:600;outline:none}
   .entry-options{display:grid;gap:.45rem}
   .entry-options :global(.entry-choice){width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.7rem;text-align:left;white-space:normal;min-height:3.25rem;padding:.55rem .7rem;box-shadow:none}
   :global(.entry-choice) strong,:global(.entry-choice) small{display:block}

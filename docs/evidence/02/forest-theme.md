@@ -7,3 +7,5 @@ Compact spacing applies to fine-pointer desktops. In the same browser viewport t
 In the in-app browser, compared the actual prior build, sent a simulated chat message, changed the per-chat model, opened agent instructions, and inspected the provider connection form at desktop and 390 CSS px. Contrast spot checks: body 19.49:1, muted text 5.86:1, primary label 6.21:1, focus ring on canvas 3.90:1, danger label 7.92:1.
 
 Production Vite build, native Conversation declaration check and 102 installed tests passed (86 TypeScript and 16 module tests). No live provider, declarations, existing workspace data, VICT pins, merge or deployment changed.
+
+Typography follow-up: Fraunces is reserved for the top-level page title. Verified Manrope on navigation, chat, agent detail headings, and provider dialogs in the rebuilt browser preview.
