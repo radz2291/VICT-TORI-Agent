@@ -19,6 +19,14 @@
 - VICT-Mastra 17312d0 pins the ChatGPT plan destination through the native Mastra gateway without replacing its decoder. The packed candidate passed six focused tests, including zero dispatch on conflicting endpoint overrides. Tori 760dee1 pins that archive; complete platform verification is pending.
 - UI commit 333c759 keeps the stock disclosure open by default while the overall response runs, and clears it immediately on native Stop. A live retry of the rebuilt UI did not dispatch: Settings rejected both saved ChatGPT plan test connections. One fresh authorization will be needed only after prechecks. Two non-empty live display updates on the rebuilt browser are not yet verified.
 
+## Live summary and Stop verified
+
+On the exact 760dee1 build (native Mastra 17312d0), MyTingkap clean install and build passed all 98 Windows tests. Independent Linux verification passed 97 tests with one expected Windows-only skip, with all 14 archive identities verified. The owner authorized a fresh test connection through Tori Settings; the prior login rejection no longer blocked this run.
+
+In the ordinary in-app browser, a GPT-6.2 Sol qualification reply showed two distinct non-empty approved summary text updates (rendered lengths 28 and 29, about 12 and 17 seconds after sending) with Stop still available. Mastra counted two matched native deltas with the provider identity confirmed. The response completed and cleared the transient summary. The corresponding VICT receipt settled completed at 11:41:52 UTC.
+
+On a separate live reply at 11:42 UTC, Stop was pressed while non-empty approved summary text was visible. It disappeared and the app showed Response stopped; the matching native receipt settled cancelled at 11:42:21 UTC. Provider stream diagnostics and authoritative VICT terminal status are distinct. No summary text or credential is recorded in this evidence. Stage 01 remains open for final reconciliation of the other gate requirements.
+
 The table below records earlier test checkpoints, not the current status of every item.
 
 | Gate | Verified | Still open |
