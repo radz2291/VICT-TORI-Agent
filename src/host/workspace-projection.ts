@@ -92,7 +92,13 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           mode:'required' as const,
           ...(document&&id!==null?{release:document.release,document,projection:{
             release:document.release,sessionId:id,revision:rev,activeRunId:running?run.turn.turnId:null,
-            transcriptData:JSON.stringify({version:1,messages}),
+            transcriptData:JSON.stringify({version:1,messages:messages.map(({id,role,text,author,completion})=>({
+              id,role,text,author,
+              ...(role==='assistant'&&completion==='provider-output-limit'?{events:[
+                {id:id+':partial',kind:'text',text},
+                {id:id+':cutoff',kind:'summary',text:'Partial reply · Provider output limit'},
+              ]}:{}),
+            }))}),
             canChooseModel:!!oneMessageModels?.models.length&&!running&&!starting.has(id),
             canSend:turnAvailable&&!running&&!starting.has(id)&&(!modelSelection||modelSelection.selectedModelId!==null),canStop:running,
           }}:{}),

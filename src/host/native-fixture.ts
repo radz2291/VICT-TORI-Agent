@@ -192,6 +192,7 @@ export interface FixtureMessage {
   readonly role:'user'|'assistant';
   readonly text:string;
   readonly author?:string;
+  readonly completion?:'provider-output-limit';
 }
 
 interface RuntimeOptions {
@@ -366,7 +367,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       dataDir:options.directory,retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
     });
     const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:dedicated.store,actorId:ownerId});
-    const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:ownerId,threadCoordinator});
+    const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:ownerId,threadCoordinator,includeCompletionState:true});
     const actorRecord={actorId:ownerId,status:'active' as const,roles:[],createdAt:Date.now(),
       scopes:nativeConversation?['agent.turn.start','agent.turn.cancel','run.read']:['agent.turn.start','run.read']};
     const existingActor=await stores.actors.get(ownerId);
@@ -752,8 +753,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           const exported=await exportPort.exportConversationThread(conversationId);
           if(!exported) return [];
           if(exported.actorId!==actor.actorId || exported.conversationId!==conversationId) throw new Error('TORI_FIXTURE_SCOPE_DENIED');
-          return exported.messages.flatMap(({seq,role,text})=>role==='user'||role==='assistant'?
-            [{id:session.id+':'+seq,role,text}]:[]);
+          return exported.messages.flatMap(({seq,role,text,completion})=>role==='user'||role==='assistant'?
+            [{id:session.id+':'+seq,role,text,
+              ...(role==='assistant'&&completion==='provider-output-limit'?{completion}:{})}]:[]);
         })());
       },
       close(){
