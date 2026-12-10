@@ -19,11 +19,11 @@ type Options=CoreContext&{
 const denied={status:404,body:{ok:false,code:'EXTENSION_UNAVAILABLE'}} as const;
 const stale={status:409,body:{ok:false,code:'EXTENSION_STALE'}} as const;
 export async function openWorkspaceExtensions(options:Options){
-  const rows=options.definitions.map(definition=>{
+  const rowFor=(definition:TrustedWorkspaceExtension)=>{
     const snapshot=loadExtensionPackage(definition.directory);
     return {definition,snapshot,id:snapshot.manifest.id,version:snapshot.manifest.version};
-  });
-  if(new Set(rows.map(row=>row.id)).size!==rows.length)throw new Error('TORI_DUPLICATE_WORKSPACE_EXTENSION');
+  };
+  const rows:ReturnType<typeof rowFor>[]=[];
   const selectedRoutesByRelease=new Map<string,ReadonlySet<string>>();
   const routeKey=(extensionId:string,surfaceId:string)=>extensionId+'\n'+surfaceId;
   const routeSelected=(a:ExtensionActivation,surfaceId:string)=>
@@ -98,9 +98,9 @@ export async function openWorkspaceExtensions(options:Options){
     leases.set(extensionId,{activation,mounted,current});
     return current;
   }
-  try{
-    for(const row of rows){
-      const extensionId=row.id;
+  async function register(definition:TrustedWorkspaceExtension,dynamic:boolean){
+      const row=rowFor(definition),extensionId=row.id;
+      if(rows.some(item=>item.id===row.id))throw new Error('TORI_DUPLICATE_WORKSPACE_EXTENSION');
       const entry=await row.definition.open({
         directory:options.directory,ownerActorId:options.ownerActorId,workspaceId:options.workspaceId,now:options.now,
         authorizeSession:options.authorizeSession,stopAgentTurn:options.stopAgentTurn,readAgentTurn:options.readAgentTurn,
@@ -146,10 +146,18 @@ export async function openWorkspaceExtensions(options:Options){
           throw Error('TORI_EXTENSION_CHAT_WRITE_MANIFEST_MISMATCH');
         }
       }
+      // Existing chat-card registrations use a host-owned startup binding;
+      // adding one requires a separate qualified runtime registration path.
+      if(dynamic&&entry.chatCards?.length){await entry.close?.();throw new Error('TORI_DYNAMIC_CARD_NOT_SUPPORTED');}
       opened.set(extensionId,entry);
-    }
+      rows.push(row);
+      return row;
+  }
+  try{
+    for(const definition of options.definitions)await register(definition,false);
     return {
       rows,lifecycle,
+      registerStaged:(definition:TrustedWorkspaceExtension)=>register(definition,true),
       cards:[...opened.values()].flatMap(x=>x.chatCards??[]),
       installed(set:ResolvedExtensionCandidate,releaseVersion:string){
         selectedRoutesByRelease.set(releaseVersion,new Set(set.contributions.filter(x=>x.kind==='route').map(x=>routeKey(x.extensionId,x.id))));

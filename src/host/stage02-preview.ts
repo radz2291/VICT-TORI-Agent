@@ -1,3 +1,6 @@
+import {createStage04MutationFence,openStage04Operator,type Reference} from '../stage04/operator/index.ts';
+import {bindStage04OwnerReview} from '../stage04/operator/owner-port.ts';
+import {openStage04ReviewLedger,type Stage04ActivationInput} from '../stage04/operator/coordinator.ts';
 import type {SyntheticChatWriteOperator} from './stage04-chat-write.ts';
 import {createChatExtensionCards} from './chat-extension-cards.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -55,10 +58,16 @@ type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarde
   syntheticChatWriteOperator?:SyntheticChatWriteOperator;
   /** Opt-in review only, never select an owner directory. No local secret seeding. */
   isolatedDevelopmentGlm?:true;
+  /** Opt-in disposable standalone activation qualification, not live bootstrap. */
+  stage04Activation?:Stage04ActivationInput;
 };
 export async function openStage02Coordinator(input:CoordinatorInput){
   if(input.guarded&&input.workspaceExtensions?.length)throw new Error('TORI_EXTENSION_PREVIEW_LANE_REQUIRED');
   const live=input.isolatedDevelopmentGlm===true;
+  const stage04Activation=input.stage04Activation;
+  if(stage04Activation&&(input.guarded||live))throw Error('TORI_STAGE04_ACTIVATION_OFFLINE_ONLY');
+  const fence=stage04Activation?createStage04MutationFence():undefined;
+  const restored=await (stage04Activation?.restoreDefinitions?.()??[]);
   if(input.syntheticChatWriteOperator&&(live||input.guarded||!input.generatedChatCard))
     throw Error('TORI_SYNTHETIC_WRITE_OPERATOR_OFFLINE_ONLY');
   if(live&&(input.guarded||input.generatedExtensionModel||input.generatedChatCard||input.bootstrapGeneratedExtensions?.length||!input.workspaceExtensions?.length))
@@ -115,7 +124,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   let chatCards:ReturnType<typeof createChatExtensionCards>|undefined;
   const authorizeSession=async(actorId:string,workspaceId:string,sessionId:string)=>workspace?.extensionNative?.readExtensionSession({actorId,workspaceId,sessionId});
   const extensionUi=await openWorkspaceExtensions({
-    definitions:input.workspaceExtensions??[],directory:input.directory,ownerActorId:ownerId,workspaceId,now,
+    definitions:[...(input.workspaceExtensions??[]),...restored],directory:input.directory,ownerActorId:ownerId,workspaceId,now,
     mount:loadPort,selected:()=>installed,policyEpoch:id=>policyEpoch?.(id),readSelection:readRelease,
     authorizeSession,
     readMountedPlan:()=>workspace?.extensionNative?.host.current(),
@@ -147,11 +156,14 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     current:loadPort,authorizeSession,questionLifetimeMs:30*60*1000,now:()=>now().getTime(),
     document:(id,revision)=>workspace?.extensionNative?.readExtensionDocumentSnapshot(id,revision),
   });
-  const packages=[...builtinPackages,...extensionUi.rows.map(row=>({
+  const packageFromRow=(row:typeof extensionUi.rows[number])=>({
     id:row.id,snapshot:row.snapshot,dir:row.definition.directory,effect:undefined,
     title:row.definition.title,description:row.definition.description,scheduleLabel:undefined,
     implementationDigest:row.definition.implementationDigest,
-  }))];
+    ...(restored.includes(row.definition)?{guardedCandidate:true as const}:{}),
+  });
+  const packages=[...builtinPackages,...extensionUi.rows.map(packageFromRow)];
+  const dynamicIds=new Set(extensionUi.rows.filter(row=>restored.includes(row.definition)).map(row=>row.id));
   function scopeFor(s:NativeScheduleDeclaration){return {workspaceId,appId,scheduleId:s.id};}
   function inCurrentSelection(s:Stage02Selection){
     const a=activeSelection;
@@ -206,7 +218,8 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     modeId,adapters:[live?stage03DevelopmentProvider():offlineAdapter],
     syntheticChatWriteOperator:input.syntheticChatWriteOperator};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
-    scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants}));
+    scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants,
+    ...(dynamicIds.has(p.id)?{guardedCandidate:true as const}:{})}));
   const refs=(items:readonly {id:string;revision:string}[])=>items.map(({id,revision})=>({id,revision}));
 
   async function assemble(enabled:readonly SelectedStage02Package[],mounted?:Stage02Selection,
@@ -342,7 +355,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       workspace=next;activeSelection=selection;installed=enabled;
       await extensionUi.reconcile();
       await portSwitch.switchTo(createWorkspacePorts(next,{qualificationMode:live?'development-glm':'synthetic',installedConversation:next.installedConversation,
-        ...(input.workspaceExtensions?.length?{extensionUi:extensionUi.project}:{}),
+        ...((input.workspaceExtensions?.length||input.stage04Activation)?{extensionUi:extensionUi.project}:{}),
         ...(chatCards?{chatCards:{
           read:(sessionId,history)=>chatCards!.read(ownerId,workspaceId,sessionId,history),
           answer:(sessionId,command)=>chatCards!.answer(ownerId,workspaceId,sessionId,command),
@@ -351,17 +364,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       }));
     }catch(error){workspace=undefined;activeSelection=undefined;await next.close();throw error;}
   };
-  const environment=openStage02Environment({
-    file:join(input.directory,'extension-ui.sqlite'),appId,catalog:offers,operator,builder,owner,installer,
-    now:()=>now().getTime(),approvalValidityMs:10*60*1000,readNativeSelection:readRelease,
-    readPublishedRelease:release=>durable.control.getRelease(release),
-    ...(guarded?{beforeApproval:async()=>{
-      if(restartRequired)throw new Stage02Error('BUSY');
-      restartRequired=true;
-      try{await ongoingTick;await guarded.freeze();}
-      catch(error){restartRequired=false;throw error;}
-    }}:{}),
-    async prepare(enabled){
+  async function prepare(enabled:readonly SelectedStage02Package[]){
       const sandbox=mkdtempSync(join(tmpdir(),'tori-stage02-prepare-'));
       const key=randomBytes(32);
       let saved:NativeWorkspaceExtensionCandidate|undefined;
@@ -382,7 +385,19 @@ export async function openStage02Coordinator(input:CoordinatorInput){
           dataAdapterIdentity:manifest.dataAdapter.id+'@'+manifest.dataAdapter.revision,componentRegistryIdentity:'tori.preview.registry@1'},
           lockDigest:(await assemble(enabled)).contributionSetDigest};
       }finally{key.fill(0);await rm(sandbox,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
-    },
+    }
+  const environment=openStage02Environment({
+    file:join(input.directory,'extension-ui.sqlite'),appId,catalog:offers,operator,builder,owner,installer,
+    now:()=>now().getTime(),approvalValidityMs:10*60*1000,readNativeSelection:readRelease,
+    readPublishedRelease:release=>durable.control.getRelease(release),
+    ...(fence?{mutationFence:fence}:{}),
+    ...(guarded?{beforeApproval:async()=>{
+      if(restartRequired)throw new Stage02Error('BUSY');
+      restartRequired=true;
+      try{await ongoingTick;await guarded.freeze();}
+      catch(error){restartRequired=false;throw error;}
+    }}:{}),
+    prepare,
     mount,
     async afterPolicyChange(id,enabled){if(!enabled)await extensionUi.deactivated(id);},
     async project(selection){
@@ -405,6 +420,78 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     },
   });
 
+  const reviewLedger=stage04Activation&&openStage04ReviewLedger(join(input.directory,'stage04-owner-review.sqlite'),stage04Activation.occupantKey);
+  const stage04Operator=stage04Activation&&fence&&openStage04Operator({
+    appId,native:operator,store:durable.control,builder,installer,fence,
+    now:()=>now().getTime(),approvalValidityMs:stage04Activation.approvalValidityMs,
+    readEvidence:stage04Activation.readEvidence,readAuthority:stage04Activation.readAuthority,
+    isOwner:identity=>identity===owner,
+    async readCandidate(reference){
+      const material=await stage04Activation.readMaterial(reference);
+      if(!material)return;
+      const raw=material.snapshot;
+      const base=environment.listReleasePackages(raw.base.release);
+      if(!base)throw new Stage02Error('STALE');
+      if(reference.kind==='rollback'){
+        if(material.definition||!material.targetRelease)return;
+        const release=await durable.control.getRelease(material.targetRelease);
+        if(!release||!environment.listReleasePackages(release.releaseVersion))return;
+        return {release,snapshot:raw};
+      }
+      if(!material.definition||!material.packageDigest||material.targetRelease)return;
+      const checked=loadExtensionPackage(material.definition.directory);
+      if(checked.digest!==material.packageDigest||checked.manifest.id!==raw.extensionId||
+        !Array.isArray(raw.grants)||JSON.stringify([...raw.grants].sort())!==JSON.stringify([...checked.manifest.grants].sort()))return;
+      const prior=packages.find(row=>row.id===checked.manifest.id);
+      if(prior){
+        if(!dynamicIds.has(prior.id)||prior.snapshot.digest!==checked.digest||
+          prior.implementationDigest!==material.definition.implementationDigest)return;
+      }else{
+        const row=await extensionUi.registerStaged(material.definition);
+        if(row.snapshot.digest!==checked.digest)throw new Stage02Error('STALE');
+        packages.push(packageFromRow(row));
+        dynamicIds.add(row.id);
+        environment.registerStagedOffer({id:row.id,version:row.version,title:row.definition.title,
+          description:row.definition.description,access:row.snapshot.manifest.grants,guardedCandidate:true});
+      }
+      if(base.some(pkg=>pkg.id===checked.manifest.id))return;
+      const next=[...base,{id:checked.manifest.id,version:checked.manifest.version}];
+      const prepared=await prepare(next);
+      environment.stagePackageSet(prepared,next);
+      return {release:prepared.release,snapshot:{...raw,packageDigest:checked.digest,
+        composedLockDigest:prepared.lockDigest,implementationDigest:material.definition.implementationDigest}};
+    },
+    async mount(release,occurrence){
+      if(inCurrentSelection({releaseVersion:release.releaseVersion,occurrence}))return;
+      const set=environment.listReleasePackages(release.releaseVersion);
+      if(!set)throw new Stage02Error('UNAVAILABLE');
+      await mount({releaseVersion:release.releaseVersion,occurrence},set);
+    },
+  });
+  const stage04OwnerReview=stage04Operator&&reviewLedger&&bindStage04OwnerReview({
+    operator:stage04Operator,owner:async()=>!closing?owner:undefined,
+    async reviewed(id){
+      if(id)return reviewLedger.get(id);
+      for(const row of reviewLedger.list()){
+        const record=await operator.get(builder,row.review.id);
+        if(record&&['draft','approved','applying'].includes(record.status)&&record.expiresAt>now().getTime())return row;
+      }
+    },
+  });
+  const stage04=stage04Operator&&reviewLedger&&{
+    fence:fence!,
+    async propose(reference:Reference){
+      const {review,snapshot,release}=await stage04Operator.prepare(reference);
+      const grantedCapabilities=Array.isArray(snapshot.grants)&&snapshot.grants.every(x=>typeof x==='string')?snapshot.grants as string[]:[];
+      const view={id:review.id,hash:review.hash,candidateId:reference.candidateId,revision:reference.revision,kind:reference.kind,
+        candidateDigest:review.digest,release:snapshot.base.release,occurrence:snapshot.base.occurrence,
+        targetRelease:release.releaseVersion,expiresAt:review.expiresAt,grantedCapabilities,
+        configDiff:snapshot.config??{},dataTransition:snapshot.dataTransition??null};
+      reviewLedger.create({review,view});
+      return view;
+    },
+  };
+
   policyEpoch=environment.extensionEpoch;
   async function close(){
     if(closing)return;
@@ -412,7 +499,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     try{await ongoingTick;if(!guarded)await workspace?.close();}
     finally{
       try{await extensionUi.close();chatCards?.close();}
-      finally{environment.close();journal.close();durable.close();vaultKey.fill(0);}
+      finally{reviewLedger?.close();environment.close();journal.close();durable.close();vaultKey.fill(0);}
     }
   }
   const runClock=()=>{
@@ -425,7 +512,13 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   };
   const timer=setInterval(()=>void runClock(),1000);
   try{
-    await operator.recoverChangeSetCommits();
+    // Stage 4 applying sagas require exact owner-reviewed recovery. A blind
+    // startup resume would bypass fresh candidate and revocation checks.
+    if(!stage04Activation){
+      if((await durable.control.listChangeSets()).some(row=>row.rationale.startsWith('Tori Stage 4 reviewed envelope ')))
+        throw Error('TORI_STAGE04_ACTIVATION_BOOTSTRAP_REQUIRED');
+      await operator.recoverChangeSetCommits();
+    }
     const first=await readRelease();
     if(first)await environment.bootstrap();
     else if(!guarded)await mount(undefined,[]);
@@ -437,7 +530,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
         return {...await environment.command(intent),...(restartRequired?{restartRequired:true}:{})};
       },
     };
-    return {stage02,extensionUi,environment,tick:runClock,inspect:()=>workspace?.extensionNative?.inspect(),close,
+    return {stage02,stage04,stage04OwnerReview,extensionUi,environment,tick:runClock,inspect:()=>workspace?.extensionNative?.inspect(),close,
       get workspace(){return workspace;},createWorkspacePort:portSwitch.create,
       async guardedBoot(prior:string|undefined){
         if(!guarded||!requestedBoot)return;
@@ -468,13 +561,13 @@ export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>
         await core.stage02.command({kind:'approve',candidateId:proposed.candidate.id,expectedRevision:proposed.revision});
       }
     }
-    const server=await startLocalWorkspaceServer({assetsDir:input.assetsDir,port:input.port,stage02:core.stage02,
-      ...(input.workspaceExtensions?.length?{extensionUi:core.extensionUi}:{}),
+    const server=await startLocalWorkspaceServer({assetsDir:input.assetsDir,port:input.port,stage02:core.stage02,stage04OwnerReview:core.stage04OwnerReview,
+      ...((input.workspaceExtensions?.length||input.stage04Activation)?{extensionUi:core.extensionUi}:{}),
       get instructions(){return core.workspace?.instructions;},get agentManagement(){return core.workspace?.agentManagement;},
       get agentInstructions(){return core.workspace?.agentInstructions;},get providerConnections(){return core.workspace?.providerConnections;},
       createWorkspacePort:core.createWorkspacePort,
     });
-    return {server,environment:core.environment,tick:core.tick,inspect:core.inspect,async close(){try{await server.close();}finally{await core.close();}}};
+    return {server,stage04:core.stage04,environment:core.environment,tick:core.tick,inspect:core.inspect,async close(){try{await server.close();}finally{await core.close();}}};
   }catch(error){await core.close();throw error;}
 }
 
