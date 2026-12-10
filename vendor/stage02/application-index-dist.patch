@@ -1,0 +1,13 @@
+--- a/package/dist/index.d.ts
++++ b/package/dist/index.d.ts
+@@ -14,8 +14,8 @@
+ export { projectApplicationDescription } from './description.js';
+ export { createNativeApplicationHost } from './native-binding.js';
+ export type { NativeApplicationMount, NativeWorkflowRegistration, NativeAgentActionContext, NativeAgentActionOutcome, NativeAgentActionRegistration, NativeOwnerCommandRegistration, NativeOwnerCommandRequest, NativeOwnerCommandScope, NativeActor, NativeActionRequest, NativeActionReceipt, NativeActionResult, } from './native-binding.js';
+-export { createNativeScheduleRunner, prepareNativeApplicationAssembly, prepareNativeAgentApplicationAssembly, NATIVE_AGENT_PROFILE_LIMIT, validateNativeScheduleDeclaration, } from './native-application-assembly.js';
+-export type { NativeApplicationAssembly, NativeAgentApplicationAssembly, NativeSelectedApplicationAssembly, NativeAssemblyReference, NativeAgentProfileStamp, NativeAgentActivation, NativeWorkflowAgentStamp, NativeScheduleDeclaration, NativeScheduleTick, NativeScheduleClaim, NativeScheduleClaimStore, NativeSchedulePrincipal, NativeScheduleResult, } from './native-application-assembly.js';
++export { createNativeScheduleRunner, currentNativeScheduleTick, prepareNativeApplicationAssembly, prepareNativeAgentApplicationAssembly, prepareNativeComposedApplicationAssembly, NATIVE_AGENT_PROFILE_LIMIT, validateNativeScheduleDeclaration, } from './native-application-assembly.js';
++export type { NativeApplicationAssembly, NativeAgentApplicationAssembly, NativeComposedApplicationAssembly, NativeComposedWorkflowStamp, NativeSelectedApplicationAssembly, NativeAssemblyReference, NativeAgentProfileStamp, NativeAgentActivation, NativeWorkflowAgentStamp, NativeScheduleDeclaration, NativeScheduleTick, NativeScheduleClaim, NativeScheduleClaimStore, NativeSchedulePrincipal, NativeScheduleResult, } from './native-application-assembly.js';
+ export { createInstallationDescriptionCapture } from './installation-description.js';
+ export type { CaptureDescriptionResult, DeploymentObservation, LocalInstallationAuthorities, RuntimeSelectionEvidence, } from './installation-description.js';
+ export { parseApplicationDescription, readDescriptionJourney, compareApplicationDescriptions, } from './description-reader.js';

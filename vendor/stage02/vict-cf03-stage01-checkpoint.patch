@@ -1,0 +1,376 @@
+diff --git a/.agents/skills/vict-app-foundry/references/composite-yaml.md b/.agents/skills/vict-app-foundry/references/composite-yaml.md
+index 58cd697..a84ad0b 100644
+--- a/.agents/skills/vict-app-foundry/references/composite-yaml.md
++++ b/.agents/skills/vict-app-foundry/references/composite-yaml.md
+@@ -48,3 +48,16 @@ For an independently exercised Scaffold and Playbook route, see `examples/cf03-i
+ For the Stage 03 lane, see the repository's `examples/cf03-shift-desk/README.md`. Its two source modules declare the route, screen, native view/form, resources and mutation together with exact registry references, one workflow, one agent profile and a bounded UTC schedule. Run the actual composite checker, select an assembly on the native host, then exercise the normal UI and trusted scheduler paths. Compiling a declaration does not select it or grant the declared permissions.
+ 
+ Use the same compiled application plan, exact registered runtime activation, live compiled agent profile, and scheduler producer when preparing the native mount. Keep contract shape metadata distinct from live trusted parser objects. The v3 application digest does not cover schedules or profiles: compare the selected assembly identity and its exact component revisions as well. A deployed-looking plan or declarative schedule is not a run receipt. Do not take permissions from browser fields or invent a fallback adapter, alternate dispatcher, or application-owned shadow schema.
++
++### Graph-free agent releases
++
++An exact candidate with the native agent assembly API can compose distinct revisioned
++agent profiles from multiple YAML modules without a dummy workflow or schedule. Compile
++each profile against the trusted agent registry and activate the exact authored
++revisions there. Pass those activations and the matching declared ID/revision pairs
++to `prepareNativeAgentApplicationAssembly`; a generic app compiler pass does not
++prove the activations were mounted. Read the native selected generation, release and
++assembly stamps and match the real governed run receipts. Do not use profile stamps
++to authorize execution or put executable policy in App Map. Qualify the actual
++installed consumer before relying on this lane. The existing workflow and schedule
++YAML lane retains its previous singleton restriction.
+diff --git a/packages/application/src/app-inspector.ts b/packages/application/src/app-inspector.ts
+index ff43628..e48986c 100644
+--- a/packages/application/src/app-inspector.ts
++++ b/packages/application/src/app-inspector.ts
+@@ -5,7 +5,7 @@ import type {
+ } from '@victframework/sdk';
+ import { parseApplicationDescription } from './description-reader.js';
+ import { structuralKey, structuralToken } from './description.js';
+-import type { NativeApplicationAssembly } from './native-application-assembly.js';
++import type { NativeSelectedApplicationAssembly } from './native-application-assembly.js';
+ import type { NativeActionReceipt } from './native-binding.js';
+ import { sha256 } from './sha256.js';
+ 
+@@ -40,7 +40,7 @@ export interface AppInspectorInstalledCapture {
+   readonly generation: string;
+   readonly releaseVersion: string;
+   readonly structureDigest: string;
+-  readonly assembly?: NativeApplicationAssembly;
++  readonly assembly?: NativeSelectedApplicationAssembly;
+ }
+ type MissingState = 'unavailable' | 'stale' | 'absent' | 'inapplicable';
+ type Missing = { readonly state: MissingState };
+@@ -371,7 +371,7 @@ export function projectAppInspector(options: {
+ 
+ function appendAssembly(
+   description: ApplicationDescription,
+-  assembly: NativeApplicationAssembly | undefined,
++  assembly: NativeSelectedApplicationAssembly | undefined,
+   entities: AppInspectorEntity[],
+   relations: DescriptionRelation[],
+   fragments: ApplicationDescription['fragments'][number][],
+@@ -386,32 +386,55 @@ function appendAssembly(
+           : 'unavailable',
+     );
+   const { appId, snapshot } = description;
+-  const { graphId, activationVersion } = assembly.activation;
+-  const flowKey = structuralKey(appId, 'workflow', 'app', graphId);
+   const appKey = structuralKey(appId, 'application', 'app', appId);
+   const byKey = new Map(entities.map((entity) => [entity.key, entity]));
+-  const flow = byKey.get(flowKey);
+   if (
+-    assembly.schema !== 'vict.native-application-assembly@1' ||
+     assembly.appId !== appId ||
+     assembly.applicationVersion !== snapshot.appVersion ||
+     !tokenOK(assembly.assemblyVersion) ||
+-    flow?.revision !== activationVersion ||
+-    !byKey.has(appKey) ||
+-    !snapshot.selections.some(
+-      (stamp) =>
+-        stamp.graphKey === flowKey &&
+-        stamp.state === 'selected' &&
+-        stamp.activationVersion === activationVersion,
++    !byKey.has(appKey)
++  )
++    return miss('unavailable');
++
++  let flowKey: string | undefined;
++  if (assembly.schema === 'vict.native-application-assembly@1') {
++    const { graphId, activationVersion } = assembly.activation;
++    flowKey = structuralKey(appId, 'workflow', 'app', graphId);
++    const flow = byKey.get(flowKey);
++    if (
++      flow?.revision !== activationVersion ||
++      !flow.evidence.some((item) => item.level === 'installed') ||
++      !snapshot.selections.some(
++        (stamp) =>
++          stamp.graphKey === flowKey &&
++          stamp.state === 'selected' &&
++          stamp.activationVersion === activationVersion,
++      )
+     )
++      return miss('unavailable');
++  } else if (
++    assembly.schema !== 'vict.native-agent-application-assembly@1' ||
++    snapshot.selections.length !== 0 ||
++    assembly.schedules.length !== 0 ||
++    !assembly.agentProfiles.length ||
++    assembly.agentActivations.length !== assembly.agentProfiles.length ||
++    !assembly.agentProfiles.every((profile, index) => {
++      const binding = assembly.agentActivations[index];
++      return (
++        binding &&
++        binding.id === profile.id &&
++        binding.revision === profile.revision &&
++        binding.profileVersion === profile.profileVersion &&
++        tokenOK(binding.activationVersion)
++      );
++    })
+   )
+     return miss('unavailable');
+ 
+-  // The Stage 03 issued projection contributes structural relationships only.
+-  // Never serialize the assembly object, producer authority, or runtime payload.
++  // Contribute selected structure only; never serialize executable activations,
++  // producer authority, or runtime payloads.
+   const addedEntities: AppInspectorEntity[] = [];
+   const addedRelations: DescriptionRelation[] = [];
+-  if (!flow.evidence.some((item) => item.level === 'installed')) return miss('unavailable');
+   const fragmentKey = 'installed-assembly:' + assembly.assemblyVersion;
+   if (fragments.some((fragment) => fragment.key === fragmentKey)) return miss('unavailable');
+   const provenance = (locator: string) => [{ fragmentKey, locator, level: 'installed' as const }];
+@@ -472,10 +495,11 @@ function appendAssembly(
+       });
+       link('contains', appKey, key, 'Selected assembly declares this agent profile.');
+     }
+-    const bound = assembly.workflowAgent;
++    const bound =
++      assembly.schema === 'vict.native-application-assembly@1' ? assembly.workflowAgent : undefined;
+     if (bound) {
+       const profile = profiles.get(JSON.stringify([bound.id, bound.revision]));
+-      if (!profile || profile.profileVersion !== bound.profileVersion)
++      if (!flowKey || !profile || profile.profileVersion !== bound.profileVersion)
+         throw new Error('Invalid workflow agent profile');
+       link(
+         'binds',
+diff --git a/packages/application/src/index.ts b/packages/application/src/index.ts
+index 495824d..ef068f9 100644
+--- a/packages/application/src/index.ts
++++ b/packages/application/src/index.ts
+@@ -77,10 +77,14 @@ export type {
+ export {
+   createNativeScheduleRunner,
+   prepareNativeApplicationAssembly,
++  prepareNativeAgentApplicationAssembly,
++  NATIVE_AGENT_PROFILE_LIMIT,
+   validateNativeScheduleDeclaration,
+ } from './native-application-assembly.js';
+ export type {
+   NativeApplicationAssembly,
++  NativeAgentApplicationAssembly,
++  NativeSelectedApplicationAssembly,
+   NativeAssemblyReference,
+   NativeAgentProfileStamp,
+   NativeAgentActivation,
+diff --git a/packages/application/src/native-application-assembly.ts b/packages/application/src/native-application-assembly.ts
+index 72b4b54..ced43d6 100644
+--- a/packages/application/src/native-application-assembly.ts
++++ b/packages/application/src/native-application-assembly.ts
+@@ -53,6 +53,29 @@ export interface NativeApplicationAssembly {
+   readonly capabilityRefs: readonly NativeAssemblyReference[];
+ }
+ 
++/**
++ * A selected native release can contain agent profiles with no workflow graph
++ * or schedule. These stamps identify exact activations; they confer no run authority.
++ */
++export interface NativeAgentApplicationAssembly {
++  readonly schema: 'vict.native-agent-application-assembly@1';
++  readonly assemblyVersion: string;
++  readonly appId: string;
++  readonly applicationVersion: string;
++  readonly agentProfiles: readonly NativeAgentProfileStamp[];
++  readonly agentActivations: readonly NativeWorkflowAgentStamp[];
++  readonly activation?: never;
++  readonly workflowAgent?: never;
++  readonly schedules: readonly [];
++  readonly contractRefs: readonly NativeAssemblyReference[];
++  readonly capabilityRefs: readonly NativeAssemblyReference[];
++}
++
++export type NativeSelectedApplicationAssembly =
++  NativeApplicationAssembly | NativeAgentApplicationAssembly;
++
++export const NATIVE_AGENT_PROFILE_LIMIT = 16;
++
+ const DAY_SECONDS = 86400;
+ const invalid = (): never => {
+   throw new Error('NATIVE_ASSEMBLY_INVALID');
+@@ -122,8 +145,12 @@ export function validateNativeScheduleDeclaration(value: unknown): NativeSchedul
+   });
+ }
+ 
+-function references(input: readonly NativeAssemblyReference[]): readonly NativeAssemblyReference[] {
+-  if (!Array.isArray(input) || input.length === 0 || input.length > 64) return invalid();
++function references(
++  input: readonly NativeAssemblyReference[],
++  allowEmpty = false,
++): readonly NativeAssemblyReference[] {
++  if (!Array.isArray(input) || (!allowEmpty && input.length === 0) || input.length > 64)
++    return invalid();
+   const result = input.map(reference);
+   const key = (r: NativeAssemblyReference) => JSON.stringify([r.id, r.revision]);
+   if (new Set(result.map(key)).size !== result.length) return invalid();
+@@ -131,12 +158,12 @@ function references(input: readonly NativeAssemblyReference[]): readonly NativeA
+   return Object.freeze(result);
+ }
+ 
+-const issuedAssemblies = new WeakMap<NativeApplicationMount, NativeApplicationAssembly>();
++const issuedAssemblies = new WeakMap<NativeApplicationMount, NativeSelectedApplicationAssembly>();
+ 
+ /** Package internal: copying a mount never gives access to an issued assembly selection. */
+ export function readNativeApplicationAssembly(
+   mount: NativeApplicationMount,
+-): NativeApplicationAssembly | undefined {
++): NativeSelectedApplicationAssembly | undefined {
+   return issuedAssemblies.get(mount);
+ }
+ 
+@@ -162,7 +189,7 @@ export function prepareNativeApplicationAssembly(options: {
+     !isCompiledApplicationPlan(mount.plan) ||
+     mount.workflows.length !== 1 ||
+     options.schedules.length !== 1 ||
+-    options.agentProfiles.length > 16
++    options.agentProfiles.length > NATIVE_AGENT_PROFILE_LIMIT
+   )
+     return invalid();
+   const workflow = mount.workflows[0]!;
+@@ -246,6 +273,94 @@ export function prepareNativeApplicationAssembly(options: {
+   return prepared;
+ }
+ 
++/**
++ * Prepare a graph-free mount using activations produced by the same trusted
++ * runtime registry that will serve admission. An app initializer must supply
++ * both the exact composed declarations and the registry's immutable results.
++ * Provider objects and executable policy are never exposed by this projection.
++ */
++export function prepareNativeAgentApplicationAssembly(options: {
++  readonly mount: NativeApplicationMount;
++  readonly declaredAgentProfiles: readonly NativeAssemblyReference[];
++  readonly agentActivations: readonly NativeAgentActivation[];
++  readonly contractRefs: readonly NativeAssemblyReference[];
++  readonly capabilityRefs: readonly NativeAssemblyReference[];
++}): NativeApplicationMount {
++  const { mount } = options;
++  if (
++    !isCompiledApplicationPlan(mount.plan) ||
++    mount.workflows.length !== 0 ||
++    mount.releaseManifest.activation?.kind !== 'policy' ||
++    mount.releaseManifest.activation.selection !== 'latest' ||
++    !Array.isArray(options.declaredAgentProfiles) ||
++    !Array.isArray(options.agentActivations) ||
++    !options.declaredAgentProfiles.length ||
++    options.declaredAgentProfiles.length > NATIVE_AGENT_PROFILE_LIMIT ||
++    options.agentActivations.length !== options.declaredAgentProfiles.length
++  )
++    return invalid();
++
++  const declared = new Map<string, string>();
++  for (const raw of options.declaredAgentProfiles) {
++    const { id, revision } = reference(raw);
++    if (declared.has(id)) return invalid();
++    declared.set(id, revision);
++  }
++  const seen = new Set<string>();
++  const activations = options.agentActivations.map((activated) => {
++    if (
++      !activated ||
++      !Object.isFrozen(activated) ||
++      !activated.profile ||
++      !Object.isFrozen(activated.profile) ||
++      !activated.profile.profile ||
++      !Object.isFrozen(activated.profile.profile) ||
++      activated.agentProfileVersion !== activated.profile.agentProfileVersion
++    )
++      return invalid();
++    const id = token(activated.profile.profile.id);
++    const revision = token(activated.profile.profile.revision);
++    if (declared.get(id) !== revision || seen.has(id)) return invalid();
++    seen.add(id);
++    return Object.freeze({
++      id,
++      revision,
++      profileVersion: token(activated.agentProfileVersion),
++      activationVersion: token(activated.activationVersion),
++    });
++  });
++  if (new Set(activations.map((entry) => entry.activationVersion)).size !== activations.length)
++    return invalid();
++  activations.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
++  const descriptor = {
++    schema: 'vict.native-agent-application-assembly@1' as const,
++    appId: token(mount.plan.applicationId),
++    applicationVersion: token(mount.plan.applicationVersion),
++    agentProfiles: Object.freeze(
++      activations.map(({ id, revision, profileVersion }) =>
++        Object.freeze({ id, revision, profileVersion }),
++      ),
++    ),
++    agentActivations: Object.freeze(activations),
++    schedules: Object.freeze([] as const),
++    contractRefs: references(options.contractRefs, true),
++    capabilityRefs: references(options.capabilityRefs, true),
++  };
++  const assembly: NativeAgentApplicationAssembly = Object.freeze({
++    ...descriptor,
++    assemblyVersion: 'naasm1_' + sha256(JSON.stringify(descriptor)),
++  });
++  const releaseManifest = structuredClone(mount.releaseManifest);
++  if (releaseManifest.activation) Object.freeze(releaseManifest.activation);
++  const prepared = Object.freeze({
++    ...mount,
++    releaseManifest: Object.freeze(releaseManifest),
++    workflows: Object.freeze([]),
++  });
++  issuedAssemblies.set(prepared, assembly);
++  return prepared;
++}
++
+ export interface NativeScheduleTick {
+   readonly generation: string;
+   readonly scheduleId: string;
+diff --git a/packages/application/src/native-binding.ts b/packages/application/src/native-binding.ts
+index 0bc8f04..ba58465 100644
+--- a/packages/application/src/native-binding.ts
++++ b/packages/application/src/native-binding.ts
+@@ -6,7 +6,7 @@ import type { LocalInstallationAuthorities } from './installation-description.js
+ import { createLocalDescriptionSlot } from './local-description-slot.js';
+ import {
+   readNativeApplicationAssembly,
+-  type NativeApplicationAssembly,
++  type NativeSelectedApplicationAssembly,
+ } from './native-application-assembly.js';
+ import type { ActionResult, ApplicationRenderer, ComponentRegistry } from './renderer.js';
+ import { sha256 } from './sha256.js';
+@@ -136,7 +136,7 @@ type Binding = BindingTarget & {
+     | { readonly kind: 'mutation'; readonly op: string }
+   );
+ type MountedHost = {
+-  readonly assembly?: NativeApplicationAssembly;
++  readonly assembly?: NativeSelectedApplicationAssembly;
+   readonly plan: ApplicationPlan;
+   readonly renderer: ApplicationRenderer;
+   readonly componentRegistry?: ComponentRegistry;
+diff --git a/packages/scaffolder/src/composite.ts b/packages/scaffolder/src/composite.ts
+index 2256c49..d2e0a7b 100644
+--- a/packages/scaffolder/src/composite.ts
++++ b/packages/scaffolder/src/composite.ts
+@@ -4,6 +4,7 @@ import path from 'node:path';
+ import { LineCounter, parseDocument, stringify, visit, isNode } from 'yaml';
+ import {
+   compileApplication,
++  NATIVE_AGENT_PROFILE_LIMIT,
+   validateNativeScheduleDeclaration,
+   type NativeScheduleDeclaration,
+ } from '@victframework/application';
+@@ -416,10 +417,15 @@ export function compose(root: string, override?: Map<string, string>) {
+       identities.get('workflow:' + workflows[1]!.id)!,
+       'Only one native workflow per release is supported.',
+     );
+-  if (agents.length > 1)
++  // Multiple profiles currently qualify only through the graph-free native
++  // agent mount. Keep the scheduled/workflow lane's existing scope intact.
++  const agentLimit = workflows.length || triggers.length ? 1 : NATIVE_AGENT_PROFILE_LIMIT;
++  if (agents.length > agentLimit)
+     error(
+-      identities.get('agent:' + agents[1]!.id)!,
+-      'Only one agent profile per release is supported.',
++      identities.get('agent:' + agents[agentLimit]!.id)!,
++      workflows.length || triggers.length
++        ? 'Only one agent profile per release is supported with a workflow or schedule.'
++        : `At most ${NATIVE_AGENT_PROFILE_LIMIT} agent profiles are supported in a graph-free release.`,
+     );
+   if (triggers.length > 1)
+     error(

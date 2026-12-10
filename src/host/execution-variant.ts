@@ -65,7 +65,7 @@ export function prepareExecutionVariant(input: ExecutionVariantInputs) {
   const matchingParents = mount.agentActivations.filter(entry => entry.id === (session.activationRootId ?? session.profileId));
   if(custom ? (custom.id!==session.profileId || session.activationRootId!==profile.id ||
       !custom.id.startsWith('tori.custom.') || !Number.isSafeInteger(custom.revision) || custom.revision<1 ||
-      !appliedInstructions || parent.capabilities.length || choice.requestedTools.length || policy.permittedTools.length) :
+      !appliedInstructions || choice.requestedTools.length || policy.permittedTools.length) :
       (session.activationRootId!==undefined || session.profileId!==profile.id)) return;
   if (matchingParents.length !== 1 || matchingParents[0]?.profileVersion !== parent.agentProfileVersion ||
       matchingParents[0]?.activationVersion !== parent.activationVersion ||

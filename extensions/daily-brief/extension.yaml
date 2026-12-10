@@ -1,0 +1,23 @@
+format: tori.extension@1
+id: tori.daily-brief
+version: 1.0.0
+requires:
+  extensionApi: "^1.0"
+  vict: 0.4.0-rc.1
+  renderer: 0.4.0-rc.1
+  extensions: {}
+configSchema: config.schema.json
+modules:
+  - declaration/daily.yaml
+contributions:
+  - kind: capability
+    id: tori.daily-brief.summarize
+    revision: "1"
+    contract: tori.daily-brief.request@1
+    implementation: tori.daily-brief.native-summarize@1
+    effect: read
+    scope: workspace
+    module: declaration/daily.yaml
+grants:
+  - workspace.activity.read:tori.daily-brief
+secretSlots: []

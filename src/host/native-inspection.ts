@@ -103,7 +103,8 @@ export async function inspectNativeQualification(input: NativeInspectionInput): 
     if (!before) return unavailable();
     if (!matches(before, expected) || source.evidence.applicationVersion !== expected.appVersion) return stale();
     const assembly = before.assembly;
-    if (assembly?.schema !== 'vict.native-agent-application-assembly@1' ||
+    if (!assembly || (assembly.schema !== 'vict.native-agent-application-assembly@1' &&
+        assembly.schema !== 'vict.native-composed-application-assembly@1') ||
         assembly.appId !== expected.appId || assembly.applicationVersion !== expected.appVersion) return unavailable();
 
     const observed = await host.inspect();

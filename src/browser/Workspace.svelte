@@ -9,7 +9,7 @@
   import PenLine from '@lucide/svelte/icons/pen-line';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import SettingsIcon from '@lucide/svelte/icons/settings';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { Conversation } from '@victframework/ui-ai-svelte';
   import { PromptInput, Reasoning, Tool } from '@victframework/ui-ai-svelte/patterns';
   import { ControlScope } from '@victframework/ui-svelte';
@@ -17,6 +17,8 @@
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import NativeConversation from './NativeConversation.svelte';
   import {traceEvents} from './turn-trace-view';
+  import ActivityIcon from '@lucide/svelte/icons/activity';
+  import Stage02Activity from './Stage02Activity.svelte';
   import Environment from './Environment.svelte';
   import { acceptReasoning, reconcileReasoning, replyThinkingOf, thinkingText, type ReasoningView, type ReplyThinking } from './reasoning-view';
   import type { NativeConversationDispatch, OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
@@ -131,7 +133,23 @@
   let pendingSend: {sessionId:string;requestId:string;text:string}|undefined;
   let showEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
   let openedEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
+  let showActivity = $state(false);
+  let stage02 = $derived(view?.stage02 ? port?.stage02 : undefined);
+  let activityVisible = $derived(!!stage02 && showActivity);
+  let showSecondary = $derived(showEnvironment || activityVisible);
+  let workspaceHeading = $state<HTMLHeadingElement>();
+  async function openActivity() {
+    showEnvironment = false;
+    showActivity = true;
+    await tick();
+    if (activityVisible) workspaceHeading?.focus();
+  }
+  function backToChat() {
+    showEnvironment = false;
+    showActivity = false;
+  }
   function openEnvironment() {
+    showActivity = false;
     openedEnvironment = true;
     showEnvironment = true;
   }
@@ -144,7 +162,9 @@
     if (!port) return;
     let mounted = true;
     const accept = (next: WorkspaceView) => {
-      if (!mounted || disconnected || (view && next.revision <= view.revision)) return;
+      const beforeEpoch=view?.stage02Epoch??0, nextEpoch=next.stage02Epoch??0;
+      if (!mounted || disconnected || nextEpoch<beforeEpoch ||
+          (view && nextEpoch===beforeEpoch && next.revision <= view.revision)) return;
       if (view?.sessionId !== next.sessionId) { draft = ''; oneMessageChoice=undefined; }
       else if(view?.agentId!==next.agentId) oneMessageChoice=undefined;
       const sameSession=view?.sessionId===next.sessionId;
@@ -211,7 +231,7 @@
   }
   function startChat() {
     const host = port;
-    if (host?.createConversation) void request(async () => { await host.createConversation?.(); showEnvironment = false; }, 'Could not start a new chat.');
+    if (host?.createConversation) void request(async () => { await host.createConversation?.(); backToChat(); }, 'Could not start a new chat.');
   }
   function send(text: string) {
     const host = port;
@@ -245,7 +265,7 @@
       void request(() => host.stop(), 'Could not stop the response. Try again.');
     }
   }
-  let hasSettings = $derived(!!(port?.instructions || port?.providerConnections || view?.modelSelection));
+  let hasSettings = $derived(!!(port?.instructions || port?.providerConnections || view?.modelSelection || stage02));
   let setupRequired = $derived(nativeConversationRequired && hasSettings && !running && !view?.run && !view?.conversationModel?.id &&
     !view?.messages.length && !!view?.nativeConversation?.projection &&
     !view.nativeConversation.projection.canSend && !view.nativeConversation.projection.canChooseModel);
@@ -270,8 +290,8 @@
           {#each view.sessions as item (item.id)}
             {@const metadata=chatMetadata?.find(chat=>chat.id===item.id)}
             <div class="conversation-row">
-              <Button.Root type="button" class="conversation-link" aria-current={!showEnvironment && item.id === session?.id ? 'page' : undefined}
-                disabled={pending} onclick={() => {showEnvironment = false; if(item.id !== session?.id) select('session',item.id);}}>
+              <Button.Root type="button" class="conversation-link" aria-current={!showSecondary && item.id === session?.id ? 'page' : undefined}
+                disabled={pending} onclick={() => {backToChat(); if(item.id !== session?.id) select('session',item.id);}}>
                 <span>{item.title}</span>
               </Button.Root>
               {#if metadata}<ChatActions chat={metadata} disabled={pending||metadata.busy} manage={chatAction} fallback={chatActionFallback} />{/if}
@@ -281,6 +301,7 @@
         </nav>
       {/if}
       <div class="sidebar-bottom">
+        {#if stage02}<Button.Root type="button" class="settings-link" aria-pressed={activityVisible} onclick={openActivity}><ActivityIcon size={16} aria-hidden="true" /> Activity</Button.Root>{/if}
         {#if hasSettings}<Button.Root type="button" class="settings-link" aria-pressed={showEnvironment} onclick={openEnvironment}><SettingsIcon size={16} aria-hidden="true" /> Settings</Button.Root>{/if}
         {#if view?.qualificationMode}<small>Local preview</small>{/if}
       </div>
@@ -290,17 +311,17 @@
       <header class="topbar">
         <div class="heading">
           <span class="mobile-brand" aria-hidden="true">T</span>
-          <h1>{showEnvironment && view ? 'Settings' : session?.title ?? 'Tori'}</h1>
-          {#if !showEnvironment && view?.conversationModel && view.qualificationMode==='synthetic'}<small class="chat-preview-label">Isolated preview · Simulated replies</small>{/if}
+          <h1 tabindex="-1" bind:this={workspaceHeading}>{showEnvironment && view ? 'Settings' : activityVisible ? 'Activity' : session?.title ?? 'Tori'}</h1>
+          {#if !showSecondary && view?.conversationModel && view.qualificationMode==='synthetic'}<small class="chat-preview-label">Isolated preview · Simulated replies</small>{/if}
         </div>
         {#if view}
           <div class="quick-controls">
-            {#if (view.conversationModel || chatMetadata) && port?.createConversation && !showEnvironment}
+            {#if (view.conversationModel || chatMetadata) && port?.createConversation && !showSecondary}
               <Button.Root type="button" class="top-settings only-mobile" aria-label="New chat" title="New chat" disabled={pending} onclick={startChat}>
                 <PenLine size={16} aria-hidden="true" />
               </Button.Root>
             {/if}
-            {#if view.sessions.length > 1 && !showEnvironment}
+            {#if view.sessions.length > 1 && !showSecondary}
               <div class="mobile-switcher">
                 <Select.Root type="single" value={session?.id ?? ''} onValueChange={(id) => select('session',id)} disabled={pending}>
                   <Select.Trigger aria-label="Switch conversation">Chats <ChevronDown size={14} aria-hidden="true" /></Select.Trigger>
@@ -308,12 +329,17 @@
                 </Select.Root>
               </div>
             {/if}
-            {#if chatMetadata && !showEnvironment}
+            {#if chatMetadata && !showSecondary}
               <div class="mobile-chat-management">{#if currentChat}<ChatActions chat={currentChat} disabled={pending||currentChat.busy} manage={chatAction} fallback={chatActionFallback} />{/if}</div>
               <Button.Root type="button" class="top-settings only-mobile archived-chats" aria-label="Archived chats" title="Archived chats" onclick={openArchived}><ArchiveIcon size={16} aria-hidden="true" /></Button.Root>
             {/if}
-            {#if hasSettings}
-              <Button.Root type="button" class={showEnvironment ? "top-settings" : "top-settings only-mobile"} aria-label={showEnvironment ? undefined : "Open settings"} title={showEnvironment ? undefined : "Settings"} onclick={() => showEnvironment ? showEnvironment = false : openEnvironment()}>
+            {#if stage02 && !activityVisible}
+              <Button.Root type="button" class="top-settings only-mobile" aria-label="Open activity" title="Activity" onclick={openActivity}><ActivityIcon size={16} aria-hidden="true" /></Button.Root>
+            {/if}
+            {#if activityVisible}
+              <Button.Root type="button" class="top-settings" onclick={backToChat}><ArrowLeft size={16} aria-hidden="true" /> Back to chat</Button.Root>
+            {:else if hasSettings}
+              <Button.Root type="button" class={showEnvironment ? "top-settings" : "top-settings only-mobile"} aria-label={showEnvironment ? undefined : "Open settings"} title={showEnvironment ? undefined : "Settings"} onclick={() => showEnvironment ? backToChat() : openEnvironment()}>
                 {#if showEnvironment}<ArrowLeft size={16} aria-hidden="true" /> Back to chat{:else}<SettingsIcon size={17} aria-hidden="true" />{/if}
               </Button.Root>
             {/if}
@@ -327,7 +353,7 @@
       {:else if view}
         {#if hasSettings && openedEnvironment}
           <div class="settings-page" hidden={!showEnvironment}>
-            <Environment active={showEnvironment} providerConnections={port.providerConnections} port={port.instructions}
+            <Environment {stage02} active={showEnvironment} providerConnections={port.providerConnections} port={port.instructions}
               agentProfiles={view.responderRevision===undefined?undefined:view.agents}
               agentInstructions={view.responderRevision===undefined?undefined:port.agentInstructions}
               agentManagement={view.responderRevision===undefined?undefined:port.agentManagement}
@@ -336,7 +362,10 @@
             {#if view.qualificationMode}<p class="preview-note">{view.qualificationMode === 'synthetic' ? 'Local test workspace. Replies use a simulated provider.' : 'Local test workspace. Connections and chats belong to this preview.'}</p>{/if}
           </div>
         {/if}
-        <div class="chat-page" class:setup-required={setupRequired} class:chat-empty={!view.messages.length} hidden={showEnvironment}>
+        {#if stage02 && activityVisible}
+          <div class="settings-page"><Stage02Activity port={stage02} /></div>
+        {/if}
+        <div class="chat-page" class:setup-required={setupRequired} class:chat-empty={!view.messages.length} hidden={showSecondary}>
           {#if !nativeConversationRequired && (view.agents.length > 1 || agentUnavailable)}
             <div class="agent-controls">
               <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending || (view.responderRevision!==undefined && running)}>
