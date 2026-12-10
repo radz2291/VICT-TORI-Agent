@@ -80,6 +80,9 @@
   let runtimeView = $derived({
     runStatus: selected?.projection.run ? runLabels[selected.projection.run.state] : 'No review started.',
     questionTitle: question?.title ?? '',
+    questionId: question?.id ?? '',
+    questionRevision: question?.revision ?? 0,
+    runId: selected?.projection.run?.id ?? '',
     questionOptions: question?.options.map(({ id, label }) => ({ value: id, label })) ?? [],
   });
   let stateValues = $derived({
@@ -128,12 +131,13 @@
         sessionId, note: values.note, requestId: requestId(JSON.stringify([scope, actionId, projection.run?.id, values.note])),
       } };
     } else if (actionId === sceneReviewActions.answer && question && projection.run?.state === 'waiting' &&
+        values.questionId === question.id && values.questionRevision === question.revision &&
         typeof values.optionId === 'string' && question.options.some(item => item.id === values.optionId)) {
       intent = { actionId, input: {
         sessionId, questionId: question.id, questionRevision: question.revision, optionId: values.optionId,
         requestId: requestId(JSON.stringify([scope, actionId, question.id, question.revision, values.optionId])),
       } };
-    } else if (actionId === sceneReviewActions.stop && projection.canStop && projection.run) {
+    } else if (actionId === sceneReviewActions.stop && projection.canStop && projection.run && values.runId === projection.run.id) {
       intent = { actionId, input: {
         sessionId, runId: projection.run.id, requestId: requestId(JSON.stringify([scope, actionId, projection.run.id])),
       } };
