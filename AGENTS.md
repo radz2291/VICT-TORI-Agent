@@ -12,6 +12,7 @@
 - Use the pinned VICT Foundry paths to author, inspect, test and evolve the app. Demonstrate stock VICT composition before adding a specialist component. Keep the application declaration readable and use typed adapters at supported boundaries.
 - Make necessary framework changes in [VICT](https://github.com/radz2291/vict-02). Record the exact VICT source commit, package names and versions, archive integrity, tool pins and installed Tori proof in stage evidence. Route missing authority or composition behavior through those upstream contracts.
 - Preserve actor and workspace isolation, exact run bindings and owner control. A builder can prepare a candidate. Activation requires the separately authorized VICT decision for the exact release and selection occurrence.
+- Avoid arbitrary hardcoded limits across Tori and its dependencies. Use VICT's `until-completion-or-cancel` policy for ordinary agent turns and make operational budgets explicit. Preserve accepted inputs, outputs, history and artifacts in full. Apply justified provider, infrastructure, security and owner limits at their actual boundary, using streaming, paging, chunking or visible refusal where applicable. [Limits and data integrity](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity)
 
 - Audit inherited and new bounds. Do not invent arbitrary caps or silently truncate content. Use VICT until-completion-or-cancel unless the owner chose an operational budget; preserve explicit security and infrastructure protections. See D11.
 
@@ -29,6 +30,7 @@
 
 - Work on scoped branches. Reconcile any concurrent changes at the recorded base. Carry forward previous evidence and disclose a new gap with its practical consequence.
 - Test through the ordinary user or integration entry point on the exact installed candidate. Keep fixture, live, observed and unproven results distinct. A separate reviewer validates critical authority and recovery behavior against the proposed source revision.
+- From Stage 01, apply the shared limits acceptance gate on every stage. Audit the actual Tori, VICT and Mastra paths. Record where each effective limit comes from, why it exists and what happens at it. Exercise large valid inputs and outputs, justified refusals and full recovery where the stage handles those boundaries. Treat an unexplained cap or silent data loss as a failed criterion.
 - Store sanitized evidence in `docs/evidence/<stage>/`. Give commands, exact inputs and versions, the outcomes that support each claim, denied or failed cases and any limits. Keep credentials, private messages, production records and machine-specific paths out of Git.
 - For each gate, leave the stage criteria and closure record in `docs/stages/`, update `STATE.md` with verdict, evidence and next authorized work, and link the candidate and verification commits. Use a stage record for detailed acceptance and state for its current status.
 - Commit and submit the authorized candidate for review. Merge, publication, deployment and the next stage follow the project's recorded authority. Preserve the review gate if a required proof or owner decision remains open.
