@@ -2,10 +2,10 @@ import {
   sceneReviewActions,
   type SceneReviewActionResult, type SceneReviewBundle, type SceneReviewIntent,
   type SceneReviewReleaseIdentity,
-} from './scene-review-port';
+} from './scene-review-port.ts';
 
 const endpoint = '/api/scene-review';
-const runStates = new Set(['waiting', 'completed', 'cancelled', 'failed', 'running']);
+const runStates = new Set(['waiting', 'completed', 'cancelled', 'failed', 'running', 'expired', 'unavailable']);
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
