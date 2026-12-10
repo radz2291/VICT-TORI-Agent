@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { setContext,tick } from 'svelte';
+  import { setContext,tick,type Snippet } from 'svelte';
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import * as Textarea from '@victframework/ui-ai-svelte/components/textarea';
   import * as Bubble from '@victframework/ui-ai-svelte/components/bubble';
@@ -40,11 +40,12 @@
     readonly onModelChoice?: (choice: OneMessageModelChoice | undefined) => void;
     readonly onModelUsed?: (choice:OneMessageModelChoice)=>void;
     readonly hostDispatch?: NativeConversationDispatch;
+    readonly feedTail?: Snippet;
     readonly replyThinking?: ReadonlyMap<string,ReplyThinking>;
     readonly onInlineVersion?: (input:InlineVersionCommand)=>Promise<void>;
   }
 
-  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, replyThinking = new Map() }: Props = $props();
+  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, feedTail, replyThinking = new Map() }: Props = $props();
 
   const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1','tori.composer-options@1']);
   const descriptors = [...aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision)), composerOptionsDescriptor];
@@ -186,6 +187,7 @@
   let editBusy=$state(false);
   const available=$derived(projection?.inlineVersions);
   function editActive(id:string){return editing?.id===id&&editing.sessionId===projection?.sessionId;}
+  setContext('vict.ai.transcript.feed-tail@1',{get content(){return feedTail;}});
   setContext('vict.ai.transcript.user-message@1',{isEditing:editActive, get editor(){return userEditor;},get actions(){return userActions;}});
   async function changeVersion(messageId:string,operation:'save'|'previous'|'next'){
     if(!projection||!onInlineVersion||editBusy||!available?.items.some(row=>row.messageId===messageId))return;

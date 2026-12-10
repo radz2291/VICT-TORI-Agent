@@ -338,33 +338,8 @@
               <Button.Root type="button" class="first-use-action" onclick={openEnvironment}>Set up a model</Button.Root>
             </div>
           {/if}
-          <div class="thread" class:show-authors={!!view.conversationModel}>
-            {#if chatMetadata && !session}
-              <div class="workspace-message"><h2>No active chats</h2><p>Start a new chat or restore one from Archived.</p></div>
-            {:else if nativeConversationRequired}
-              {@const native = view.nativeConversation}
-              {@const projection = native?.mode === 'required' &&
-                native.projection?.revision === view.revision &&
-                native.projection.sessionId === view.sessionId &&
-                native.projection.activeRunId === (running ? view.run?.id : null)
-                ? native.projection : undefined}
-              <NativeConversation onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
-                replyThinking={view.sessionId?thinkingByChat.get(view.sessionId)??emptyThinking:emptyThinking} agents={view.agents} onAgentChoice={id=>select('agent',id)}
-                agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
-                oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
-                conversationModel={view.conversationModel} modelChanging={pending}
-                onModelUsed={choice=>{if(oneMessageChoice?.id===choice.id&&oneMessageChoice.settingsRevision===choice.settingsRevision)oneMessageChoice=undefined;}} />
-            {:else}
-              <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'How can I help?' : 'Choose a conversation to begin.'}>
-                {#snippet composer()}
-                  {#if session && agent}
-                    <PromptInput bind:value={draft} busy={running || pending} onSend={send} onStop={running && !pending ? stop : undefined} />
-                  {/if}
-                {/snippet}
-              </Conversation>
-            {/if}
-          </div>
-          {#if view.run}
+          {#snippet responseTail()}
+          {#if view?.run}
             {@const phase = view.run.phase}
             <div class="response-status" aria-label="Latest response">
               <p class:quiet-complete={phase==='completed'} role="status">{({running:'Responding',completed:'Response complete',cancelled:'Response stopped',failed:'Response failed',interrupted:'Response interrupted'})[phase]}</p>
@@ -387,6 +362,34 @@
               {/if}
             </div>
           {/if}
+          {/snippet}
+          <div class="thread" class:show-authors={!!view.conversationModel}>
+            {#if chatMetadata && !session}
+              <div class="workspace-message"><h2>No active chats</h2><p>Start a new chat or restore one from Archived.</p></div>
+            {:else if nativeConversationRequired}
+              {@const native = view.nativeConversation}
+              {@const projection = native?.mode === 'required' &&
+                native.projection?.revision === view.revision &&
+                native.projection.sessionId === view.sessionId &&
+                native.projection.activeRunId === (running ? view.run?.id : null)
+                ? native.projection : undefined}
+              <NativeConversation feedTail={responseTail} onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
+                replyThinking={view.sessionId?thinkingByChat.get(view.sessionId)??emptyThinking:emptyThinking} agents={view.agents} onAgentChoice={id=>select('agent',id)}
+                agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
+                oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
+                conversationModel={view.conversationModel} modelChanging={pending}
+                onModelUsed={choice=>{if(oneMessageChoice?.id===choice.id&&oneMessageChoice.settingsRevision===choice.settingsRevision)oneMessageChoice=undefined;}} />
+            {:else}
+              <Conversation messages={view.messages} busy={running} emptyMessage={session ? 'How can I help?' : 'Choose a conversation to begin.'}>
+                {#snippet composer()}
+                  {#if session && agent}
+                    <PromptInput bind:value={draft} busy={running || pending} onSend={send} onStop={running && !pending ? stop : undefined} />
+                  {/if}
+                {/snippet}
+              </Conversation>
+            {/if}
+          </div>
+          {#if !nativeConversationRequired}{@render responseTail()}{/if}
           {#if !setupRequired && (view.modelSelection || (!nativeConversationRequired && (view.oneMessageModels?.models.length || oneMessageChoice)))}
             <div class="composer-controls" aria-label="Message options">
               {#if !nativeConversationRequired && (view.oneMessageModels?.models.length || oneMessageChoice)}
@@ -499,7 +502,7 @@
   .quick-controls,.agent-controls,.composer-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
   .topbar :global(.top-settings),.composer-controls :global(.model-link){background:transparent;color:var(--ink);border:1px solid var(--rule);box-shadow:none;border-radius:var(--tori-radius);min-height:2.35rem;font-size:.8rem;padding-inline:.7rem}
   .topbar :global(.top-settings),.sidebar :global(.settings-link){gap:.45rem;align-items:center}.topbar :global(.only-mobile){display:none;min-width:2.4rem;padding:0;justify-content:center}
-  .chat-page{display:flex;flex-direction:column;box-sizing:border-box;gap:.6rem;width:min(100%,52rem);height:calc(100dvh - 3.85rem);min-height:25rem;margin-inline:auto;padding:.85rem clamp(.75rem,3vw,1.5rem) 1rem}
+  .chat-page{display:flex;flex-direction:column;box-sizing:border-box;gap:.6rem;width:100%;height:calc(100dvh - 3.85rem);min-height:25rem;margin-inline:auto;padding:.85rem 0 1rem}
   .agent-controls,.composer-controls{flex:none;min-width:0;align-self:start}
   .agent-controls{padding-inline:.6rem}
   .responder-unavailable{font-size:.8rem;margin:.2rem 0;color:var(--tori-warning);line-height:1.35}
@@ -542,7 +545,10 @@
   .first-use :global(.first-use-action){margin-top:.28rem;background:var(--tori-primary);border-color:var(--tori-primary);color:var(--tori-on-primary)}
   .setup-required .thread :global(.vict-ai-empty),
   .chat-empty .thread :global(button[aria-label="Scroll to latest message"]){display:none}
-  .response-status{flex:none;color:var(--muted);font-size:.8rem;max-height:30dvh;overflow:auto;padding-inline:.75rem}
+  .response-status{flex:none;color:var(--muted);font-size:.8rem;padding-inline:.75rem;overflow-wrap:anywhere}
+  .thread :global(.vict-ai-messages){width:min(100%,52rem);margin-inline:auto;box-sizing:border-box;padding-inline:clamp(.75rem,3vw,1.5rem)}
+  .thread :global(.vict-ai-conversation > :is(.vict-ai-composer,:has(.vict-ai-composer))){width:min(calc(100% - 2rem),49rem);margin-inline:auto;box-sizing:border-box}
+  .thread :global([data-event-id$=':thinking'] .tool-evidence){max-height:none;overflow:visible;overscroll-behavior:auto}
   .response-details summary{color:var(--tori-muted-ink);cursor:pointer;padding:.25rem 0;font-size:.8rem}
   @supports(grid-template-rows:subgrid){
     .chat-page{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:0}
@@ -596,7 +602,7 @@
     .topbar .quick-controls{gap:.3rem}
     .mobile-switcher :global(button){gap:.3rem;min-height:2.35rem;padding-inline:.45rem}
     .quick-controls{flex:none}
-    .chat-page{padding:.55rem .55rem .6rem}
+    .chat-page{padding:.55rem 0 .6rem}
     .agent-controls,.composer-controls{padding-inline:.3rem}
     .thread :global(.vict-ai-messages){padding-inline:.65rem}
   }
