@@ -1,5 +1,6 @@
 """Generic workspace-extension toggle proof against an installed disposable Tori host."""
 import argparse
+from time import monotonic
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -32,6 +33,15 @@ def activation_write(route, output):
     output.append(route)
 
 
+def wait_for_hold(page, blocked):
+    # The button enters pending synchronously; Playwright's route callback can
+    # arrive in a later browser round trip.
+    deadline = monotonic() + 5
+    while not blocked and monotonic() < deadline:
+        page.wait_for_timeout(20)
+    assert len(blocked) == 1, f"Expected one held settings request, saw {len(blocked)}"
+
+
 def verify(page, bootstrap, title):
     loopback(bootstrap)
     page.goto(bootstrap)
@@ -60,6 +70,7 @@ def verify(page, bootstrap, title):
     off.press("Enter")
     expect(off).to_have_attribute("aria-disabled", "true")
     expect(page.get_by_text("Turning extension off…", exact=True)).to_be_visible()
+    wait_for_hold(page, blocked)
     page.keyboard.press("Enter")
     assert len(blocked) == 1, "Only one toggle request may be pending"
     blocked.pop().abort("failed")
@@ -69,7 +80,7 @@ def verify(page, bootstrap, title):
 
     off.press("Enter")
     expect(off).to_have_attribute("aria-disabled", "true")
-    assert len(blocked) == 1
+    wait_for_hold(page, blocked)
     blocked.pop().continue_()
     page.unroute(endpoint)
     expect(heading).to_have_text(original or "")

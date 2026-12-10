@@ -51,6 +51,7 @@ async function openSceneReviewExtension(host:WorkspaceExtensionHost,options:{que
   const inFlight=new Map<string,Run>();
   const draft=createSceneReviewDraft({
     store:draftStore,question:questionStore,...ports,
+    activationEpoch:()=>host.lifecycle.capture(extensionId)?.epoch,
     async start(sessionId,text,pin){
       const activation=host.lifecycle.capture(extensionId);
       if(!activation)throw Error('TORI_EXTENSION_UNAVAILABLE');
@@ -69,6 +70,7 @@ async function openSceneReviewExtension(host:WorkspaceExtensionHost,options:{que
     },
     stop:host.stopAgentTurn,getTurn:host.readAgentTurn,resultText:host.readTurnReply,
     async commitDraft(row){
+      if(host.lifecycle.capture(extensionId)?.epoch!==row.activationEpoch)throw Error('TORI_EXTENSION_ARTIFACT_UNAVAILABLE');
       const result=await artifacts.commitDraft(row);
       if(!result.ok)throw Error('TORI_EXTENSION_ARTIFACT_UNAVAILABLE');
       return result;

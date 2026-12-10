@@ -108,6 +108,7 @@
   });
   let modelUnavailableAt = $state<string>();
   let oversizedAt = $state<string>();
+  let sendUnavailableAt = $state<string>();
   let resetSignal = $state<symbol>();
   const sendAttempts = new Map<string, string>();
 
@@ -118,6 +119,7 @@
         onDraftChange?.(value);
       }
       if(oversizedAt===scopeKey)oversizedAt=undefined;
+      if(sendUnavailableAt===scopeKey)sendUnavailableAt=undefined;
     } else if (key === 'agentSelection' && typeof value === 'string' && value !== agentId &&
         !modelChanging && !selected?.projection.activeRunId && agents.some(item => item.id === value)) {
       onAgentChoice?.(value);
@@ -165,6 +167,7 @@
     const snapshot = selected?.projection;
     const occurrence = scopeKey;
     if (!host || !snapshot?.sessionId || pendingScopes.has(occurrence)) return denied;
+    if(actionId==='tori.conversation.send')sendUnavailableAt=undefined;
     const binding = { release: snapshot.release, sessionId: snapshot.sessionId, projectionRevision: snapshot.revision };
     let intent: NativeConversationRequest;
     let attempt: string | undefined;
@@ -192,6 +195,8 @@
         if(attempt!==undefined&&occurrence===scopeKey&&result?.code==='MODEL_CHOICE_UNAVAILABLE'){
           sendAttempts.delete(attempt);
           modelUnavailableAt=occurrence;
+        }else if(attempt!==undefined&&occurrence===scopeKey&&result?.code!=='BODY_TOO_LARGE'){
+          sendUnavailableAt=occurrence;
         }
         return denied;
       }
@@ -206,6 +211,7 @@
       if(intent.actionId==='tori.conversation.send' && occurrence===scopeKey && intent.modelChoice)onModelUsed?.(intent.modelChoice);
       return { ok: true };
     } catch {
+      if(attempt!==undefined&&occurrence===scopeKey)sendUnavailableAt=occurrence;
       return denied;
     } finally {
       pendingScopes.delete(occurrence);
@@ -254,6 +260,7 @@
     {#if unavailableConversationModel}<p role="alert">The model saved for this chat is unavailable. Choose another model or use the workspace default. Your draft stays here.</p>{/if}
     {#if modelUnavailableAt===scopeKey}<p role="alert">That model is no longer available for this message. Your draft is still here. Choose a model again, or use your default.</p>{/if}
     {#if oversizedAt===scopeKey}<p role="alert">This message is too large to send. Your draft is unchanged. Split it into smaller messages.</p>{/if}
+    {#if sendUnavailableAt===scopeKey}<p role="alert">Message not sent. Your draft is still here. Try again.</p>{/if}
     <div bind:this={conversationRoot} style="display:contents">
     <DocumentHost
       plan={selected.document.plan}

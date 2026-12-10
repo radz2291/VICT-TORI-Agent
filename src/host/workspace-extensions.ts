@@ -80,7 +80,7 @@ export async function openWorkspaceExtensions(options:Options){
           return options.startScopedAgentTurn(activation,...args);
         },
       });
-      function exact(kind:'route'|'ui',id:string,revision:string,module?:string){
+      function exact(kind:'route'|'ui'|'action',id:string,revision:string,module?:string){
         return row.snapshot.manifest.contributions.some(value=>value.kind===kind&&value.id===id&&value.revision===revision&&
           (module===undefined||value.module===module));
       }

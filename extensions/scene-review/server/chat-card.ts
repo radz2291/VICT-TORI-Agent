@@ -25,8 +25,9 @@ const registration:RegisteredChatCard=Object.freeze({extensionId:'tori.scene-rev
 function contract<T>(id:string,expected:string,parse:(input:unknown)=>T|undefined):Contract<T>{return {id,revision:'1',expected,
   parse(input){const value=parse(input);return value===undefined?{ok:false,issues:[{code:'TYPE',path:'$',message:'Invalid Scene Review card value.'}]}:{ok:true,value,issues:[]};}};}
 const record=(v:unknown)=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:undefined;
-const offerInput=contract(offer+'.input','A scene note',v=>{const r=record(v);return r&&Object.keys(r).length===1&&
-  typeof r.note==='string'&&r.note.trim()?{note:r.note}:undefined;});
+const offerInput={...contract(offer+'.input','A scene note',v=>{const r=record(v);return r&&Object.keys(r).length===1&&
+  typeof r.note==='string'&&r.note.trim()?{note:r.note}:undefined;}),
+  descriptiveJsonSchema:{type:'object',properties:{note:{type:'string'}},required:['note'],additionalProperties:false} as const};
 const offerOutput=contract(offer+'.result','The configured choice',registration.parseOffer);
 const answerInput=contract(answer+'.input','A scoped card choice',parseChatExtensionAnswer);
 const answerOutput=contract(answer+'.result','An owner answer receipt',v=>{const r=record(v);return r&&Object.keys(r).length===1&&

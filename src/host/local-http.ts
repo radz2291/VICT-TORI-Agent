@@ -593,12 +593,16 @@ export async function startLocalWorkspaceServer(options: {
             try{await port.inlineVersion(action.input);}
             catch{respond(res,409,{error:'INLINE_VERSION_REJECTED'});return;}
             break;
-          case 'native-conversation':
-            if (!port.dispatchInstalledConversation || !await port.dispatchInstalledConversation(action.request)) {
+          case 'native-conversation': {
+            let accepted: boolean;
+            try { accepted=!!port.dispatchInstalledConversation&&await port.dispatchInstalledConversation(action.request); }
+            catch { respond(res,409,{error:'CONVERSATION_ACTION_UNAVAILABLE'});return; }
+            if (!accepted) {
               respond(res, 409, { error: action.request.actionId==='tori.conversation.send'&&action.request.modelChoice ?
                 'MODEL_CHOICE_UNAVAILABLE' : 'CONVERSATION_ACTION_UNAVAILABLE' }); return;
             }
             break;
+          }
         }
         respond(res, 200, advertiseStage02(await port.read()));
         return;

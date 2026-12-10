@@ -15,7 +15,7 @@ def origin(url):
 def choose_review(page, url):
     origin(url)
     page.goto(url.split("#", 1)[0])
-    page.get_by_role("combobox", name="Open extension workspace", exact=True).click()
+    page.get_by_role("button", name="Open extension workspace", exact=True).click()
     page.get_by_role("option", name="Scene Review", exact=True).click()
     expect(page.locator(".chat-page")).to_have_count(0)
     page.get_by_role("textbox", name="Scene note").fill("Fictional scene: a lantern marks an empty harbor.")

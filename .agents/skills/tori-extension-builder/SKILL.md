@@ -16,6 +16,7 @@ Start at this repo's [AGENTS.md](../../../AGENTS.md), [STATE.md](../../../STATE.
 
 - [Daily Brief package](../../../extensions/daily-brief/README.md) shows Settings and chat dispatch, native schedule, workflow and immutable upgrade; [installed browser and guarded proof](../../../docs/evidence/02/installed-stage02-candidate.md) exercises those paths through Tori.
 - [Scheduled Job Check](../../../extensions/scheduled-job-check/README.md) shows narrow typed workspace metadata and a distinct native schedule.
+- [UI contribution authoring](references/ui-contributions.md) covers a workspace surface and a typed card in ordinary chat, including activation epochs.
 - [Stage 3 UI gate](../../../docs/stages/03-scene-review.md#gate-3-real-ui-extension-and-agent-turn-ui-required-for-stage-03-closure) defines standalone and agent-turn UI acceptance; the earlier built-in preview does not qualify as a package. Check current stage evidence before claiming those surfaces are supported.
 
 From the repository root with the Node version in the active evidence:
