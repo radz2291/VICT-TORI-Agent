@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -25,15 +25,18 @@ import type {WorkspaceView} from '../../src/browser/port.ts';
 const appId='tori.stage01-native-conversation';
 const proposalPrompt='Build a Film Practice Log extension with date, what I practiced, what worked, and next experiment.';
 const brief={slug:'film-practice-log',title:'Film Practice Log',description:'A fictional scene-practice journal.',fields:[
-  {name:'practicedDate',label:'Practice date',codec:'date',required:true},
+  {name:'practicedDate',label:'Practice date',codec:'date',required:true,role:'group-date'},
   {name:'practiced',label:'What I practiced',codec:'text',required:true},
   {name:'worked',label:'What worked and why',codec:'text',required:true},
-  {name:'nextExperiment',label:'Next experiment',codec:'text',required:true},
+  {name:'nextExperiment',label:'Next experiment',codec:'text',required:true,role:'next-step'},
   {name:'project',label:'Scene or project',codec:'text',required:false},
   {name:'sourceLink',label:'Source link',codec:'https',required:false},
 ]};
+const chatPrompt='Record this new fictional practice note in my Film Practice Log.';
 const savedFields={practicedDate:'2026-12-10',practiced:'Diffused blue light in a fictional scene.',
   worked:'Soft reflections gave the face room.',nextExperiment:'Move the source to the doorway.',project:'Fictional Lantern Test',sourceLink:'https://practice.example.invalid/reference'};
+const chatFields={...savedFields,practicedDate:'2026-12-11',practiced:'Tested a harder edge on the same fictional shot.',
+  nextExperiment:'Try a warmer bounce.'};
 const pin=(path:string)=>({path,digest:'sha256:'+createHash('sha256').update(readFileSync(path)).digest('hex')});
 const bin=(name:string)=>pin(execFileSync('which',[name],{encoding:'utf8'}).trim());
 const workerPolicy=()=>({
@@ -69,7 +72,7 @@ const workspace=(request:Request)=>json(request,'/api/workspace') as Promise<Wor
 const surface=async(request:Request,id:string)=>(await workspace(request)).extensionSurfaces?.find(x=>x.id===id);
 function recordRows(directory:string,extensionId:string){
   const store=new DatabaseSync(join(directory,'stage04-worker.sqlite'),{readOnly:true});
-  try{return store.prepare('SELECT record_id,payload,receipt FROM tori_worker_commit_v1 WHERE kind=? AND extension=? ORDER BY record_id')
+  try{return store.prepare('SELECT record_id,payload,binding,receipt FROM tori_worker_commit_v1 WHERE kind=? AND extension=? ORDER BY record_id')
     .all('artifact.append',extensionId);}
   finally{store.close();}
 }
@@ -89,6 +92,38 @@ async function submit(request:Request,route:string,action:string,note:typeof sav
   return {endpoint,body};
 }
 
+async function browserReview(app:Preview,kind:'install'|'rollback',candidateId:string,chromium:string){
+  const child=spawn('python',['test/host/stage04-generated-owner-click.py'],{stdio:['pipe','pipe','pipe']});
+  const errors:string[]=[],output:string[]=[];
+  child.stderr.on('data',chunk=>errors.push(chunk.toString()));
+  child.stdout.on('data',chunk=>output.push(chunk.toString()));
+  child.stdin.end(JSON.stringify({bootstrap:app.server.issueBootstrapUrl(),kind,candidateId,chromium}));
+  await new Promise<void>((resolve,reject)=>{
+    child.once('error',reject);
+    child.once('close',code=>code===0?resolve():reject(Error(errors.join('').split('\n').slice(-18).join('\n'))));
+  });
+  return JSON.parse(output.join(''));
+}
+async function nativeSend(request:Request,content:string){
+  const p=(await workspace(request)).nativeConversation!.projection;
+  await json(request,'/api/workspace',{action:'native-conversation',actionId:'tori.conversation.send',release:p.release,
+    projectionRevision:p.revision,sessionId:p.sessionId,requestId:randomUUID(),text:content});
+  return p;
+}
+async function approveTool(directory:string,action:string,operatorDecision:NonNullable<Parameters<SyntheticChatWriteOperator['bind']>[0]>|undefined){
+  const control=createSqliteAgentControlStores({path:join(directory,'switch-control.sqlite')});
+  try{
+    const approval=await until(async()=>(await control.approvals.listOpenApprovals()).find(x=>x.capabilityId===action));
+    assert.ok(operatorDecision);
+    const decision=await operatorDecision({approvalId:approval.approvalId,invocationId:approval.invocationId,
+      turnId:approval.turnId,argDigest:approval.argDigest,decision:'approved'});
+    assert.notEqual(decision.approverActorId,approval.actorId);
+    await until(async()=>(await control.invocations.getInvocation(approval.invocationId))?.status==='completed');
+    await until(async()=>(await control.turns.getTurn(approval.turnId))?.status==='completed');
+    return {approval,invocation:await control.invocations.getInvocation(approval.invocationId)};
+  }finally{control.close();}
+}
+
 test('real Builder produces a package; isolated preview qualifies it; exact owner approval installs it', {timeout:75_000},async()=>{
   const directory=mkdtempSync(join(tmpdir(),'tori-generated-operator-'));
   const previewDirectory=mkdtempSync(join(tmpdir(),'tori-generated-detached-'));
@@ -102,7 +137,8 @@ test('real Builder produces a package; isolated preview qualifies it; exact owne
   const evidence=new Map<string,string>();
   let restored:TrustedWorkspaceExtension[]=[];
   let expectedGrant:string|undefined,ownerApprovedOccurrence:number|undefined,revoked=false;
-  const options={directory,assetsDir:directory,vaultKey,workspaceExtensions:[builder],
+  const chromium=process.env.TORI_GENERATED_PROOF_CHROMIUM;
+  const options={directory,assetsDir:chromium?join(process.cwd(),'var/browser-build'):directory,vaultKey,workspaceExtensions:[builder],
     generatedChatCard:{actionId:builderAction,fixtureToolInput:{prompt:proposalPrompt,args:brief}},
     syntheticChatWriteOperator:{bind(fn:NonNullable<typeof operatorDecision>){operatorDecision=fn;}},
     stage04Activation:{occupantKey:'synthetic-generated-operator-review',approvalValidityMs:180_000,
@@ -121,9 +157,7 @@ test('real Builder produces a package; isolated preview qualifies it; exact owne
     const base=(await history(directory))[0]!;
     assert.equal(base.selectionRevision,1);
     assert.equal((await workspace(request)).extensionSurfaces?.length??0,0);
-    const p=(await workspace(request)).nativeConversation!.projection;
-    await json(request,'/api/workspace',{action:'native-conversation',actionId:'tori.conversation.send',release:p.release,
-      projectionRevision:p.revision,sessionId:p.sessionId,requestId:randomUUID(),text:proposalPrompt});
+    const p=await nativeSend(request,proposalPrompt);
     const stores=createSqliteAgentControlStores({path:join(directory,'switch-control.sqlite')});
     let candidate:Awaited<ReturnType<CandidateStaging['read']>>;
     try{
@@ -147,8 +181,13 @@ test('real Builder produces a package; isolated preview qualifies it; exact owne
     packetFiles=materializeCandidate(candidate,directory);
     expectedGrant=ids.action; // Host policy decides; not copied from requested privileges.
     const definition=createDeclarativeExtension({packet:candidate,materialized:packetFiles,workerPolicy:policy,
-      hasGrant({grant,activation}){return !revoked&&grant===expectedGrant&&activation.selectionOccurrence===ownerApprovedOccurrence;}});
+      history:{pageSize:10,canRead({extensionId,resource,activation}){
+        return extensionId===envelope.extensionId&&resource===ids.artifact&&activation.selectionOccurrence===ownerApprovedOccurrence;
+      }},
+      hasGrant({grant,activation}){return !revoked&&grant===expectedGrant&&activation.selectionOccurrence===ownerApprovedOccurrence;},
+      allowedRoute:r=>r.routeId==='stage02-generated-preview'&&r.providerId===OFFLINE_MODEL_PROVIDER&&r.modelId===OFFLINE_MODEL_ID});
     const detachedDefinition=createDeclarativeExtension({packet:candidate,materialized:packetFiles,workerPolicy:policy,
+      history:{pageSize:10,canRead({extensionId,resource}){return extensionId===envelope.extensionId&&resource===ids.artifact;}},
       hasGrant({grant}){return grant===expectedGrant;}});
     const ref={candidateId:envelope.candidateId,revision:envelope.revision,kind:'install'} as const;
     materials.set(ref.candidateId,{snapshot:{...envelope,kind:'install'},definition,packageDigest:packetFiles.snapshot.digest});
@@ -173,21 +212,50 @@ test('real Builder produces a package; isolated preview qualifies it; exact owne
     assert.equal((await history(directory)).length,1);
     await json(request,stage04OwnerReviewEndpoint,{id:staged.id,hash:'sha256:different'},409);
     const approval={id:staged.id,hash:staged.hash};
-    const published=await json(request,stage04OwnerReviewEndpoint,approval);
+    const published=chromium?await browserReview(running,'install',ref.candidateId,chromium):
+      await json(request,stage04OwnerReviewEndpoint,approval);
     assert.equal(published.status,'ready');
     ownerApprovedOccurrence=published.occurrence;
     assert.equal((await history(directory))[0]?.operationId,published.opId);
     assert.equal(recordRows(directory,envelope.extensionId).length,0,'preview row does not leak');
     const actual=await submit(request,ids.route,ids.action,savedFields);
-    const records=recordRows(directory,envelope.extensionId);
-    assert.equal(records.length,1);assert.deepEqual(JSON.parse(String(records[0]?.payload)),savedFields);
-    assert.notEqual(records[0]?.record_id,previewRecords[0]?.record_id);
+    const formRecords=recordRows(directory,envelope.extensionId);
+    assert.equal(formRecords.length,1);assert.deepEqual(JSON.parse(String(formRecords[0]?.payload)),savedFields);
+    assert.notEqual(formRecords[0]?.record_id,previewRecords[0]?.record_id);
+    assert.equal((await fetch(running.server.origin+actual.endpoint)).status,401);
+    await json(request,actual.endpoint,{...actual.body,command:{...actual.body.command,sessionId:'other-session'}},404);
+    const replay=await request(actual.endpoint,actual.body);
+    assert.ok([200,409].includes(replay.status),'exact retry may acknowledge or refuse but must not duplicate');
+    assert.deepEqual(recordRows(directory,envelope.extensionId),formRecords);
 
+    // Reopen the same workspace with the deterministic test model now
+    // emitting this installed extension's declared tool, not the Builder's.
+    restored=[definition];
+    const chatOptions={...options,generatedChatCard:{actionId:ids.action,fixtureToolInput:{prompt:chatPrompt,args:chatFields}}};
+    await running.close(); running=undefined;
+    running=await startStage02Preview(chatOptions);request=await client(running);
+    assert.equal((await history(directory))[0]?.selectionRevision,published.occurrence);
+    const sent=await nativeSend(request,chatPrompt);
+    assert.equal(sent.sessionId,p.sessionId);
+    const nativeChat=await approveTool(directory,ids.action,operatorDecision);
+    const records=recordRows(directory,envelope.extensionId);
+    assert.equal(records.length,2);
+    const chatRow=records.find(row=>row.record_id!==formRecords[0]?.record_id)!;
+    assert.deepEqual(JSON.parse(String(chatRow.payload)),chatFields);
+    const chatBinding=JSON.parse(String(chatRow.binding));
+    assert.equal(chatBinding.originSessionId,p.sessionId);
+    assert.equal(chatBinding.operationId,nativeChat.invocation?.idempotencyKey);
+    assert.equal(chatBinding.selection.occurrence,String(published.occurrence));
+    const acrossSessions=await surface(request,ids.route);assert.ok(acrossSessions);
+    const historyView=(await json(request,extensionSurfaceEndpoint(acrossSessions))).projection;
+    assert.equal(historyView.groupBy,'practicedDate');
+    assert.deepEqual(historyView.rows.map((row:{fields:unknown})=>row.fields),[chatFields,savedFields]);
+    assert.deepEqual(historyView.summary,[{label:'Distinct dates',value:'2'},
+      {label:'Next experiment',value:chatFields.nextExperiment}]);
     await command(request,'disable',{extensionId:envelope.extensionId});
     assert.equal(await surface(request,ids.route),undefined);
-    restored=[definition];
     await running.close(); running=undefined;
-    running=await startStage02Preview(options);request=await client(running);
+    running=await startStage02Preview(chatOptions);request=await client(running);
     assert.equal(await surface(request,ids.route),undefined);
     await command(request,'reenable',{extensionId:envelope.extensionId});
     const enabled=await surface(request,ids.route);assert.ok(enabled);
@@ -201,7 +269,8 @@ test('real Builder produces a package; isolated preview qualifies it; exact owne
       config:{},grants:[],dataTransition:{kind:'preserve'}},targetRelease:base.releaseVersion});
     evidence.set(rollback.candidateId,digest({target:base.releaseVersion,first:published.release,mode:'preserve-records'}));
     const returnPlan=await running.stage04!.propose(rollback);
-    await json(request,stage04OwnerReviewEndpoint,{id:returnPlan.id,hash:returnPlan.hash});
+    if(chromium)await browserReview(running,'rollback',rollback.candidateId,chromium);
+    else await json(request,stage04OwnerReviewEndpoint,{id:returnPlan.id,hash:returnPlan.hash});
     assert.equal((await history(directory))[0]?.reason,'rollback');
     assert.equal((await history(directory))[0]?.releaseVersion,base.releaseVersion);
     assert.equal(await surface(request,ids.route),undefined);

@@ -1,3 +1,4 @@
+import {selectedFormWrite,type ClaimedFormWrite} from './stage04-form-write.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {isDeepStrictEqual} from 'node:util';
 import { TREE_DELETE_ACTION,treeDeleteAuthoringContracts,treeDeleteContracts,type ArchivedTreeSelection,type createTreeDeleteBinding } from './branch-tree-owner-action.ts';
@@ -454,7 +455,7 @@ async function prepareMount(context:{
   const chatWrites=new AsyncLocalStorage<Readonly<{actionId:string;actorId:string;input:unknown;authority:ChatWriteAuthority}>>();
   const extensionMarker=Symbol('tori-native-extension-dispatch');
   const actions=new Set([...candidate.assembly.workflows.map(workflow=>workflow.actionId),...extensionAgentActions.map(row=>row.actionId)]);
-  type Wrapped=Readonly<{marker:symbol;request:NativeActionRequest;context:unknown}>;
+  type Wrapped=Readonly<{marker:symbol;request:NativeActionRequest;context:unknown;form?:ClaimedFormWrite}>;
   function isExtensionContext(context:unknown):context is Wrapped{
     return typeof context==='object'&&context!==null&&(context as Partial<Wrapped>).marker===extensionMarker;
   }
@@ -467,14 +468,20 @@ async function prepareMount(context:{
       if(isExtensionContext(context)){
         const request=context.request;
         if(!actions.has(request.actionId))return;
-        const scoped=chatWrites.getStore();
-        if(writeWorkflows.has(request.actionId)&&(!scoped||scoped.actionId!==request.actionId||
+        const scoped=chatWrites.getStore(),form=context.form;
+        const isChatRegistered=writeWorkflows.has(request.actionId);
+        // Chat registration does not remove the separately authenticated
+        // explicit form action. Neither origin can satisfy the other.
+        if(form&&scoped)return;
+        if(isChatRegistered&&!form&&(!scoped||scoped.actionId!==request.actionId||
           !isDeepStrictEqual(request.input,scoped.input)||!await scoped.authority.authorizes()))return;
         const actor=await extensions.authorizeDispatch({
-          request,context:context.context,selectionRevision,releaseVersion:extensionCandidate!.releaseVersion,
+          request,context:form?form.context:context.context,selectionRevision,releaseVersion:extensionCandidate!.releaseVersion,
         });
-        return actor&&(!writeWorkflows.has(request.actionId)||scoped?.actorId===actor.actor)&&
-          await stillAuthorized()?actor:undefined;
+        if(!actor||(!form&&isChatRegistered&&scoped?.actorId!==actor.actor)||!await stillAuthorized())return;
+        if(form&&(!await form.authorizes(request,{release:extensionCandidate!.releaseVersion,
+          occurrence:selectionRevision,actorId:actor.actor})||!await stillAuthorized()))return;
+        return actor;
       }
       return installed?.authorize(context as ConversationContext);
     }:installed?(value)=>installed.authorize(value as ConversationContext):()=>undefined,
@@ -490,7 +497,10 @@ async function prepareMount(context:{
     current:host.current,
     async dispatch(request:NativeActionRequest,context:unknown):Promise<NativeActionResult>{
       if(!actions.has(request.actionId))return {ok:false,code:'TORI_EXTENSION_ACTION_UNAVAILABLE',message:'Unavailable extension action.'};
-      return host.dispatch(request,{marker:extensionMarker,request,context});
+      const token=selectedFormWrite(context),form=token?.(request);
+      if(token&&!form)return {ok:false,code:'TORI_EXTENSION_ACTION_UNAVAILABLE',message:'Form dispatch is stale.'};
+      try{return await host.dispatch(request,{marker:extensionMarker,request,context,...(form?{form}:{})});}
+      finally{form?.close();}
     },
   });
   return {
