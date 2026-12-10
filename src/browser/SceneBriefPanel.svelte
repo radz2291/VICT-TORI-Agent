@@ -64,7 +64,7 @@
     if (forceFollow) followHead = true;
     head = next;
     if (followHead || !shown) shown = next;
-    if (!next.observing && observing) { observeEpoch += 1; }
+    if (next.observing !== observing) { observeEpoch += 1; cursor = next.observationCursor; }
     observing = next.observing;
     // The server's cursor is the starting point only when opening or toggling.
     // Refreshing the head may already see a later commit, but must not skip
@@ -101,7 +101,15 @@
         if (stopped || alive.signal.aborted || !observing || epoch !== observeEpoch) return;
         const result = await readSceneBriefChanges(artifactId, cursor, alive.signal);
         if (stopped || alive.signal.aborted || !observing || epoch !== observeEpoch) return;
-        if (result.outcome === 'denied') { refuseRead(); return; }
+        if (result.outcome === 'denied') {
+          // Pausing in another panel can deny the event stream without
+          // revoking the artifact read. Ask the read boundary before hiding it.
+          observeEpoch += 1;
+          observing = false;
+          if (!await readHead()) refuseRead();
+          else if (!observing) notice = 'Revision notices paused.';
+          return;
+        }
         if (result.outcome === 'ready') {
           cursor = Math.max(cursor, result.cursor);
           if (result.event && result.event.eventId !== lastEventId) {
@@ -192,7 +200,7 @@
       lastAttempt = undefined;
       if (intent.actionId === actions.save) {
         confirmingConflict = false;
-        if (await readHead(true, true)) notice = 'Saved revision ' + head?.headRevision + '.';
+        if (await readHead(true, true)) notice = 'Revision saved.';
         else if (!denied) problem = 'The save was accepted, but could not load the saved revision. Reopen the brief to check.';
       } else if (typeof result.enabled === 'boolean' && typeof result.cursor === 'number') {
         observeEpoch += 1;
