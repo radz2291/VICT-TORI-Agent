@@ -131,6 +131,10 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     async commitChatAnswer(input,nativeRunId){return await chatCards?.commitAnswer(input,nativeRunId)??{accepted:false};},
     async authorizeChatAnswer(args){return chatCards?.authorizeAnswer(args);},
     async recordChatOffer(args){return await chatCards?.recordOffer(args)??false;},
+  }).catch(error=>{
+    // Registration can refuse before the usual coordinator shutdown is installed.
+    try{journal.close();}finally{try{durable.close();}finally{vaultKey.fill(0);}}
+    throw error;
   });
   if(extensionUi.cards.length)chatCards=createChatExtensionCards({
     storePath:join(input.directory,'chat-extension-cards.sqlite'),lifecycle:extensionUi.lifecycle,registrations:extensionUi.cards,
