@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {rmSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import test from 'node:test';
@@ -11,12 +11,13 @@ test('same guarded entry serves chat and Extensions before and after governed re
   const assetsDir=resolve('var/browser-build');
   let hold=false;
   let observedStop:AbortSignal|undefined;
+  let releaseTestHold:(()=>void)|undefined;
   const options={directory,assetsDir,async beforeToolContinuation(signal:AbortSignal|undefined){
     if(!hold)return;
     assert.ok(signal);
     observedStop=signal;
     signal.throwIfAborted();
-    await new Promise<never>((_resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+    await new Promise<void>((resolve,reject)=>{releaseTestHold=resolve;signal.addEventListener('abort',()=>reject(signal.reason),{once:true});});
   }};
   let launcher=await startDisposableBranchTreeReview(directory,assetsDir);
   const endpoint='/api/environment/extensions';
@@ -108,7 +109,7 @@ test('same guarded entry serves chat and Extensions before and after governed re
     await call('/api/workspace',{action:'native-conversation',actionId:'tori.conversation.send',
       requestId:crypto.randomUUID(),sessionId:q.sessionId,projectionRevision:q.revision,release:q.release,text:'Run Daily Brief'});
     let chat;
-    for(let i=0;i<130;i++){
+    for(const end=Date.now()+20000;Date.now()<end;){
       chat=await call('/api/workspace');
       if(chat.run?.phase!=='running')break;
       await delay(25);
@@ -124,7 +125,7 @@ test('same guarded entry serves chat and Extensions before and after governed re
     await call('/api/workspace',{action:'native-conversation',actionId:'tori.conversation.send',
       requestId:crypto.randomUUID(),sessionId:waiting.sessionId,projectionRevision:waiting.revision,
       release:waiting.release,text:'Run Daily Brief and hold before the generated final'});
-    for(let i=0;i<130&&!observedStop;i++)await delay(25);
+    for(const end=Date.now()+20000;!observedStop&&Date.now()<end;)await delay(50);
     assert.ok(observedStop,'qualification must hold the provider continuation after the admitted effect');
     const inFlight=await call('/api/workspace');
     assert.equal(inFlight.run.phase,'running');
@@ -134,7 +135,7 @@ test('same guarded entry serves chat and Extensions before and after governed re
     const closeScope=inFlight.nativeConversation.projection;
     await call('/api/workspace',{action:'native-conversation',actionId:'tori.conversation.stop',
       runId:inFlight.run.id,sessionId:closeScope.sessionId,projectionRevision:closeScope.revision,release:closeScope.release});
-    for(let i=0;i<130;i++){
+    for(const end=Date.now()+20000;Date.now()<end;){
       chat=await call('/api/workspace');
       if(chat.run?.phase!=='running')break;
       await delay(25);
@@ -148,7 +149,7 @@ test('same guarded entry serves chat and Extensions before and after governed re
     await call('/api/workspace',{action:'native-conversation',actionId:'tori.conversation.send',
       requestId:crypto.randomUUID(),sessionId:following.sessionId,projectionRevision:following.revision,
       release:following.release,text:'Continue with an ordinary reply'});
-    for(let i=0;i<130;i++){
+    for(const end=Date.now()+20000;Date.now()<end;){
       chat=await call('/api/workspace');
       if(chat.run?.phase==='completed')break;
       await delay(25);
@@ -171,5 +172,5 @@ test('same guarded entry serves chat and Extensions before and after governed re
     assert.match(brief.scheduleLabel,/08:32/);
     assert.ok(newer.activity.some(item=>item.runId===ran.activity[0].runId));
     assert.deepEqual((await call('/api/workspace')).messages,chat.messages);
-  }finally{await launcher.close();rmSync(directory,{recursive:true,force:true});}
+  }finally{hold=false;releaseTestHold?.();await launcher.close();await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
 });

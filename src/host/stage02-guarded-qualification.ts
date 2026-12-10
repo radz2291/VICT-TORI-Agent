@@ -1,4 +1,4 @@
-import {rmSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import {createDisposableBranchTreeReviewDirectory,startDisposableBranchTreeReview,GENERATED_GUARDED_PROVIDER_ROUTE} from './dedicated-branch-tree-launcher.ts';
 import {openStage02Coordinator,generatedStage02ModelAdapter} from './stage02-preview.ts';
 
@@ -28,7 +28,7 @@ export function startGeneratedGuardedStage02(input:{directory:string;assetsDir:s
                 await unexpected.close();
                 throw new Error('TORI_GUARDED_CANDIDATE_UNEXPECTEDLY_MOUNTED');
               }catch(error){if(!captured||(error as Error).message!=='TORI_DEDICATED_DELETE_UNAVAILABLE')throw error;}
-            }finally{rmSync(scratch,{recursive:true,force:true});}
+            }finally{await rm(scratch,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
           },
         }});
         try{

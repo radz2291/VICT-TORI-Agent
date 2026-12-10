@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createDedicatedMastraStore,MastraThreadCoordinator,MastraProductAgent,type MastraProductAgentConfig} from '@victframework/mastra';
@@ -57,5 +58,5 @@ export async function summarizeInStage02Model(
     return {text:answer.text};
       }finally{await product.flush();}
     }finally{await isolated.close();}
-  }finally{rmSync(directory,{recursive:true,force:true});}
+  }finally{await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
 }

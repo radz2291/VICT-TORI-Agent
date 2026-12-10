@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
+import {mkdirSync,mkdtempSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -15,7 +16,7 @@ test('installed Stage 2 endpoints select and run both examples with chat, clock 
   let fixed=new Date('2026-12-10T00:28:00.000Z');
   const options={directory:dir,assetsDir,vaultKey:new Uint8Array(32).fill(7),now:()=>fixed};
   let app=await startStage02Preview(options);
-  t.after(async()=>{await app.close();rmSync(dir,{recursive:true,force:true});});
+  t.after(async()=>{await app.close();await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:75});});
   const endpoint='/api/environment/extensions';
   assert.equal((await fetch(app.server.origin+endpoint)).status,401);
   const login=async()=>{

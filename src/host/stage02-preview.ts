@@ -1,6 +1,7 @@
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
+import {mkdtempSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createInMemoryStores,createRuntime,readDescriptionActivation,readDescriptionDefault,authenticatedActorContext,type ActorScope} from '@victframework/runtime';
@@ -187,7 +188,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       authorizeDispatch:dispatch.authorizeDispatch,
       async prepareWorkflows(build){
         const stores=mounted?createSqliteStores({path:join(input.directory,'runs-'+mounted.releaseVersion+'.sqlite')}):createInMemoryStores();
-        const release=()=>('close' in stores?stores.close():undefined);
+        const release=()=>('dispose' in stores?stores.dispose():undefined);
         try{
           const workflows=[];
           for(const declaration of build.candidate.assembly.workflows){
@@ -207,7 +208,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
               const structure=await readDescriptionActivation(stores.catalog,version);
               return structure&&{graphId:structure.graphId,activationVersion:version,structure};
             }}};
-        }catch(error){release();throw error;}
+        }catch(error){await release();throw error;}
       },
     };
   }
@@ -292,7 +293,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
           rendererIdentity:manifest.renderer.id+'@'+manifest.renderer.revision,
           dataAdapterIdentity:manifest.dataAdapter.id+'@'+manifest.dataAdapter.revision,componentRegistryIdentity:'tori.preview.registry@1'},
           lockDigest:(await assemble(enabled)).contributionSetDigest};
-      }finally{key.fill(0);rmSync(sandbox,{recursive:true,force:true});}
+      }finally{key.fill(0);await rm(sandbox,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
     },
     mount,
     async project(selection){
