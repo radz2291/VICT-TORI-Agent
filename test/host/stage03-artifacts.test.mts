@@ -4,6 +4,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
+import {Worker} from 'node:worker_threads';
 import {openSceneArtifactStore} from '../../src/workspace/scene-artifacts.ts';
 
 const scope={actorId:'owner',workspaceId:'review',sessionId:'scene'};
@@ -15,6 +16,7 @@ function create(store:ReturnType<typeof openSceneArtifactStore>){
   if(!r.ok)throw new Error(r.code);
   return r.artifactId;
 }
+const artifactModuleUrl=new URL('../../src/workspace/scene-artifacts.ts',import.meta.url).href;
 function fixture(t:TestContext){
   const path=mkdtempSync(join(tmpdir(),'tori-scene-artifact-'));
   t.after(()=>rmSync(path,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
@@ -103,4 +105,38 @@ test('opt-in observers only see committed latest events after their floor and ca
     assert.deepEqual(db.changes(scope,id,0),{ok:true,cursor:4});
     assert.deepEqual(db.changes(scope,id,999),bad('ARTIFACT_INVALID'));
   }finally{db.close();}
+});
+
+test('two gated worker connections contending on the same base can commit only one new revision',async t=>{
+  const path=fixture(t);
+  const store=openSceneArtifactStore(path);
+  const id=create(store);
+  const latch=new SharedArrayBuffer(8);
+  const gate=new Int32Array(latch);
+  const siblings=['A','B'].map(which=>new Worker(new URL('data:text/javascript,'+encodeURIComponent(
+    "import {parentPort,workerData} from 'node:worker_threads';"+
+    "(async()=>{const {openSceneArtifactStore}=await import(workerData.module);"+
+    "const db=openSceneArtifactStore(workerData.path);const state=new Int32Array(workerData.latch);"+
+    "try{const baseline=db.read(workerData.scope,workerData.id);if(!baseline.ok||baseline.artifact.revision!==1)throw Error('unexpected base');"+
+    "parentPort.postMessage('ready');if(Atomics.wait(state,0,0,5000)==='timed-out')throw Error('race not released');"+
+    "parentPort.postMessage(db.save(workerData.scope,{artifactId:workerData.id,baseRevision:1,content:workerData.which,"+
+    "requestId:'race-'+workerData.which},'native-'+workerData.which));}finally{db.close();}})().catch(error=>{throw error;});")),
+    {workerData:{module:artifactModuleUrl,path,id,scope,which,latch}}));
+  try{
+    let waiting=0;
+    const results=await Promise.all(siblings.map(worker=>new Promise<{ok:boolean;code?:string;revision?:number}>((resolve,reject)=>{
+      worker.on('error',reject);
+      worker.on('exit',code=>{if(code!==0)reject(Error('race worker exited '+code));});
+      worker.on('message',value=>{
+        if(value==='ready'){
+          if(++waiting===2){Atomics.store(gate,0,1);Atomics.notify(gate,0);}
+        }else resolve(value);
+      });
+    })));
+    assert.equal(results.filter(r=>r.ok&&r.revision===2).length,1);
+    assert.equal(results.filter(r=>!r.ok&&r.code==='ARTIFACT_CONFLICT').length,1);
+    const head=store.read(scope,id);
+    assert(head.ok);
+    assert.deepEqual(head.artifact.history.map(r=>r.revision),[2,1]);
+  }finally{await Promise.all(siblings.map(w=>w.terminate()));store.close();}
 });
