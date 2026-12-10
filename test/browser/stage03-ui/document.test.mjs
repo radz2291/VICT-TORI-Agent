@@ -4,11 +4,19 @@ import test from 'node:test';
 import { compile } from 'svelte/compiler';
 import { compileUiDocument, defaultSemanticElementCatalog } from '@victframework/ui';
 import { parse } from 'yaml';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 
-// The checked-in archive contains these descriptor sources. Import the stock
-// descriptors directly in Node (the renderer barrel also imports Svelte leaves).
-const uiSvelteEntry = import.meta.resolve('@victframework/ui-svelte');
-const { b1CatalogDescriptors } = await import(new URL('./catalog/components/descriptors.ts', uiSvelteEntry));
+// Load stock descriptors from the installed, pinned archive without loading
+// its Svelte leaves or asking Node to strip TypeScript inside node_modules.
+const entry = import.meta.resolve('@victframework/ui-svelte');
+const descriptors = await build({
+  entryPoints: [fileURLToPath(new URL('./catalog/components/descriptors.ts', entry))],
+  write: false, bundle: true, format: 'esm',
+});
+const { b1CatalogDescriptors } = await import(
+  'data:text/javascript;base64,' + Buffer.from(descriptors.outputFiles[0].contents).toString('base64')
+);
 const declarationUrl = new URL('../../../declaration/declarations/scene-review-ui.yaml', import.meta.url);
 
 test('Scene Review declaration compiles against pinned stock catalog and typed fields', async () => {
