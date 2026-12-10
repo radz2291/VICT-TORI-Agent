@@ -12,11 +12,11 @@ The accepted Stage 00 architecture and original six amendments are recorded in [
 - The [limits audit](docs/evidence/01/limits-audit.md) traces current VICT and Mastra ceilings. The cancellation-only regression completed 66 tool calls. The first native inline input change passed the server and adapter checks in [VICT PR #6](https://github.com/radz2291/vict-02/pull/6). Tori's installed-path qualification is part of Stage 01.
 - Framework baseline is [VICT CF03 at 4bfac02691539cb9f02aef3b7753a1030e99b2cf](https://github.com/radz2291/vict-02/commit/4bfac02691539cb9f02aef3b7753a1030e99b2cf). Exact pack integrity and reproduction commands live in the [evidence record](docs/evidence/00/README.md).
 
-## Stage 01 owner review follow-up (10 December 2026 MYT)
+## Stage 01 release (10 December 2026 MYT)
 
-The [final Stage 01 local review candidate](docs/evidence/01/owner-review-ordered-trace.md) passed the ordered live ChatGPT and GLM checks as well as the owner diagnostic lifecycle and forced disconnect recovery. The final workspace was reopened with both saved traces. Owner review remains pending; Stage 02 is held. The earlier package qualification stays recorded separately.
+Owner authorized closure, push and merge without another review. The [final live and recovery proof](docs/evidence/01/owner-review-ordered-trace.md) and [combined revision evidence](docs/evidence/01/combined-live-review.md) cover the reviewed scope: provider settings, agent/chat management, message versions, private ordered Thinking, and interruption recovery. The App Map redesign, production deployment, and Stage 02 are out of scope.
 
-## Earlier Stage 01 qualification
+## Earlier Stage 01 core qualification (historical)
 
 Exact Tori candidate 760dee1 on MyTingkap passed clean Windows and Linux x64 installation and full regression (98 Windows passes; 97 Linux passes plus one Windows-only skip). See the [current checklist](docs/evidence/01/stage01-checklist.md).
 
