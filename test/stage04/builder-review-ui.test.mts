@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createSqliteAgentControlStores} from '@victframework/store-sqlite';
 import type {SyntheticChatWriteOperator} from '../../src/host/stage04-chat-write.ts';
@@ -22,7 +23,7 @@ test('real Chromium Builder chat to exact read-only preview to explicit native S
   const prompt='Build a Film Practice Log with a date, a lesson and what to try next.';
   const completed:any[]=[];
   const app=await startStage04BuilderWorkspace({assetsDir:resolve('var/browser-build'),workerPolicy,
-    authorPolicy:{wallMs:10000,messageBytes:524288},packageSetDigest,historyPageSize:2,reviewValidityMs:100000,
+    authorPolicy:{wallMs:10000,messageBytes:524288},packageSetDigest,historyPageSize:2,reviewValidityMs:100000,interactivePreviewValidityMs:30000,
     offlineChat:{prompt,args:{title:'Film Practice Log',slug:'film-practice-log',description:'A fictional practice workspace.',
       fields:[{name:'day',label:'Practice date',codec:'date',required:true,role:'group-date'},
         {name:'lesson',label:'Lesson',codec:'text',required:true},{name:'next',label:'Next experiment',codec:'text',required:true,role:'next-step'}]}},
@@ -55,6 +56,11 @@ test('real Chromium Builder chat to exact read-only preview to explicit native S
     assert.notEqual(approval.approverActorId,a.actorId);
     await browser;
     assert.equal(completed.length,1);
+    const durable=new DatabaseSync(join(app.directory,'stage04-worker.sqlite'),{readOnly:true});
+    try{
+      assert.equal(durable.prepare("SELECT count(*) AS n FROM tori_worker_commit_v1 WHERE kind='artifact.append'").get()?.n,0,
+        'preview records must not appear in the newly selected workspace');
+    }finally{durable.close();}
     assert.equal((await app.inspection())?.layers.installed.state,'current');
   }finally{if(child.exitCode===null)child.kill('SIGKILL');ctl.close();await app.close();}
 });

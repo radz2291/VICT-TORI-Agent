@@ -5,8 +5,9 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {defineContract} from '@victframework/sdk';
 import type {NativeWorkspaceChatTool} from '../../src/host/native-fixture.ts';
-import type {ExtensionActivation,TrustedWorkspaceExtension} from '../../src/extensions/ui-contract.ts';
+import type {ExtensionActivation,ExtensionSurfaceResponse,TrustedWorkspaceExtension} from '../../src/extensions/ui-contract.ts';
 import {parseBrief} from '../../src/stage04/builder/author.mjs';
+import {parsePreviewCommand,type PreviewCommand} from '../../src/stage04/builder/interactive.ts';
 import {builderReviewView,builderSurface,isBuilderCandidate,openBuilderHandoffs,validCandidateId,type BuilderCandidate} from '../../src/stage04/builder/handoff.ts';
 import {runNativeAuthor,CandidateStaging} from '../../src/stage04/builder/staging.mjs';
 import {Stage04WorkerBroker} from '../../src/stage04/worker/broker.mjs';
@@ -41,6 +42,8 @@ const epoch=(a:ExtensionActivation)=>JSON.stringify([a.releaseVersion,a.selectio
 export function openBuilder(options:Readonly<{
   workerPolicy:Parameters<typeof runStage04Worker>[0]['policy'];authorPolicy:{wallMs:number;messageBytes:number};
   packageSetDigest:string;allowedRoute:NativeWorkspaceChatTool['modelRouteSupported'];onReceipt?:(receipt:unknown)=>void;
+  previewForm?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},
+    command:PreviewCommand,authorizes:()=>boolean)=>Promise<ExtensionSurfaceResponse>;
   /** Trusted integration; must verify detached evidence and prepare a native proposal only. */
   prepareOwnerReview?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},signal:AbortSignal)=>
     Promise<Readonly<{id:string;candidateId:string;revision:string;kind:'install'|'rollback'}>|undefined>;
@@ -64,7 +67,8 @@ export function openBuilder(options:Readonly<{
         if(!row)return;
         const packet=stages.read(scope,row.candidateId,row.revision,()=>current()?'allow':'stale');
         const shown=packet&&builderReviewView(packet,row);
-        return current()?shown:undefined;
+        if(current()&&shown)return {...shown,canTry:!!options.previewForm&&
+          shown.base.release===a.releaseVersion&&shown.base.occurrence===a.selectionOccurrence};
       }
       async function allowed(scope:Scope){
         const s=scope.subject;
@@ -108,7 +112,16 @@ export function openBuilder(options:Readonly<{
         },
       };
       return {documents:[],surfaces:[{id:builderSurface,revision,title:'Extension Builder',async handle(request){
-          if(request.method!=='GET'||request.tail||[...request.query.keys()].some(k=>k!=='candidate')||
+          if(request.method==='POST'){
+            const cmd=parsePreviewCommand(request.command);
+            if(!cmd||request.tail||request.query.size||!options.previewForm)return {status:404,body:{code:'UNAVAILABLE'}};
+            const staged=await readPreview(request.sessionId,cmd.candidateId);
+            if(!staged?.canTry||!host.lifecycle.isCurrent(request.activation))return {status:404,body:{code:'UNAVAILABLE'}};
+            const candidate={candidateId:staged.candidateId,revision:staged.revision,treeDigest:staged.treeDigest};
+            const current=()=>host.lifecycle.isCurrent(request.activation);
+            return options.previewForm(candidate,principal(request.sessionId),cmd,current);
+          }
+          if(request.tail||[...request.query.keys()].some(k=>k!=='candidate')||
             request.query.getAll('candidate').length>1)return {status:404,body:{code:'UNAVAILABLE'}};
           const candidate=request.query.get('candidate');
           if(candidate!==null&&!validCandidateId(candidate))return {status:404,body:{code:'UNAVAILABLE'}};

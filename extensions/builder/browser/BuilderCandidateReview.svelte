@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { Button, VitApp } from '@victframework/ui-svelte';
   import { createComponentRegistry } from '@victframework/application/renderer';
   import { extensionSurfaceEndpoint, parseExtensionActivation, sameExtensionActivation,
-    type WorkspaceExtensionSurface } from '../../../src/extensions/ui-contract';
+    type WorkspaceExtensionSurface,type NativeFormSurfaceView } from '../../../src/extensions/ui-contract';
   import type { BuilderReviewView } from '../../../src/stage04/builder/handoff';
   import { stage04ReviewFragment, parseStage04ReviewId } from '../../../src/stage04/operator/owner-port';
 
@@ -14,6 +15,52 @@
   const stock=createComponentRegistry('tori.builder.preview.stock-only','1');
   const refuse=async()=>({ok:false,code:'READ_ONLY_PREVIEW'});
   const stay=()=>{};
+  type Trial={owner:WorkspaceExtensionSurface;candidateId:string;previewId:string;expiresAt:number;form:NativeFormSurfaceView};
+  let trial=$state.raw<Trial>();
+  let trying=$state(false);
+  let trialMessage=$state('');
+  let active=true;
+  async function action(target:WorkspaceExtensionSurface,command:unknown,keepalive=false){
+    return fetch(extensionSurfaceEndpoint(target),{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+      keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({activation:target.activation,command})});
+  }
+  async function startTrial(){
+    const selected=surface,candidateId=review?.candidateId;
+    if(!review?.canTry||!candidateId||trying||trial)return;
+    trying=true;trialMessage='';
+    try{
+      const response=await action(selected,{kind:'try-form',candidateId});
+      const body=await response.json();
+      if(!response.ok||!body.form||!parseStage04ReviewId(body.previewId)||!Number.isFinite(body.expiresAt))
+        throw Error('Trial unavailable');
+      if(!active||surface.id!==selected.id||!sameExtensionActivation(surface.activation,selected.activation)){
+        await action(selected,{kind:'close-form',candidateId,previewId:body.previewId},true);return;
+      }
+      trial={owner:selected,candidateId,previewId:body.previewId,expiresAt:body.expiresAt,form:body.form};
+    }catch{if(active)trialMessage='Could not open the isolated test form.';}
+    finally{if(active)trying=false;}
+  }
+  async function closeTrial(){
+    const t=trial;trial=undefined;
+    if(!t)return;
+    try{await action(t.owner,{kind:'close-form',candidateId:t.candidateId,previewId:t.previewId},true);}
+    catch{/* The host expiry or workspace close also discards every trial. */}
+  }
+  async function saveTrial(actionId:string,input:unknown){
+    const t=trial;
+    if(!t||Date.now()>=t.expiresAt){trialMessage='This test form expired. Close it and try again.';return {ok:false,code:'DATA_UNAUTHORIZED'};}
+    try{
+      const r=await action(t.owner,{kind:'save-form',candidateId:t.candidateId,previewId:t.previewId,requestId:crypto.randomUUID(),actionId,input});
+      const reply=await r.json();
+      if(trial!==t)return {ok:false,code:'DATA_UNAUTHORIZED'};
+      if(r.ok&&reply.ok===true)return {ok:true};
+      if(r.status===422&&reply.code==='CONTRACT_REJECTED')return {ok:false,code:'CONTRACT_REJECTED'};
+    }catch{/* Do not claim a save after losing the detached session. */}
+    trialMessage='This test form is unavailable. Close it and try again.';
+    return {ok:false,code:'DATA_UNAUTHORIZED'};
+  }
+  onDestroy(()=>{active=false;void closeTrial();});
+
   $effect(()=>{
     const selected=surface, id=initialArtifactId;
     void sessionId; void refresh;
@@ -50,17 +97,30 @@
       <dt>Candidate</dt><dd>Revision {review.revision} · <code>{review.treeDigest}</code></dd>
     </dl>
     {#if parseStage04ReviewId(review.reviewId)}
-      <p><a href={stage04ReviewFragment+review.reviewId}>Open installation review in Settings</a></p>
+      <p><a href={stage04ReviewFragment+review.reviewId} onclick={()=>void closeTrial()}>Open installation review in Settings</a></p>
     {:else}
       <p role="status">Installation review is not ready for this candidate.</p>
       <Button label="Refresh review status" variant="secondary" onclick={()=>refresh++} />
     {/if}
     <details><summary>Inspect the generated declaration</summary><pre>{review.declaration}</pre></details>
-    <section aria-label="Read-only stock preview">
-      <h3>Stock preview</h3>
-      <p>Inspect the generated form here. This preview cannot save or install anything.</p>
-      <VitApp plan={review.preview.plan} path={review.preview.path} registry={stock} dispatch={refuse} navigate={stay} />
-    </section>
+    {#if trialMessage}<p role="status">{trialMessage}</p>{/if}
+    {#if trial}
+      <section aria-label="Interactive isolated form">
+        <h3>Test form</h3>
+        <p>Use fictional entries. Test saves stay here and are never installed or moved into the real log.</p>
+        <Button label="Close test form" variant="secondary" onclick={()=>void closeTrial()} />
+        <VitApp plan={trial.form.plan} path={trial.form.path} registry={stock} dispatch={saveTrial} navigate={stay} />
+      </section>
+    {:else}
+      <section aria-label="Read-only stock preview">
+        <h3>Stock preview</h3>
+        <p>Inspect the generated form here. This view cannot save or install anything.</p>
+        {#if review.canTry}
+          <Button label={trying?'Opening test form…':'Try form'} variant="secondary" disabled={trying} onclick={()=>void startTrial()} />
+        {/if}
+        <VitApp plan={review.preview.plan} path={review.preview.path} registry={stock} dispatch={refuse} navigate={stay} />
+      </section>
+    {/if}
   </section>
 {:else}
   <p>No prepared candidate in this chat yet.</p>

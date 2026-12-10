@@ -24,6 +24,47 @@ with sync_playwright() as pw:
     assert projection["preview"]["plan"]["actions"]
     expect(page.get_by_role("region", name="Read-only stock preview")).to_be_visible()
     expect(page.get_by_label("Practice date", exact=False)).to_be_visible()
+
+    endpoint = opened.value.url.split("?", 1)[0]
+    activation = opened.value.json()["activation"]
+    try_button = page.get_by_role("button", name="Try form", exact=True)
+    with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as started:
+        try_button.press("Enter")
+    trial = started.value.json()
+    assert started.value.status == 200 and trial["ok"] and "form" in trial
+    assert not any(k in trial for k in ("origin", "bootstrap", "cookie", "url"))
+    activate = trial["previewId"]
+    stage = trial["form"]["plan"]["actions"]
+    assert stage.keys() == projection["preview"]["plan"]["actions"].keys()
+    pane = page.get_by_role("region", name="Interactive isolated form")
+    expect(pane).to_be_visible()
+    pane.get_by_label("Practice date", exact=False).fill("2026-11-18")
+    pane.get_by_label("Lesson", exact=False).fill("This fictional note must never be installed.")
+    pane.get_by_label("Next experiment", exact=False).fill("Test a new angle.")
+    with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as saved:
+        pane.get_by_test_id("form-submit").press("Enter")
+    assert saved.value.status == 200, saved.value.text()
+    expect(pane.get_by_test_id("action-success")).not_to_be_empty()
+    body = saved.value.request.post_data_json
+    assert body["command"]["previewId"] == activate
+    def post(payload):
+        return page.context.request.post(endpoint, headers={"origin": cfg["origin"]}, data=payload)
+    assert post(body).status == 409
+    forged = {**body, "command": {**body["command"], "actionId": "other.save"}}
+    assert post(forged).status == 404
+    bad_scope = {**body, "command": {**body["command"], "candidateId": "f" * 32}}
+    assert post(bad_scope).status == 404
+    new_browser_context = browser.new_context()
+    assert new_browser_context.request.post(endpoint, headers={"origin": cfg["origin"]}, data=body).status == 401
+    new_browser_context.close()
+    with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as closed:
+        pane.get_by_role("button", name="Close test form", exact=True).press("Enter")
+    assert closed.value.status == 200
+    assert post(body).status == 409
+    with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as restarted:
+        page.get_by_role("button", name="Try form", exact=True).press("Enter")
+    assert restarted.value.json()["previewId"] != activate
+    expect(page.get_by_role("region", name="Interactive isolated form").get_by_label("Lesson", exact=False)).to_have_value("")
     review_link = page.get_by_role("link", name="Open installation review in Settings", exact=True)
     expect(review_link).to_be_visible(timeout=15000)
     assert review_link.get_attribute("href") == "#extensions-review/" + projection["reviewId"]
@@ -44,4 +85,10 @@ with sync_playwright() as pw:
     assert decision.value.json()["status"] == "ready"
     assert decision.value.json()["occurrence"] > projection["base"]["occurrence"]
     expect(page.get_by_text("Extension installed.", exact=True)).to_be_visible()
+    # The explicit selection invalidates the old Builder activation/preview.
+    assert post(body).status in (404, 409)
+    page.get_by_role("button", name="Back to chat", exact=True).press("Enter")
+    page.get_by_label("Open extension workspace").press("Enter")
+    page.get_by_role("option", name="Film Practice Log", exact=True).click()
+    expect(page.get_by_role("region", name="Saved records").get_by_text("No saved records yet.", exact=True)).to_be_visible()
     browser.close()
