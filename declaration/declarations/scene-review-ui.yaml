@@ -10,7 +10,7 @@ documents:
         kind: element
         tag: div
         classes: [tori-scene-run]
-        children: [start-section, run-status, question-section, stop-section]
+        children: [start-section, run-status, question-section]
       start-section:
         id: start-section
         kind: conditional
@@ -164,32 +164,6 @@ documents:
                 optionId:
                   type: ref
                   path: state.optionId
-      stop-section:
-        id: stop-section
-        kind: conditional
-        branches:
-          - when: show-stop
-            children: [stop-button]
-      stop-button:
-        id: stop-button
-        kind: component
-        definitionId: vict.catalog.button
-        revision: "1"
-        props:
-          label:
-            type: literal
-            value: Stop review
-          disabled:
-            type: ref
-            path: state.stopDisabled
-        outputs:
-          press:
-            invokeAction:
-              actionId: tori.scene-review.stop
-              input:
-                runId:
-                  type: ref
-                  path: view.runId
     localState:
       startVisible:
         key: startVisible
@@ -207,10 +181,6 @@ documents:
         key: questionVisible
         type: boolean
         initial: false
-      stopVisible:
-        key: stopVisible
-        type: boolean
-        initial: false
       optionId:
         key: optionId
         type: string
@@ -221,10 +191,6 @@ documents:
         initial: true
       answerDisabled:
         key: answerDisabled
-        type: boolean
-        initial: true
-      stopDisabled:
-        key: stopDisabled
         type: boolean
         initial: true
     conditions:
@@ -240,12 +206,6 @@ documents:
         when:
           type: ref
           path: state.questionVisible
-      show-stop:
-        id: show-stop
-        kind: localState
-        when:
-          type: ref
-          path: state.stopVisible
     componentDefinitions: {}
     styleSources: {}
     tokens: {}
