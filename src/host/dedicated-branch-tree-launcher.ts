@@ -1,5 +1,5 @@
 import { createHash,randomBytes,randomUUID } from 'node:crypto';
-import { lstatSync,readFileSync,realpathSync,writeFileSync } from 'node:fs';
+import { closeSync,fsyncSync,lstatSync,openSync,readFileSync,realpathSync,renameSync,rmSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 import { authenticatedActorContext } from '@victframework/runtime';
@@ -7,7 +7,7 @@ import { OwnerConversationDeleteCommand,type OwnerConversationDeleteTreeTarget,t
 import { openDatabase } from '@victframework/store-sqlite';
 import { createDeterministicOfflineModel,getMastraZaiCodingPlanReasoning,OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER } from '@victframework/mastra';
 import { createDedicatedDeletionWorkspace,openDedicatedDeletionHost,verifyDedicatedBranchTreeReview,type DedicatedDeletionStartupPermit } from './dedicated-deletion-startup.ts';
-import { openOwnerConfiguredNativeConversation } from './native-fixture.ts';
+import { openOwnerConfiguredNativeConversation,type NativeWorkspaceExtensions } from './native-fixture.ts';
 import { createWorkspacePorts } from './workspace-projection.ts';
 import { startLocalWorkspaceServer } from './local-http.ts';
 import { createMastraApiCatalogAdapters } from './mastra-api-catalog.ts';
@@ -29,7 +29,12 @@ const realRoot=(root:string)=>/^tori-guarded-tree-[a-f0-9]{24}$/.test(root.split
 const keyName=(mode:ReviewMode)=>mode==='owner-local'?'owner-local-vault.key':'synthetic-tree.key';
 const routeMarker='dedicated-review-provider-mode';
 type ReviewMode='synthetic'|'glm-development'|'owner-local';
-type ReviewOptions=Readonly<{mode:ReviewMode;readDevelopmentCredential?:()=>Promise<string>}>;
+type GuardedStage02=Readonly<{
+  extensions:NativeWorkspaceExtensions;
+  /** Exact current owner-selected Control occurrence; never a request to make that selection. */
+  transition?:Readonly<{fromRelease:string;toRelease:string;selectionRevision:number}>;
+}>;
+type ReviewOptions=Readonly<{mode:ReviewMode;readDevelopmentCredential?:()=>Promise<string>;stage02?:GuardedStage02}>;
 const acceptedName='selected-irreversible-tree-release.json';
 const sourceId=()=> 'sha256:'+createHash('sha256').update(readFileSync(new URL('../../declaration/declarations/archived-tree-delete.yaml',import.meta.url))).digest('hex');
 
@@ -64,6 +69,29 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
       receipt.resourceId!==TREE_DELETE_RESOURCE||receipt.effect!=='irreversible'||receipt.execution!=='governed-owner-command'||
       !/^v1_[a-f0-9]{64}$/.test(receipt.releaseVersion))throw unavailable();
     return receipt.releaseVersion;
+  }
+  const stage02=review.stage02;
+  const transition=stage02?.transition;
+  function unconfirmedGrantPending(){
+    const db=openDatabase({path:workPath,busyTimeoutMs:250});
+    try{return !!db.db.prepare('SELECT 1 FROM tori_conversation_deletion_grant WHERE expires > ? LIMIT 1').get(Date.now());}
+    finally{db.close();}
+  }
+  function commitRelease(expected:string,record:Readonly<{releaseVersion:string}>){
+    if(readRelease()!==expected)throw unavailable();
+    const temp=receiptPath+'.'+randomUUID()+'.pending';
+    try{
+      const fd=openSync(temp,'wx',0o600);
+      try{writeFileSync(fd,JSON.stringify(record));fsyncSync(fd);}finally{closeSync(fd);}
+      // Same directory and storage volume, so no partially written accepted receipt
+      // is ever visible. Sidecar names are never read as active authority.
+      renameSync(temp,receiptPath);
+      if(process.platform!=='win32'){
+        const dir=openSync(root,'r');
+        try{fsyncSync(dir);}finally{closeSync(dir);}
+      }
+    }finally{rmSync(temp,{force:true});}
+    if(readRelease()!==record.releaseVersion)throw unavailable();
   }
   let recoveredCount=0;
   function makeDomain(permit:DedicatedDeletionStartupPermit,release:string,phase:'warm'|'cold'){
@@ -141,11 +169,17 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
       const workspaceStore=openWorkspaceStore(workPath,{ownerActorId:ownerId,sharedConversation:true});
       let workspaceId:string;
       try{workspaceId=workspaceStore.ensureDefaultWorkspace(actor).id;}finally{workspaceStore.close();}
+      if(stage02&&!prior)throw unavailable();
+      const promoting=!!transition&&transition.toRelease!==prior;
+      if(promoting&&(!prior||prior!==transition!.fromRelease||
+        !Number.isSafeInteger(transition!.selectionRevision)||transition!.selectionRevision<1||unconfirmedGrantPending()))
+        throw unavailable();
+      let verifyMountedRelease:()=>Promise<boolean>=async()=>!stage02;
       let domain:ReturnType<typeof makeDomain>|undefined;
       let resolveCapture:((input:ArchivedTreeSelection)=>Promise<OwnerConversationDeleteTreeTarget>)|undefined;
       const binding=createTreeDeleteBinding({actor,workspaceId,async confirm(input,id,expectedRelease){
         const active=domain;
-        if(!active||!resolveCapture||readRelease()!==expectedRelease)return {status:'refused'};
+        if(!active||!resolveCapture||readRelease()!==expectedRelease||!await verifyMountedRelease())return {status:'refused'};
         const recorded=active.withState(a=>a.transaction(tx=>tx.readFence(id)??tx.readGrant(id)));
         if(!recorded||recorded.target.releaseVersion!==expectedRelease||!recorded.target.tree)return {status:'refused'};
         const selection={...input,confirmation:{receiptId:id}};
@@ -176,15 +210,42 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
         modeId:'chat-only',sharedConversation:true,adapters,
         ...(qualifiedPlan?{providerApprovedSummary:qualifiedPlan.providerApprovedSummary}:{}),
         ...(nativeThinking?{nativeThinking}:{}),
+        ...(stage02?{extensions:{
+          ...stage02.extensions,
+          async authorizeSelection(candidate){
+            if(candidate.releaseVersion!==(transition?.toRelease??prior))return;
+            const authority=await stage02.extensions.authorizeSelection(candidate);
+            return !transition||authority?.selectionRevision===transition.selectionRevision?authority:undefined;
+          },
+        }}:{}),
       }).finally(()=>key.fill(0));
       try{
         const inspected=await runtime.inspectNative?.();
         if(!inspected||inspected.state!=='available'||!inspected.deleteOwnerCommand||
           inspected.deleteOwnerCommand.sourceStamp!==digest||inspected.deleteOwnerCommand.releaseVersion!==inspected.selection.releaseVersion||
-          (prior&&prior!==inspected.selection.releaseVersion)||!runtime.guardedDelete||!runtime.inlineVersions||
+          (prior&&prior!==inspected.selection.releaseVersion&&!promoting)||!runtime.guardedDelete||!runtime.inlineVersions||
           !runtime.installedConversation||!runtime.providerConnections)throw unavailable();
         const release=inspected.selection.releaseVersion;
-        if(!prior)writeFileSync(receiptPath,JSON.stringify(inspected.deleteOwnerCommand),{flag:'wx',mode:0o600});
+        if(stage02){
+          const mounted=runtime.extensionNative;
+          if(!mounted||mounted.selection.releaseVersion!==release||mounted.candidate.releaseVersion!==release)throw unavailable();
+          verifyMountedRelease=async()=>{
+            try{
+              const selected=await stage02.extensions.authorizeSelection(mounted.candidate);
+              return selected?.selectionRevision===mounted.selection.selectionRevision&&readRelease()===release;
+            }catch{return false;}
+          };
+          if(transition&&(release!==transition.toRelease||mounted.selection.selectionRevision!==transition.selectionRevision))
+            throw unavailable();
+          if(promoting){
+            const selected=await stage02.extensions.authorizeSelection(mounted.candidate);
+            if(selected?.selectionRevision!==transition!.selectionRevision||unconfirmedGrantPending())throw unavailable();
+            commitRelease(prior!,inspected.deleteOwnerCommand);
+          }
+          if(!await verifyMountedRelease())throw unavailable();
+        }else if(!prior){
+          writeFileSync(receiptPath,JSON.stringify(inspected.deleteOwnerCommand),{flag:'wx',mode:0o600});
+        }
         const ownerOps=domain=makeDomain(permit,release,'warm');
         resolveCapture=(input)=>{
           const ownership=runtime.inlineVersions!.archivedTreeScope(input.chatId,input.archiveRevision);
@@ -211,7 +272,7 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
           })??[],
           command:{
             async prepare(from,input){
-              if(from!==actor||!isSelection(input)||!resolveCapture)return {status:'refused'};
+              if(from!==actor||!isSelection(input)||!resolveCapture||!await verifyMountedRelease())return {status:'refused'};
               try{return await ownerOps.withCapture(input,()=>resolveCapture!(input),()=>ownerOps.command.prepare(actor,input));}
               catch{return {status:'refused'};}
             },

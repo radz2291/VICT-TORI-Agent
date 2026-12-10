@@ -55,9 +55,11 @@ export async function startStage02Preview(input:{
   const packages=[
     {id:DAILY_BRIEF.id,dir:'extensions/daily-brief',effect:DAILY_BRIEF.actionId,adapter:'daily-brief.ts',
       title:'Daily Brief',description:'Summarizes approved workspace activity.',scheduleLabel:'08:30 MYT daily'},
+    {id:DAILY_BRIEF.id,dir:'extensions/daily-brief/releases/1.1.0',effect:DAILY_BRIEF.actionId,adapter:'daily-brief.ts',adapterRoot:'extensions/daily-brief',
+      title:'Daily Brief',description:'Summarizes approved workspace activity.',scheduleLabel:'08:32 MYT daily'},
     {id:scheduledJobCheckId,dir:'extensions/scheduled-job-check',effect:scheduledJobCheckActionId,adapter:'capability.ts',
       title:'Scheduled Job Check',description:'Flags missed or unsettled jobs without retrying them.',scheduleLabel:'08:35 MYT daily'},
-  ].map(row=>({...row,snapshot:loadExtensionPackage(row.dir),implementationDigest:digest(join(row.dir,row.adapter))}));
+  ].map(row=>({...row,snapshot:loadExtensionPackage(row.dir),implementationDigest:digest(join(row.adapterRoot??row.dir,row.adapter))}));
   const readRelease=async()=>{
     const rows=await durable.control.listReleaseSelections(appId);
     const row=[...rows].sort((a,b)=>b.selectionRevision-a.selectionRevision)[0];
@@ -239,8 +241,11 @@ export async function startStage02Preview(input:{
         if(!schedules.some(item=>item.id===prior.id))journal.recordPolicy(scopeFor(prior),prior,{effectiveAt:at,state:'paused'});
       }
       for(const schedule of schedules){
-        if(journal.policyAt(scopeFor(schedule),schedule,at)==='unknown')
-          journal.recordPolicy(scopeFor(schedule),schedule,{effectiveAt:at,state:'enabled'});
+        if(journal.policyAt(scopeFor(schedule),schedule,at)==='unknown'){
+          const prior=priorSchedules.find(s=>s.id===schedule.id);
+          const state=prior&&journal.policyAt(scopeFor(prior),prior,at)==='paused'?'paused':'enabled';
+          journal.recordPolicy(scopeFor(schedule),schedule,{effectiveAt:at,state});
+        }
       }
       workspace=next;activeSelection=selection;installed=enabled;
       await portSwitch.switchTo(createWorkspacePorts(next,{qualificationMode:'synthetic',installedConversation:next.installedConversation}));

@@ -86,7 +86,7 @@ export function openStage02Environment(options:Options):Stage02Port&{
       const active=packages.find(p=>p.id===id);
       const currentVersion=available.find(p=>p.version===active?.version);
       const newest=available.at(-1)!; // Trusted catalog supplied by the host in qualified order.
-      entries.push({...currentVersion??newest,
+      entries.push({...currentVersion??available[0]!,
         ...(currentVersion&&newest.version!==currentVersion.version?{upgradeVersion:newest.version}:{}),
         state:!active?'available':!currentVersion||!live?.mounted?'unavailable':live.paused.includes(id)?'paused':'enabled'});
     }
@@ -99,7 +99,8 @@ export function openStage02Environment(options:Options):Stage02Port&{
     const active=packages.find(row=>row.id===intent.extensionId);
     const offers=offerings.get(intent.extensionId);
     if(!offers?.length)throw new Stage02Error('INVALID');
-    const entry=intent.action==='remove'?offers.find(x=>x.version===active?.version):offers.at(-1);
+    const entry=intent.action==='remove'?offers.find(x=>x.version===active?.version):
+      intent.action==='enable'?offers[0]:offers.at(-1);
     if(!entry || (intent.action==='enable'?!!active:!active) ||
       (intent.action==='upgrade'&&entry.version===active?.version))throw new Stage02Error('STALE');
     const rest=packages.filter(p=>p.id!==intent.extensionId);

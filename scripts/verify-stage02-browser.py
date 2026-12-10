@@ -100,6 +100,11 @@ try:
         open_settings(mobile, mobile=True)
         expect(mobile.get_by_role("button", name="Resume Daily Brief", exact=True)).to_be_enabled()
         expect(mobile.get_by_role("button", name="Run Scheduled Job Check now")).to_be_enabled()
+        mobile.get_by_role("button", name="Review upgrade for Daily Brief").press("Enter")
+        expect(mobile.get_by_role("heading", name="Upgrade Daily Brief?")).to_be_focused()
+        mobile.get_by_role("button", name="Approve upgrade").press("Enter")
+        expect(mobile.get_by_text("08:32 MYT daily", exact=True)).to_be_visible()
+        expect(mobile.get_by_role("button", name="Resume Daily Brief", exact=True)).to_be_enabled()
         mobile.get_by_role("button", name="Review removal of Daily Brief").press("Enter")
         mobile.get_by_role("button", name="Approve remove").press("Enter")
         expect(mobile.get_by_role("button", name="Review enable for Daily Brief")).to_be_visible(timeout=15000)
@@ -109,7 +114,7 @@ try:
         mobile.get_by_role("button", name="Back to chat").press("Enter")
         expect(mobile.get_by_text("Run Daily Brief", exact=True)).to_be_visible()
         assert len([row for row in inspect_view(mobile)["activity"] if row["title"] == "Daily Brief"]) == 2
-        print("PASS: installed Tori desktop and 390px keyboard walkthrough, actual approval, Settings/shared chat action, restart, removal, and retained Activity/history.")
+        print("PASS: installed Tori desktop and 390px keyboard walkthrough, actual approval, Settings/shared chat action, restart, upgrade, removal, and retained Activity/history.")
 finally:
     for p in reversed(processes):
         stop(p)

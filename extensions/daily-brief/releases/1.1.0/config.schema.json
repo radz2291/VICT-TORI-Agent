@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "The time and zone of the selected Daily Brief declaration. A different time needs a new checked VICT release.",
+  "additionalProperties": false,
+  "properties": {
+    "localTime": {
+      "type": "string",
+      "enum": [
+        "08:32"
+      ],
+      "default": "08:32"
+    },
+    "timeZone": {
+      "type": "string",
+      "enum": [
+        "Asia/Kuching"
+      ],
+      "default": "Asia/Kuching"
+    }
+  }
+}

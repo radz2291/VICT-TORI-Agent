@@ -1,6 +1,6 @@
 # Project state
 
-**10 December 2026 (MYT) · Stage 00 accepted · Stage 01 closed**
+**10 December 2026 (MYT) · Stage 00 accepted · Stage 01 closed · Stage 02 candidate under verification**
 
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
@@ -16,7 +16,11 @@ The accepted Stage 00 architecture and original six amendments are recorded in [
 
 Owner authorized closure, push and merge without another review. The [final live and recovery proof](docs/evidence/01/owner-review-ordered-trace.md) and [combined revision evidence](docs/evidence/01/combined-live-review.md) cover the reviewed scope: provider settings, agent/chat management, message versions, private ordered Thinking, and interruption recovery. The App Map redesign, production deployment, and Stage 02 are out of scope.
 
-The exact-release Foundry rerun caught a missing stock transcript action outlet after the Stage 01 merge. The [repair and final review](docs/evidence/01/final-foundry-transcript-review.md) record the restored controls and clean-consumer acceptance. Stage 02 was not started.
+The exact-release Foundry rerun caught a missing stock transcript action outlet after the Stage 01 merge. The [repair and final review](docs/evidence/01/final-foundry-transcript-review.md) record the restored controls and clean-consumer acceptance. Stage 02 work began separately from this closed release.
+
+## Stage 02 · Extension lifecycle candidate (10 December 2026 MYT)
+
+Work is tracked on TORIS2-001 through TORIS2-009 under the shared VICT Foundry standard. The [Stage 02 technical brief](docs/stages/02-extensions.md) pins Stage 01 merge `15db3545` as its base. The [installed evidence](docs/evidence/02/installed-stage02-candidate.md) records a clean generated Tori candidate, exact framework pins, real VICT approval/runtime, browser behavior, and regression results. Independent review passed the packaged upgrade in the installed UI. The guarded launcher now passes an existing-data transition proof using a disposable Stage 01 workspace. The installed Settings preview is not wired to that launcher; it is still a separate generated workspace. The guarded owner workspace remains untouched. The example packages and reviewed branch are not deployed, and Stage 03 is not started.
 
 ## Earlier Stage 01 core qualification (historical)
 
