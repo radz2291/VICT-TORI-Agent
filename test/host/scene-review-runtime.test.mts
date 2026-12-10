@@ -49,8 +49,8 @@ test('selected VICT actions record a durable typed question and settle one linke
         },
       });
       const refs=(rows:readonly {id:string;revision:string}[])=>rows.map(({id,revision})=>({id,revision}));
-      const candidate=checked(directory,{contracts:refs(port.contracts),capabilities:refs(port.capabilities)});
-      const {plan,assembly}=candidate;
+      const {candidate,plan}=checked(directory,{contracts:refs(port.contracts),capabilities:refs(port.capabilities)});
+      const {assembly}=candidate;
       const workflows:NativeWorkflowRegistration[]=[];
       for(const wf of assembly.workflows){
         const cap=port.capabilities.find(c=>c.id===wf.graph.nodes[0]?.capability);
