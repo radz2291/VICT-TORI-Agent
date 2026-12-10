@@ -1,9 +1,11 @@
 import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
 
+export type ReplyThinking = {readonly displayKind:'reasoning'|'summary'; readonly text:string};
+
 export type ReasoningView = {
   readonly turnId:string;
   readonly unavailable:boolean;
-  readonly segment?:{readonly id:string;readonly title:string;readonly text:string;readonly running:boolean;
+  readonly segment?:ReplyThinking & {readonly id:string;readonly title:string;readonly running:boolean;
     readonly interrupted?:true};
 };
 
@@ -14,8 +16,8 @@ export function acceptReasoning(current:ReasoningView|undefined, turnId:string, 
   if(frame.kind==='unavailable')return {turnId,unavailable:true};
   if(frame.kind==='start'){
     if(same?.segment?.running)return same;
-    return {turnId,unavailable,segment:{id:frame.segmentId,
-      title:frame.displayKind==='summary'?'Approved reasoning summary':'Approved reasoning',text:'',running:true}};
+    return {turnId,unavailable,segment:{id:frame.segmentId,displayKind:frame.displayKind,
+      title:frame.displayKind==='summary'?'Thinking summary':'Thinking',text:'',running:true}};
   }
   const segment=same?.segment;
   if(!segment?.running||segment.id!==frame.segmentId)return same;
@@ -49,7 +51,7 @@ export function parseBrowserReasoning(raw:string):BrowserReasoningFrame|undefine
   }catch{/* Invalid event; never echo input. */}
 }
 
-/** Keep only the currently displayed run's approved summary in browser memory. */
+/** Keep only the currently displayed run's approved Thinking in browser memory. */
 export function reconcileReasoning(
   current:ReasoningView|undefined,
   sameSession:boolean,
@@ -58,13 +60,13 @@ export function reconcileReasoning(
   if(!sameSession||!current||!run||current.turnId!==run.id)return;
   if(run.phase==='running')return current;
   const segment=current.segment;
-  if(run.phase==='completed'&&!current.unavailable&&segment?.title==='Approved reasoning summary'&&segment.text.trim()&&!segment.interrupted){
+  if(run.phase==='completed'&&!current.unavailable&&segment?.text.trim()&&!segment.interrupted){
     return {turnId:run.id,unavailable:false,segment:{...segment,running:false}};
   }
 }
 
 /** Browser-only presentation of approved text; never part of host history or Copy. */
-export function presentReplyThinking(data:string, approved:ReadonlyMap<string,string>):string {
+export function presentReplyThinking(data:string, approved:ReadonlyMap<string,ReplyThinking>):string {
   if(!approved.size)return data;
   try{
     const value=JSON.parse(data) as {version:1;messages:Array<{id:string;role:string;text:string;events?:readonly {id:string}[]}>};
@@ -76,7 +78,7 @@ export function presentReplyThinking(data:string, approved:ReadonlyMap<string,st
       const id=message.id+':thinking';
       if(message.events?.some(event=>event.id===id))return message;
       changed=true;
-      return {...message,events:[{id,kind:'activity',activity:{id,title:'Thinking summary',state:'completed',detail}},
+      return {...message,events:[{id,kind:'activity',activity:{id,title:detail.displayKind==='summary'?'Thinking summary':'Thinking',state:'completed',detail:detail.text}},
         ...(message.events??[{id:message.id+':answer',kind:'text',text:message.text}])]};
     });
     return changed?JSON.stringify({...value,messages}):data;

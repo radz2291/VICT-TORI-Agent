@@ -17,7 +17,7 @@
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import NativeConversation from './NativeConversation.svelte';
   import Environment from './Environment.svelte';
-  import { acceptReasoning, reconcileReasoning, type ReasoningView } from './reasoning-view';
+  import { acceptReasoning, reconcileReasoning, type ReasoningView, type ReplyThinking } from './reasoning-view';
   import type { NativeConversationDispatch, OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
 
   let { port }: { port?: WorkspacePort } = $props();
@@ -104,8 +104,8 @@
     finally{restoring=undefined;void refreshDeleteEligibility();}
   }
   let reasoning = $state.raw<ReasoningView>();
-  let thinkingByChat = $state.raw<ReadonlyMap<string,ReadonlyMap<string,string>>>(new Map());
-  const emptyThinking:ReadonlyMap<string,string>=new Map();
+  let thinkingByChat = $state.raw<ReadonlyMap<string,ReadonlyMap<string,ReplyThinking>>>(new Map());
+  const emptyThinking:ReadonlyMap<string,ReplyThinking>=new Map();
   let stoppedReasoningTurn: string|undefined;
   let pendingSend: {sessionId:string;requestId:string;text:string}|undefined;
   let showEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
@@ -137,7 +137,7 @@
         if(replies.length===1){
           const id=replies[0]!.id;
           const existing=thinkingByChat.get(next.sessionId)??emptyThinking;
-          if(!existing.has(id))thinkingByChat=new Map(thinkingByChat).set(next.sessionId,new Map(existing).set(id,captured.segment.text));
+          if(!existing.has(id))thinkingByChat=new Map(thinkingByChat).set(next.sessionId,new Map(existing).set(id,{displayKind:captured.segment.displayKind,text:captured.segment.text}));
         }
       }
       reasoning=next.run?.phase==='running'?captured:undefined;

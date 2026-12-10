@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acceptReasoning,parseBrowserReasoning,reconcileReasoning,presentReplyThinking } from '../../src/browser/reasoning-view.ts';
+import { acceptReasoning,parseBrowserReasoning,reconcileReasoning,presentReplyThinking,type ReplyThinking } from '../../src/browser/reasoning-view.ts';
 
 test('approved content streams in its segment and is cleared on reconnect or Stop',()=>{
   const base={turnId:'turn',segmentId:'part'};
   let state=acceptReasoning(undefined,'turn',{...base,kind:'start',displayKind:'summary'});
-  assert.equal(state?.segment?.title,'Approved reasoning summary');
+  assert.equal(state?.segment?.title,'Thinking summary');
   state=acceptReasoning(state,'turn',{...base,kind:'delta',text:'First'});
   state=acceptReasoning(state,'turn',{...base,kind:'delta',text:' second'});
   assert.equal(state?.segment?.text,'First second');
@@ -25,7 +25,7 @@ test('back-to-back start, delta and end frames retain the approved text without 
   const streamed=acceptReasoning(started,'turn',{...base,kind:'delta',text:'Approved live text.'});
   const completed=acceptReasoning(streamed,'turn',{...base,kind:'end',outcome:'completed'});
   assert.deepEqual(completed?.segment,{
-    id:'part',title:'Approved reasoning summary',text:'Approved live text.',running:false,
+    id:'part',displayKind:'summary',title:'Thinking summary',text:'Approved live text.',running:false,
   });
   assert.equal(acceptReasoning(completed,'turn',{turnId:'turn',kind:'unavailable'})?.segment,undefined);
 });
@@ -78,15 +78,32 @@ test('finished Thinking is a separate disclosure on the exact reply, and Copy te
     {id:'two',role:'assistant',text:'Answer two',events:[{id:'cutoff',kind:'summary',text:'Cutoff notice'}]},
     {id:'other',role:'assistant',text:'Other response'},
   ]});
-  const memory=new Map([['one','Summary one'],['two','Summary two'],['user','Must not show']]);
+  const memory=new Map<string,ReplyThinking>([['one',{displayKind:'summary',text:'Summary one'}],['two',{displayKind:'reasoning',text:'Native text'}],['user',{displayKind:'reasoning',text:'Must not show'}]]);
   const visible=JSON.parse(presentReplyThinking(raw,memory)).messages;
   assert.equal(visible[0].events,undefined);
   assert.equal(visible[1].events[0].activity.detail,'Summary one');
   assert.equal(visible[1].events[1].text,'Answer one');
   assert.equal(visible[1].text,'Answer one');
-  assert.equal(visible[2].events[0].activity.detail,'Summary two');
+  assert.equal(visible[1].events[0].activity.title,'Thinking summary');
+  assert.equal(visible[2].events[0].activity.title,'Thinking');
+  assert.equal(visible[2].events[0].activity.detail,'Native text');
   assert.equal(visible[2].events[1].text,'Cutoff notice');
   assert.equal(visible[3].events,undefined);
   assert.equal(presentReplyThinking(raw,new Map()),raw);
-  assert.doesNotMatch(raw,/Summary one|Summary two/);
+  assert.doesNotMatch(raw,/Summary one|Native text/);
+});
+
+test('native Thinking stays attached after completion without widening Stop or failure',()=>{
+  const base={turnId:'glm-turn',segmentId:'part'};
+  const frame=parseBrowserReasoning(JSON.stringify({...base,kind:'start',displayKind:'reasoning'}));
+  assert.ok(frame);
+  let state=acceptReasoning(undefined,base.turnId,frame);
+  state=acceptReasoning(state,base.turnId,{...base,kind:'delta',text:'First'});
+  state=acceptReasoning(state,base.turnId,{...base,kind:'delta',text:' update'});
+  const done=reconcileReasoning(state,true,{id:base.turnId,phase:'completed'});
+  assert.equal(done?.segment?.displayKind,'reasoning');
+  assert.equal(done?.segment?.text,'First update');
+  assert.equal(done?.segment?.running,false);
+  assert.equal(reconcileReasoning(state,true,{id:base.turnId,phase:'cancelled'}),undefined);
+  assert.equal(reconcileReasoning(state,false,{id:base.turnId,phase:'completed'}),undefined);
 });

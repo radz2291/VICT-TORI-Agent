@@ -8,7 +8,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { InlineVersionCommand } from './inline-version-port';
   import ComposerOptions from './ComposerOptions.svelte';
-  import { presentReplyThinking } from './reasoning-view';
+  import { presentReplyThinking, type ReplyThinking } from './reasoning-view';
   import { composerOptionsDescriptor } from '../host/composer-options-authoring';
   import { SvelteSet } from 'svelte/reactivity';
   import { DocumentHost } from '@victframework/ui-svelte';
@@ -40,7 +40,7 @@
     readonly onModelChoice?: (choice: OneMessageModelChoice | undefined) => void;
     readonly onModelUsed?: (choice:OneMessageModelChoice)=>void;
     readonly hostDispatch?: NativeConversationDispatch;
-    readonly replyThinking?: ReadonlyMap<string,string>;
+    readonly replyThinking?: ReadonlyMap<string,ReplyThinking>;
     readonly onInlineVersion?: (input:InlineVersionCommand)=>Promise<void>;
   }
 
