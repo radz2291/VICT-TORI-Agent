@@ -10,3 +10,7 @@
 - VICT-Mastra `b45e5b0` projects Mastra's pinned upstream effort metadata (GLM low/high/max, no Off). Two focused tests, full build and seven exact private compatibility tests passed. This does not provide GLM summary output or enable raw reasoning.
 - Exact owner-local guarded Tori `7badec2` wires only the already qualified ChatGPT Plan display source to the existing transient VICT port, and leaves GLM inactive for Thinking display. Clean Windows install from the verified lock installed 408 packages. Ten focused privacy and delivery tests, fresh owner-local launch and cold reopen proof, and browser build passed. This is not new live summary evidence.
 - Status: the matching review tab on MyTingkap is open on the ChatGPT connection choice. Fresh account consent is required to run live incremental summary, per-reply retention and Stop checks in this build. No credential was copied between workspaces, and no ordinary workspace was changed. Stage 01 remains open; do not begin Stage 02.
+
+## Owner clarification, 2026-12-10
+
+Summary-only applies to ChatGPT/OpenAI, not every provider. The live Thinking requirement includes GLM's documented native stream and other qualified routes. Keep the existing transient display, privacy and Stop rules. The package/catalog and ChatGPT-only review evidence above predates this clarification and does not qualify the new GLM display path.
