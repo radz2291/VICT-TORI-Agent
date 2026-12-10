@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import type {WorkspaceExtensionSurface} from '../../../src/extensions/ui-contract.ts';
+  import {clearBriefDraft,keepBriefDraft,recoverBriefDraft} from './recoverable-brief';
   import { b1CatalogDescriptors, b1CatalogImplementations, DocumentHost } from '@victframework/ui-svelte';
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import type { UiValue } from '@victframework/ui';
@@ -9,7 +11,8 @@
   } from './scene-review-port';
   import { readSceneBrief, readSceneBriefChanges, type SceneBrief } from './scene-review-artifact-http-port';
 
-  let { sessionId, artifactId, document, port, close }: {
+  let { surface, sessionId, artifactId, document, port, close }: {
+    surface:WorkspaceExtensionSurface;
     sessionId: string; artifactId: string; document: SceneReviewDocument;
     port: SceneReviewPort; close: () => void;
   } = $props();
@@ -52,7 +55,7 @@
   }
   async function readHead(resetEditor = false, forceFollow = false) {
     const ticket = ++headSequence;
-    const result = await readSceneBrief(artifactId, alive.signal);
+    const result = await readSceneBrief(surface,artifactId, alive.signal);
     if (alive.signal.aborted || ticket !== headSequence) return false;
     loading = false;
     if (result.outcome === 'denied') { refuseRead(); return false; }
@@ -60,7 +63,15 @@
     const next = result.artifact;
     if (head && next.headRevision < head.headRevision) return false;
     denied = false;
-    if (!editor || resetEditor || (!confirmingConflict && editor.text === editor.baseline && editor.base < next.revision)) setEditor(next);
+    const recovered=!editor?recoverBriefDraft(sessionId,artifactId):undefined;
+    if(recovered&&recovered.text!==next.content){
+      editor={...recovered};
+      confirmingConflict=recovered.base!==next.headRevision;
+      notice='Unsaved draft restored. Nothing was saved.';
+    }else if (!editor || resetEditor || (!confirmingConflict && editor.text === editor.baseline && editor.base < next.revision)) {
+      if(recovered)clearBriefDraft(sessionId,artifactId);
+      setEditor(next);
+    }
     if (forceFollow) followHead = true;
     head = next;
     if (followHead || !shown) shown = next;
@@ -77,7 +88,7 @@
     followHead = false;
     const ticket = ++versionSequence;
     readingVersion = true;
-    const result = await readSceneBrief(artifactId, alive.signal, revision);
+    const result = await readSceneBrief(surface,artifactId, alive.signal, revision);
     if (alive.signal.aborted || ticket !== versionSequence) return;
     readingVersion = false;
     if (result.outcome === 'denied') { refuseRead(); return; }
@@ -99,7 +110,7 @@
     const schedule = () => {
       timer = setTimeout(async () => {
         if (stopped || alive.signal.aborted || !observing || epoch !== observeEpoch) return;
-        const result = await readSceneBriefChanges(artifactId, cursor, alive.signal);
+        const result = await readSceneBriefChanges(surface,artifactId, cursor, alive.signal);
         if (stopped || alive.signal.aborted || !observing || epoch !== observeEpoch) return;
         if (result.outcome === 'denied') {
           // Pausing in another panel can deny the event stream without
@@ -146,12 +157,16 @@
   });
   const navigate = () => { /* No document navigation dispatch is declared. */ };
   function onStateChange(key: string, value: UiValue) {
-    if (key === 'draftContent' && typeof value === 'string' && editor && !busy) editor = { ...editor, text: value };
+    if (key === 'draftContent' && typeof value === 'string' && editor && !busy) {
+      editor = { ...editor, text: value };
+      keepBriefDraft(sessionId,artifactId,editor);
+    }
     if (key === 'selectedVersion' && typeof value === 'string' && /^[1-9][0-9]*$/.test(value)) void readVersion(Number(value));
   }
   function useReviewedBase() {
     if (!canUseReviewedBase || !shown || !editor || busy) return;
-    setEditor(shown, editor.text); // Rebase only on the latest version the user reviewed, and keep every draft character.
+    setEditor(shown, editor.text);
+    if(editor)keepBriefDraft(sessionId,artifactId,editor); // Rebase only on the latest version the user reviewed, and keep every draft character.
     confirmingConflict = false; problem = '';
   }
   function requestId(key: string) {
@@ -197,6 +212,7 @@
       }
       lastAttempt = undefined;
       if (intent.actionId === actions.save) {
+        clearBriefDraft(sessionId,artifactId);
         confirmingConflict = false;
         if (await readHead(true, true)) notice = 'Revision saved.';
         else if (!denied) problem = 'The save was accepted, but could not load the saved revision. Reopen the brief to check.';

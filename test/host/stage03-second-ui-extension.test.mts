@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import type {Stage02View} from '../../src/browser/stage02-port.ts';
 import type {WorkspaceView} from '../../src/browser/port.ts';
-import type {ExtensionActivation,ExtensionUiDocument} from '../../src/extensions/ui-contract.ts';
+import {extensionSurfaceEndpoint,type ExtensionActivation,type ExtensionUiDocument} from '../../src/extensions/ui-contract.ts';
 import {startStage02Preview} from '../../src/host/stage02-preview.ts';
 import {uiProofDocumentId,uiProofExtension,uiProofSurfaceId} from '../fixtures/ui-extension/adapter.ts';
 
@@ -17,7 +17,8 @@ test('a second installed UI package uses the same selection, visibility and stal
   const options={directory,assetsDir,vaultKey:new Uint8Array(32).fill(17),workspaceExtensions:[uiProofExtension]};
   const extensionId='tori.ui-proof';
   const settings='/api/environment/extensions';
-  const endpoint='/api/extensions/surfaces/'+extensionId+'/'+uiProofSurfaceId;
+  const pathFor=(activation:ExtensionActivation)=>extensionSurfaceEndpoint({id:uiProofSurfaceId,activation});
+  const unselected=pathFor({extensionId,releaseVersion:'unselected',selectionOccurrence:1,epoch:0});
   let app=await startStage02Preview(options);
   try{
     const authenticate=async()=>{
@@ -44,16 +45,21 @@ test('a second installed UI package uses the same selection, visibility and stal
       assert.equal(state.extensionSurfaces?.some(surface=>surface.id===uiProofSurfaceId)??false,expected);
       assert.ok(state.nativeConversation,'normal chat remains available');
     };
-    const getDocument=()=>request<{activation:ExtensionActivation;document:ExtensionUiDocument}>(endpoint);
+    const getDocument=(endpoint:string)=>request<{activation:ExtensionActivation;document:ExtensionUiDocument}>(endpoint);
+    const exposedPath=async()=>{
+      const surface=(await view()).extensionSurfaces?.find(item=>item.id===uiProofSurfaceId);
+      assert.ok(surface);return extensionSurfaceEndpoint(surface);
+    };
 
     await assertExposed(false);
-    assert.equal((await getDocument()).status,404,'registration alone is not installation');
+    assert.equal((await getDocument(unselected)).status,404,'registration alone is not installation');
     const proposed=await command({kind:'prepare',action:'enable',extensionId});
     assert.equal(proposed.status,200);assert.ok(proposed.data.candidate?.id);
     assert.equal((await command({kind:'approve',candidateId:proposed.data.candidate.id})).status,200);
 
     await assertExposed(true);
-    const before=await getDocument();
+    const endpoint=await exposedPath();
+    const before=await getDocument(endpoint);
     assert.equal(before.status,200);
     assert.equal(before.data.activation.extensionId,extensionId);
     assert.equal(before.data.document.plan.documentId,uiProofDocumentId);
@@ -64,23 +70,25 @@ test('a second installed UI package uses the same selection, visibility and stal
 
     assert.equal((await command({kind:'disable',extensionId})).status,200);
     await assertExposed(false);
-    assert.equal((await getDocument()).status,404);
+    assert.equal((await getDocument(endpoint)).status,404);
     assert.equal((await request(endpoint,{activation:before.data.activation,command:{}})).status,404);
 
     await app.close();
     app=await startStage02Preview(options);
     cookie=await authenticate();
     await assertExposed(false);
-    assert.equal((await getDocument()).status,404,'disabled state survives host reopen');
+    assert.equal((await getDocument(endpoint)).status,404,'disabled state survives host reopen');
 
     assert.equal((await command({kind:'reenable',extensionId})).status,200);
     await assertExposed(true);
-    const after=await getDocument();
+    const resumedEndpoint=await exposedPath();
+    const after=await getDocument(resumedEndpoint);
     assert.equal(after.status,200);
     assert.notEqual(after.data.activation.epoch,before.data.activation.epoch);
-    assert.equal((await request(endpoint,{activation:before.data.activation,command:{}})).status,409,
+    assert.equal((await getDocument(endpoint)).status,409,'old deep-link HTTP endpoint stays stale');
+    assert.equal((await request(resumedEndpoint,{activation:before.data.activation,command:{}})).status,409,
       'the prior enablement remains stale even after re-enable');
-    assert.equal((await request(endpoint,{activation:after.data.activation,command:{}})).status,405);
+    assert.equal((await request(resumedEndpoint,{activation:after.data.activation,command:{}})).status,405);
   }finally{
     await app.close();
     await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});

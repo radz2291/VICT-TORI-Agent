@@ -8,7 +8,16 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[3]
-SCENE = "/api/scene-review"
+PREFIX = "/api/extensions/surfaces/tori.scene-review/tori.scene-review.workspace/"
+SCENE = PREFIX + "1/0"  # ordinary preview has no corresponding registration
+
+def scene_route(page, server):
+    response = page.request.get(server + "/api/workspace")
+    assert response.ok
+    surface, = [item for item in response.json()["extensionSurfaces"] if item["id"] == "tori.scene-review.workspace"]
+    activation = surface["activation"]
+    return PREFIX + f'{activation["selectionOccurrence"]}/{activation["epoch"]}'
+
 LAUNCH = "scripts/preview-stage03-scene-review.mts"
 
 
@@ -48,16 +57,17 @@ def run(args):
             page = browser.new_page()
             page.goto(metadata["bootstrap"])
             assert page.locator("html").get_attribute("data-tori-scene-review") is None
-            assert page.request.get(origin(page.url) + SCENE).status == 404
+            assert page.request.get(origin(page.url) + (PREFIX + "1/0")).status == 404
             page.close()
             stop(ordinary)
 
             process, metadata = boot()
             page = browser.new_page(viewport={"width": 390, "height": 820})
-            # The fragment survives the one-time bootstrap redirect. Never mount
-            # Conversation as part of entry or recovery for this journey.
-            page.goto(metadata["bootstrap"] + "#scene-review")
+            page.goto(metadata["bootstrap"])
+            page.get_by_role("navigation", name="Workspace extensions").get_by_role("button", name="Scene Review", exact=True).click()
+            fragment = urlsplit(page.url).fragment
             server = origin(page.url)
+            SCENE = scene_route(page, server)
             expect(page.get_by_role("heading", name="Scene Review", exact=True)).to_be_visible()
             expect(page.locator(".chat-page")).to_have_count(0)
             assert page.request.get(server + SCENE).status == 200
@@ -76,7 +86,7 @@ def run(args):
             stop(process)
 
             process, resumed = boot(prior=metadata["directory"])
-            page.goto(resumed["bootstrap"] + "#scene-review")
+            page.goto(resumed["bootstrap"] + "#" + fragment)
             server = origin(page.url)
             expect(page.get_by_role("radiogroup")).to_have_count(1)
             expect(page.locator(".chat-page")).to_have_count(0)
@@ -93,7 +103,7 @@ def run(args):
             assert page.request.post(server + SCENE, data=exact).status == 403
             assert page.request.post(server + SCENE, headers={"Origin": server}, data=exact).status == 200
             altered = json.loads(json.dumps(exact))
-            altered["intent"]["input"]["requestId"] += "-second"
+            altered["command"]["intent"]["input"]["requestId"] += "-second"
             assert page.request.post(server + SCENE, headers={"Origin": server}, data=altered).status == 409
             done = page.request.get(server + SCENE).json()["projection"]
             assert done["run"] == dict(waiting["run"], state="completed")

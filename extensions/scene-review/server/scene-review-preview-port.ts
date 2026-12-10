@@ -1,7 +1,7 @@
 import {fileURLToPath} from 'node:url';
 import type {UiExtensionDescriptor,UiLocalStateDecl,UiRenderPlan} from '@victframework/ui';
 import {parseSceneReviewIntent,SCENE_REVIEW_ACTIONS,type createSceneReviewRuntime} from './scene-review-runtime.ts';
-import type {SceneReviewErrorCode,SceneReviewIntent,SceneReviewProjection} from '../workspace/scene-review-store.ts';
+import type {SceneReviewErrorCode,SceneReviewIntent,SceneReviewProjection} from './scene-review-store.ts';
 import {parseSceneDraftIntent,SCENE_DRAFT_ACTIONS,type SceneDraftIntent,type SceneDraftProjection} from './scene-review-draft.ts';
 import {parseSceneArtifactIntent,SCENE_ARTIFACT_ACTIONS,type SceneArtifactIntent,type SceneArtifactOutcome,
   type createStage03ArtifactDomain} from './stage03-artifacts.ts';

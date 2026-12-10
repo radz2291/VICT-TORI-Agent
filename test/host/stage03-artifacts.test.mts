@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {Worker} from 'node:worker_threads';
-import {openSceneArtifactStore} from '../../src/workspace/scene-artifacts.ts';
+import {openSceneArtifactStore} from '../../extensions/scene-review/server/scene-artifacts.ts';
 
 const scope={actorId:'owner',workspaceId:'review',sessionId:'scene'};
 const draft={...scope,originRunId:'review-run',agentTurnId:'draft-turn',receiptId:'draft-receipt',text:'First brief — keep the wide.'} as const;
@@ -16,7 +16,7 @@ function create(store:ReturnType<typeof openSceneArtifactStore>){
   if(!r.ok)throw new Error(r.code);
   return r.artifactId;
 }
-const artifactModuleUrl=new URL('../../src/workspace/scene-artifacts.ts',import.meta.url).href;
+const artifactModuleUrl=new URL('../../extensions/scene-review/server/scene-artifacts.ts',import.meta.url).href;
 function fixture(t:TestContext){
   const path=mkdtempSync(join(tmpdir(),'tori-scene-artifact-'));
   t.after(()=>rmSync(path,{recursive:true,force:true,maxRetries:5,retryDelay:100}));

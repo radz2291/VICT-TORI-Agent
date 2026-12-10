@@ -5,9 +5,9 @@ import type { Contract } from '@victframework/sdk';
 import type { SceneReviewMount } from './scene-review-runtime.ts';
 import {validSceneArtifactContent,validSceneArtifactId,validSceneArtifactRevision,
   type openSceneArtifactStore,type SceneArtifactDraft,type SceneArtifactError,type SceneArtifactObservation,
-  type SceneArtifactRefusal,type SceneArtifactScope,type SceneArtifactWrite} from '../workspace/scene-artifacts.ts';
+  type SceneArtifactRefusal,type SceneArtifactScope,type SceneArtifactWrite} from './scene-artifacts.ts';
 
-export const SCENE_ARTIFACT_ACTIONS=Object.freeze({'save-brief':'tori.scene-artifact.save','observe-brief':'tori.scene-artifact.observe'});
+export const SCENE_ARTIFACT_ACTIONS=Object.freeze({'save-brief':'tori.scene-review.artifact.save','observe-brief':'tori.scene-review.artifact.observe'});
 const operations=['save-brief','observe-brief'] as const;
 type Op=typeof operations[number];
 export type SceneArtifactIntent =
@@ -15,7 +15,7 @@ export type SceneArtifactIntent =
   | Readonly<{action:'observe-brief';sessionId:string;requestId:string;artifactId:string;enabled:boolean}>;
 export type SceneArtifactOutcome=SceneArtifactRefusal|SceneArtifactWrite|SceneArtifactObservation;
 const inputId=(op:Op)=>SCENE_ARTIFACT_ACTIONS[op]+'.input';
-const resultId='tori.scene-artifact.result';
+const resultId='tori.scene-review.artifact.result';
 const rules = new Set<SceneArtifactError>(['ARTIFACT_INVALID','ARTIFACT_DENIED','ARTIFACT_CONFLICT','ARTIFACT_REQUEST_CONFLICT','ARTIFACT_UNAVAILABLE']);
 const invalid={ok:false,code:'ARTIFACT_INVALID'} as const;
 const denied={ok:false,code:'ARTIFACT_DENIED'} as const;

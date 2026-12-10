@@ -1,0 +1,350 @@
+format: tori.extension@1
+id: tori.scene-review
+version: 1.0.0
+requires:
+  extensionApi: ^1.0
+  vict: 0.4.0-rc.1
+  renderer: 0.4.0-rc.1
+  extensions: {}
+modules:
+  - declaration/scene-artifacts.yaml
+  - declaration/scene-review-brief-ui.yaml
+  - declaration/scene-review-draft.yaml
+  - declaration/scene-review-ui.yaml
+  - declaration/scene-review.yaml
+  - declaration/scene-review-card.yaml
+contributions:
+  - kind: action
+    id: tori.scene-review.artifact.save
+    revision: "1"
+    contract: tori.scene-review.artifact.save.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-artifacts.yaml
+  - kind: action
+    id: tori.scene-review.artifact.observe
+    revision: "1"
+    contract: tori.scene-review.artifact.observe.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-artifacts.yaml
+  - kind: workflow
+    id: tori.scene-review.artifact.save.workflow
+    revision: "1"
+    contract: tori.scene-review.artifact.save.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-artifacts.yaml
+  - kind: workflow
+    id: tori.scene-review.artifact.observe.workflow
+    revision: "1"
+    contract: tori.scene-review.artifact.observe.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-artifacts.yaml
+  - kind: capability
+    id: tori.scene-review.artifact.save.effect
+    revision: "1"
+    contract: tori.scene-review.artifact.save.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-artifacts.yaml
+  - kind: capability
+    id: tori.scene-review.artifact.observe.effect
+    revision: "1"
+    contract: tori.scene-review.artifact.observe.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-artifacts.yaml
+  - kind: contract
+    id: tori.scene-review.artifact.save.input
+    revision: "1"
+    contract: tori.scene-review.artifact.save.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-artifacts.yaml
+  - kind: contract
+    id: tori.scene-review.artifact.observe.input
+    revision: "1"
+    contract: tori.scene-review.artifact.observe.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-artifacts.yaml
+  - kind: contract
+    id: tori.scene-review.artifact.result
+    revision: "1"
+    contract: tori.scene-review.artifact.result@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-artifacts.yaml
+  - kind: route
+    id: tori.scene-review.brief-workspace
+    revision: "1"
+    contract: tori.scene-review.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-brief-ui.yaml
+  - kind: ui
+    id: tori.scene-review.brief
+    revision: "1"
+    contract: tori.scene-review.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-brief-ui.yaml
+  - kind: action
+    id: tori.scene-review.draft.start
+    revision: "1"
+    contract: tori.scene-review.draft.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review-draft.yaml
+  - kind: action
+    id: tori.scene-review.draft.stop
+    revision: "1"
+    contract: tori.scene-review.draft.stop.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review-draft.yaml
+  - kind: capability
+    id: tori.scene-review.draft.start.turn
+    revision: "1"
+    contract: tori.scene-review.draft.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review-draft.yaml
+  - kind: capability
+    id: tori.scene-review.draft.stop.turn
+    revision: "1"
+    contract: tori.scene-review.draft.stop.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review-draft.yaml
+  - kind: contract
+    id: tori.scene-review.draft.start.input
+    revision: "1"
+    contract: tori.scene-review.draft.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-draft.yaml
+  - kind: contract
+    id: tori.scene-review.draft.stop.input
+    revision: "1"
+    contract: tori.scene-review.draft.stop.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-draft.yaml
+  - kind: contract
+    id: tori.scene-review.draft.receipt
+    revision: "1"
+    contract: tori.scene-review.draft.receipt@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-draft.yaml
+  - kind: route
+    id: tori.scene-review.workspace
+    revision: "1"
+    contract: tori.scene-review.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-ui.yaml
+  - kind: ui
+    id: tori.scene-review.run
+    revision: "2"
+    contract: tori.scene-review.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-ui.yaml
+  - kind: action
+    id: tori.scene-review.start
+    revision: "1"
+    contract: tori.scene-review.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review.yaml
+  - kind: action
+    id: tori.scene-review.answer
+    revision: "1"
+    contract: tori.scene-review.answer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review.yaml
+  - kind: workflow
+    id: tori.scene-review.start.workflow
+    revision: "1"
+    contract: tori.scene-review.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review.yaml
+  - kind: workflow
+    id: tori.scene-review.answer.workflow
+    revision: "1"
+    contract: tori.scene-review.answer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review.yaml
+  - kind: capability
+    id: tori.scene-review.start.effect
+    revision: "1"
+    contract: tori.scene-review.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review.yaml
+  - kind: capability
+    id: tori.scene-review.answer.effect
+    revision: "1"
+    contract: tori.scene-review.answer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review.yaml
+  - kind: contract
+    id: tori.scene-review.start.input
+    revision: "1"
+    contract: tori.scene-review.start.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review.yaml
+  - kind: contract
+    id: tori.scene-review.answer.input
+    revision: "1"
+    contract: tori.scene-review.answer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review.yaml
+  - kind: contract
+    id: tori.scene-review.result
+    revision: "1"
+    contract: tori.scene-review.result@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review.yaml
+  - kind: action
+    id: tori.scene-review.card.offer
+    revision: "1"
+    contract: tori.scene-review.card.offer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+  - kind: workflow
+    id: tori.scene-review.card.offer.workflow
+    revision: "1"
+    contract: tori.scene-review.card.offer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+  - kind: capability
+    id: tori.scene-review.card.offer.effect
+    revision: "1"
+    contract: tori.scene-review.card.offer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+  - kind: action
+    id: tori.scene-review.card.answer
+    revision: "1"
+    contract: tori.scene-review.card.answer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+  - kind: workflow
+    id: tori.scene-review.card.answer.workflow
+    revision: "1"
+    contract: tori.scene-review.card.answer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+  - kind: capability
+    id: tori.scene-review.card.answer.effect
+    revision: "1"
+    contract: tori.scene-review.card.answer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: write
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+  - kind: contract
+    id: tori.scene-review.card.offer.input
+    revision: "1"
+    contract: tori.scene-review.card.offer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+  - kind: contract
+    id: tori.scene-review.card.offer.result
+    revision: "1"
+    contract: tori.scene-review.card.offer.result@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+  - kind: contract
+    id: tori.scene-review.card.answer.input
+    revision: "1"
+    contract: tori.scene-review.card.answer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+  - kind: contract
+    id: tori.scene-review.card.answer.result
+    revision: "1"
+    contract: tori.scene-review.card.answer.result@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+  - kind: ui
+    id: tori.scene-review.card
+    revision: "1"
+    contract: tori.scene-review.card.answer.input@1
+    implementation: tori.scene-review.native-package@1
+    effect: read
+    scope: workspace
+    module: declaration/scene-review-card.yaml
+grants:
+  - tori.scene-review.start
+  - tori.scene-review.answer
+  - agent.turn.start
+  - agent.turn.cancel
+  - tori.scene-review.artifact.save
+  - tori.scene-review.artifact.observe
+  - tori.scene-review.card.offer
+  - tori.scene-review.card.answer
+secretSlots: []
+dataSchema:
+  id: tori.scene-review.data
+  revision: "1"
+  change: additive

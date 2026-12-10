@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import type {WorkspaceExtensionSurface} from '../../../src/extensions/ui-contract.ts';
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import SceneReview from './SceneReview.svelte';
   import SceneBriefPanel from './SceneBriefPanel.svelte';
   import { createSceneReviewHttpPort } from './scene-review-http-port';
   import { sceneReviewArtifactActions, type SceneReviewBundle, type SceneReviewPort } from './scene-review-port';
 
-  let { sessionId, initialArtifactId }: { sessionId: string; initialArtifactId?: string } = $props();
+  let { surface, sessionId, initialArtifactId }: {surface:WorkspaceExtensionSurface;sessionId:string;initialArtifactId?:string}=$props();
   let bundle = $state.raw<SceneReviewBundle>();
   let loading = $state(true);
   let issue = $state(false);
@@ -46,7 +47,7 @@
     const selectedSession = sessionId;
     const requested = ++generation;
     try {
-      const next = await createSceneReviewHttpPort(selectedSession).read(alive.signal);
+      const next = await createSceneReviewHttpPort(selectedSession,surface).read(alive.signal);
       if (alive.signal.aborted || requested !== generation || sessionId !== selectedSession) return;
       bundle = next;
       issue = !next;
@@ -77,7 +78,7 @@
       const release = artifactAction ? selected.artifactDocument!.release : selected.release;
       dispatching = true;
       try {
-        return await createSceneReviewHttpPort(sessionId).dispatch(release, intent, alive.signal);
+        return await createSceneReviewHttpPort(sessionId,surface).dispatch(release, intent, alive.signal);
       } finally {
         // Refresh observations even after a refusal or uncertain transport.
         // No action is retried here, and a read failure doesn't rewrite the
@@ -92,7 +93,7 @@
 {#if bundle}
   {#if showingArtifact && artifact && bundle.artifactDocument}
     {#key artifact.id + ':' + bundle.artifactDocument.release.uiSourceDigest}
-      <SceneBriefPanel {sessionId} artifactId={artifact.id} document={bundle.artifactDocument} {port} close={closeArtifact} />
+      <SceneBriefPanel {sessionId} {surface} artifactId={artifact.id} document={bundle.artifactDocument} {port} close={closeArtifact} />
     {/key}
   {:else}
     <div class="review-area" bind:this={reviewArea}>

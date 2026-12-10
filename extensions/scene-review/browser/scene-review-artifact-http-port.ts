@@ -1,4 +1,4 @@
-const endpoint = '/api/scene-review/artifact';
+import {extensionSurfaceEndpoint,type WorkspaceExtensionSurface} from '../../../src/extensions/ui-contract.ts';
 
 export interface SceneBrief {
   readonly id: string;
@@ -63,11 +63,11 @@ async function get(path: string, params: URLSearchParams, signal: AbortSignal) {
 
 const denied = (response: Response) => response.status === 401 || response.status === 403 || response.status === 404;
 
-export async function readSceneBrief(artifactId: string, signal: AbortSignal, revision?: number): Promise<SceneBriefRead> {
+export async function readSceneBrief(surface:WorkspaceExtensionSurface,artifactId: string, signal: AbortSignal, revision?: number): Promise<SceneBriefRead> {
   const params = new URLSearchParams({ artifactId });
   if (revision !== undefined) params.set('revision', String(revision));
   try {
-    const response = await get(endpoint, params, signal);
+    const response = await get(extensionSurfaceEndpoint(surface,'/artifact'), params, signal);
     if (denied(response)) return { outcome: 'denied' };
     if (!response.ok) return { outcome: 'unavailable' };
     const artifact = parseSceneBrief(await response.json(), artifactId, revision);
@@ -75,9 +75,9 @@ export async function readSceneBrief(artifactId: string, signal: AbortSignal, re
   } catch { return { outcome: 'unavailable' }; }
 }
 
-export async function readSceneBriefChanges(artifactId: string, cursor: number, signal: AbortSignal): Promise<BriefChange> {
+export async function readSceneBriefChanges(surface:WorkspaceExtensionSurface,artifactId: string, cursor: number, signal: AbortSignal): Promise<BriefChange> {
   try {
-    const response = await get(endpoint + '/changes', new URLSearchParams({ artifactId, cursor: String(cursor) }), signal);
+    const response = await get(extensionSurfaceEndpoint(surface,'/artifact/changes'), new URLSearchParams({ artifactId, cursor: String(cursor) }), signal);
     if (denied(response)) return { outcome: 'denied' };
     if (!response.ok) return { outcome: 'unavailable' };
     return parseChange(await response.json(), artifactId, cursor);

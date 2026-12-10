@@ -2,7 +2,7 @@ import {randomBytes} from 'node:crypto';
 import {lstatSync,mkdtempSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename,dirname,join,resolve} from 'node:path';
-import {startStage02Preview} from '../src/host/stage02-preview.ts';
+import {startStage03SceneReviewPreview} from '../extensions/scene-review/server/preview.ts';
 
 const [flag,assets,resume,...rest]=process.argv.slice(2);
 if(!assets||rest.length||(!resume?flag!=='--fresh-generated':flag!=='--resume-generated'))
@@ -17,8 +17,7 @@ const keyStat=lstatSync(dataPath);
 if(keyStat.isSymbolicLink()||!keyStat.isFile())throw new Error('Generated Scene Review workspace required');
 const key=readFileSync(dataPath);
 if(key.length!==32)throw new Error('Generated Scene Review workspace required');
-const preview=await startStage02Preview({directory,assetsDir:resolve(assets),vaultKey:key,
-  sceneReview:{questionLifetimeMs:30*60*1000,...(!resume?{bootstrapGeneratedSelection:true as const}:{})},
+const preview=await startStage03SceneReviewPreview({directory,assetsDir:resolve(assets),vaultKey:key,selectGenerated:!resume,
 }).finally(()=>key.fill(0));
 for(const sig of ['SIGINT','SIGTERM'] as const)process.once(sig,()=>void preview.close());
 // Local one-time handoff. Never put this URL or its token into evidence.

@@ -10,6 +10,8 @@ import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
 
 type Message = WorkspaceView['messages'][number];
 type RunView = NonNullable<WorkspaceView['run']>;
+import type {ChatExtensionAnswer,ChatExtensionCardView} from './chat-extension-cards.ts';
+
 type Tool = RunView['tools'][number];
 
 export interface WorkspaceRuntime {
@@ -77,7 +79,15 @@ export interface WorkspaceModelSelection {
 
 /** Bounded app projection over authoritative VICT run and conversation ports. */
 export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:WorkspaceView['qualificationMode'];installedConversation?:InstalledConversationBinding;modelSelection?:WorkspaceModelSelection;
-  sceneReviewArtifact?:(sessionId:string)=>Promise<Readonly<{id:string;title:string;revision:number}>|undefined>;
+  extensionUi?:(sessionId:string)=>Promise<{
+    extensionSurfaces:readonly import('../extensions/ui-contract.ts').WorkspaceExtensionSurface[];
+    extensionReferences:readonly import('../extensions/ui-contract.ts').WorkspaceExtensionReference[];
+  }>;
+  chatCards?:{
+    read(sessionId:string,history:readonly Message[]):Promise<readonly ChatExtensionCardView[]>;
+    answer(sessionId:string,input:ChatExtensionAnswer):Promise<boolean>;
+    subscribe(listener:()=>void):()=>void;
+  };
 }={}){
   const runs=new Map<string,Run>();
   const starting=new Set<string>();
@@ -91,6 +101,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
   }
 
   runtime.orderedTrace?.subscribe(changed);
+  opts.chatCards?.subscribe(changed);
   function createPort(_browserSessionId:string):LocalWorkspacePort {
     let selected=runtime.sessions()[0]?.id??null;
     function currentSessionId():string|null {
@@ -123,10 +134,12 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const messages=running?[...history,run.user,...draft]:history;
       const document=opts.installedConversation?.current();
       const inline=id!==null&&!busyChat(id)&&runtime.inlineVersions&&opts.installedConversation?.dispatchInline?await runtime.inlineVersions.project(id,history):undefined;
-      const sceneReviewArtifact=id!==null&&await opts.sceneReviewArtifact?.(id);
+      const extensionUi=id!==null&&await opts.extensionUi?.(id);
+      const cards=id!==null&&opts.chatCards?await opts.chatCards.read(id,history):undefined;
+      const byTurn=new Map(history.map(item=>[item.id,item.replyToRun]));
       return {
         revision:rev,
-        ...(sceneReviewArtifact&&currentSessionId()===id?{sceneReviewArtifact}:{}),
+        ...(extensionUi&&currentSessionId()===id?extensionUi:{}),
         ...(modelSelection?{modelSelection}:{}),
         ...(oneMessageModels?{oneMessageModels}:{}),
         ...(opts.installedConversation?{nativeConversation:{
@@ -134,13 +147,14 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           ...(document&&id!==null?{release:document.release,document,projection:{
             release:document.release,sessionId:id,revision:rev,activeRunId:running?run.turn.turnId:null,
             transcriptData:JSON.stringify({version:1,messages:messages.map(({id,role,text,author,completion})=>({
-              id:stableIds.get(id)??id,role,text,author,
+              id:stableIds.get(id)??(cards?.some(card=>card.turnId===byTurn.get(id))?byTurn.get(id)+':assistant':id),role,text,author,
               ...(role==='assistant'&&(completion==='provider-output-limit'||completion==='provider-stream-dropped')?{events:[
                 {id:id+':partial',kind:'text',text},
                 {id:id+':cutoff',kind:'summary',text:completion==='provider-stream-dropped'?'Partial reply · Provider connection interrupted':'Partial reply · Provider output limit'},
               ]}:{}),
             }))}),
             ...(inline?{inlineVersions:inline.view}:{}),
+            ...(cards&&currentSessionId()===id?{chatExtensionCards:cards}:{}),
             canChooseModel:!!oneMessageModels?.models.length&&!running&&!starting.has(id),
             canSend:turnAvailable&&!running&&!starting.has(id)&&(!modelSelection||modelSelection.selectedModelId!==null),canStop:running,
           }}:{}),
@@ -236,6 +250,13 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       }
     return {
       read,currentSessionId,
+      ...(opts.chatCards?{async chatExtensionAnswer({sessionId,answer}){
+        if(currentSessionId()!==sessionId)return false;
+        const history=await runtime.history(sessionId);
+        const visible=await opts.chatCards!.read(sessionId,history);
+        if(currentSessionId()!==sessionId||!visible.some(row=>row.id===answer.cardId))return false;
+        return opts.chatCards!.answer(sessionId,answer);
+      }}:{}),
       refreshAfterSettingsChange:changed,
       ...(runtime.inlineVersions&&opts.installedConversation?.dispatchInline?{async inlineVersion(input:InlineVersionCommand){
         const id=selected,binding=opts.installedConversation!;

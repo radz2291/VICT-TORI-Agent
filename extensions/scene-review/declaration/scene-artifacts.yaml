@@ -1,0 +1,58 @@
+id: scene-artifacts
+actions:
+  - id: tori.scene-review.artifact.save
+    revision: "1"
+    kind: capability
+    capabilityId: tori.scene-review.artifact.save.effect
+    capabilityRevision: "1"
+    inputContractId: tori.scene-review.artifact.save.input
+    inputContractRevision: "1"
+    outputContractId: tori.scene-review.artifact.result
+    outputContractRevision: "1"
+  - id: tori.scene-review.artifact.observe
+    revision: "1"
+    kind: capability
+    capabilityId: tori.scene-review.artifact.observe.effect
+    capabilityRevision: "1"
+    inputContractId: tori.scene-review.artifact.observe.input
+    inputContractRevision: "1"
+    outputContractId: tori.scene-review.artifact.result
+    outputContractRevision: "1"
+workflows:
+  - id: tori.scene-review.artifact.save.workflow
+    revision: "1"
+    actionId: tori.scene-review.artifact.save
+    graph:
+      id: tori.scene-review.artifact.save.workflow
+      entry: save
+      nodes:
+        - id: save
+          capability: tori.scene-review.artifact.save.effect
+      edges: []
+  - id: tori.scene-review.artifact.observe.workflow
+    revision: "1"
+    actionId: tori.scene-review.artifact.observe
+    graph:
+      id: tori.scene-review.artifact.observe.workflow
+      entry: observe
+      nodes:
+        - id: observe
+          capability: tori.scene-review.artifact.observe.effect
+      edges: []
+contractRefs:
+  - id: tori.scene-review.artifact.save.input
+    revision: "1"
+  - id: tori.scene-review.artifact.observe.input
+    revision: "1"
+  - id: tori.scene-review.artifact.result
+    revision: "1"
+capabilityRefs:
+  - id: tori.scene-review.artifact.save.effect
+    revision: "1"
+  - id: tori.scene-review.artifact.observe.effect
+    revision: "1"
+purposes:
+  action:tori.scene-review.artifact.save: Save a new immutable brief revision only if the reviewed base is still current.
+  action:tori.scene-review.artifact.observe: Change the owner's opt-in for post-commit updates in this work session.
+  workflow:tori.scene-review.artifact.save.workflow@1: Apply one authorized compare-and-set write with a durable scene artifact receipt.
+  workflow:tori.scene-review.artifact.observe.workflow@1: Enable or revoke observation without granting access outside this work session.

@@ -1,4 +1,4 @@
-import type { SceneReviewArtifactReference } from './scene-review-port';
+import type { WorkspaceExtensionReference, WorkspaceExtensionSurface } from '../extensions/ui-contract';
 import type { ArchivedDeletePort } from './archived-delete-port';
 import type { ChatMetadata, ChatMetadataMutation } from '../workspace/store';
 import type { ProviderConnectionsPort } from './provider-connections-port';
@@ -20,6 +20,7 @@ export interface NativeConversationDocument {
 
 export interface NativeConversationProjection {
   readonly inlineVersions?:import('./inline-version-port').InlineVersionView;
+  readonly chatExtensionCards?:readonly import('../host/chat-extension-cards').ChatExtensionCardView[];
   readonly release: NativeConversationRelease;
   readonly sessionId: string;
   readonly revision: number;
@@ -61,8 +62,8 @@ export interface ModelSelectionView {
 }
 
 export interface WorkspaceView {
-  /** Authorized reference from the currently projected session; never artifact content. */
-  readonly sceneReviewArtifact?: SceneReviewArtifactReference;
+  readonly extensionSurfaces?: readonly WorkspaceExtensionSurface[];
+  readonly extensionReferences?: readonly WorkspaceExtensionReference[];
   readonly stage02?:true;
   readonly stage02Epoch?:number;
   readonly archiveDeletionRecovered?:number;
@@ -71,7 +72,7 @@ export interface WorkspaceView {
   readonly chatManagement?:readonly (ChatMetadata & {readonly busy:boolean})[];
   readonly nativeConversation?: NativeConversationView;
   revision: number;
-  qualificationMode?: 'synthetic' | 'chatgpt-plan';
+  qualificationMode?: 'synthetic' | 'chatgpt-plan' | 'development-glm';
   sessions: readonly { id: string; title: string }[];
   agents: readonly { id: string; title: string }[];
   sessionId: string | null;
@@ -98,6 +99,7 @@ export interface TurnSendRequest {
 export interface WorkspacePort {
   readonly stage02?:import('./stage02-port.ts').Stage02Port;
   inlineVersion?(input:import('./inline-version-port').InlineVersionCommand):Promise<void>;
+  chatExtensionAnswer?(request:{sessionId:string;answer:import('../host/chat-extension-cards').ChatExtensionAnswer}):Promise<boolean>;
   readonly archivedDeletion?:ArchivedDeletePort;
   readonly agentManagement?:import('./agent-management-port').AgentManagementPort;
   readonly instructions?: InstructionsPort;

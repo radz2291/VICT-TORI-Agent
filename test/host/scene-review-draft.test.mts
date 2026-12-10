@@ -17,10 +17,10 @@ import {AgentProfileRegistry,AgentStreamHub,authenticatedActorContext,createInMe
   type AgentTurnAdmissionBinding} from '@victframework/runtime';
 import {checked} from '@victframework/scaffolder/composite';
 import {AGENT_PROFILE_SCHEMA,APPLICATION_RELEASE_SCHEMA} from '@victframework/sdk';
-import {createSceneReviewDraft,sceneDraftAuthoringCatalog,SCENE_DRAFT_ACTIONS} from '../../src/host/scene-review-draft.ts';
-import type {SceneReviewMount} from '../../src/host/scene-review-runtime.ts';
-import {openSceneReviewDraftStore} from '../../src/workspace/scene-review-draft-store.ts';
-import {openSceneReviewStore,type SceneReviewScope} from '../../src/workspace/scene-review-store.ts';
+import {createSceneReviewDraft,sceneDraftAuthoringCatalog,SCENE_DRAFT_ACTIONS} from '../../extensions/scene-review/server/scene-review-draft.ts';
+import type {SceneReviewMount} from '../../extensions/scene-review/server/scene-review-runtime.ts';
+import {openSceneReviewDraftStore} from '../../extensions/scene-review/server/scene-review-draft-store.ts';
+import {openSceneReviewStore,type SceneReviewScope} from '../../extensions/scene-review/server/scene-review-store.ts';
 
 test('native scene draft completes once; Stop reaches a started Mastra provider stream after text and writes no artifact', {timeout:60_000},async()=>{
   const directory=mkdtempSync(join(tmpdir(),'tori-scene-draft-native-'));
@@ -107,7 +107,7 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
     };
     return {binding,executor};
   }});
-  const source=new URL('../../declaration/declarations/scene-review-draft.yaml',import.meta.url);
+  const source=new URL('../../extensions/scene-review/declaration/scene-review-draft.yaml',import.meta.url);
   writeFileSync(join(directory,'app.yaml'),stringify({format:'vict-composite@1',app:{id:appId,name:'Scene draft proof',revision:'1',composition:{}},
     modules:['home.yaml','scene-review-draft.yaml']}));
   writeFileSync(join(directory,'home.yaml'),stringify({id:'home',routes:[{id:'home',path:'/',screenId:'test'}],

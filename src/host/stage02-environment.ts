@@ -22,6 +22,7 @@ type Options=Readonly<{
   operator:Pick<ControlPlaneService,'publishRelease'|'propose'|'executeChangeSetCheck'|'attachValidationEvidence'|
     'attachSimulationEvidence'|'decide'|'commit'|'decline'|'get'>;
   beforeApproval?():Promise<void>;
+  afterPolicyChange?(extensionId:string,enabled:boolean):Promise<void>;
   readNativeSelection():Promise<Stage02Selection|undefined>;
   readPublishedRelease(releaseVersion:string):Promise<ApplicationReleaseRecord|undefined>;
   // Source/compiler only. Must not publish or dispatch.
@@ -44,6 +45,7 @@ type Options=Readonly<{
 export function openStage02Environment(options:Options):Stage02Port&{
   recordActivity(activity:Stage02Activity):void;
   extensionEnabled(id:string,at?:number):boolean;
+  extensionEpoch(id:string):number|undefined;
   bootstrap():Promise<void>;
   close():void;
 }{
@@ -85,11 +87,16 @@ export function openStage02Environment(options:Options):Stage02Port&{
     return JSON.stringify([...next].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
   }
   const readPolicy=db.prepare('SELECT enabled FROM stage02_extension_policy WHERE extension_id=? AND effective_ms<=? ORDER BY effective_ms DESC,sequence DESC LIMIT 1');
-  const readCurrentPolicy=db.prepare('SELECT enabled FROM stage02_extension_policy WHERE extension_id=? ORDER BY sequence DESC LIMIT 1');
+  const readCurrentPolicy=db.prepare('SELECT sequence,enabled FROM stage02_extension_policy WHERE extension_id=? ORDER BY sequence DESC LIMIT 1');
   function extensionEnabled(id:string,at?:number):boolean{
     if(!offerings.has(id)||(at!==undefined&&!Number.isSafeInteger(at)))return false;
     const row=at===undefined?readCurrentPolicy.get(id):readPolicy.get(id,at);
     return row?.enabled!==0;
+  }
+  function extensionEpoch(id:string):number|undefined{
+    if(!offerings.has(id))return;
+    const row=readCurrentPolicy.get(id) as {sequence:number;enabled:number}|undefined;
+    return row?.enabled===0?undefined:row?.sequence??0;
   }
   const insertPolicy=db.prepare('INSERT INTO stage02_extension_policy(extension_id,effective_ms,enabled) VALUES (?,?,?)');
   function writePolicy(id:string,enabled:boolean){insertPolicy.run(id,options.now(),enabled?1:0);}
@@ -190,7 +197,11 @@ export function openStage02Environment(options:Options):Stage02Port&{
         if(intent.kind==='disable'||intent.kind==='reenable'){
           if(p)throw new Stage02Error('BUSY');
           if(enabled===(intent.kind==='reenable'))throw new Stage02Error('STALE');
-          changePolicy(intent.extensionId,intent.kind==='reenable');
+          const next=intent.kind==='reenable';
+          changePolicy(intent.extensionId,next);
+          // Authority is already fenced in durable policy. Cleanup cannot
+          // roll back the owner's selected state or authorize another effect.
+          await options.afterPolicyChange?.(intent.extensionId,next).catch(()=>undefined);
         }else if(!enabled)throw new Stage02Error('DENIED');
         else if(intent.kind==='run')await options.run(current,intent.extensionId);
         else{
@@ -202,7 +213,7 @@ export function openStage02Environment(options:Options):Stage02Port&{
     }finally{working=false;}
   }
   return {
-    read,command,extensionEnabled,
+    read,command,extensionEnabled,extensionEpoch,
     async bootstrap(){
       const {current,packages}=await selected();
       if(current)await options.mount(current,packages);
