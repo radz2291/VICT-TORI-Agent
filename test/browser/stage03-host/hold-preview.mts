@@ -3,15 +3,15 @@ import {randomBytes} from 'node:crypto';
 import {mkdtemp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {startStage02Preview} from '../../../src/host/stage02-preview.ts';
+import {startStage03SceneReviewPreview as startStage02Preview} from '../../../extensions/scene-review/server/preview.ts';
 
 const [assets,...rest]=process.argv.slice(2);
 if(!assets||rest.length)throw new Error('Expected compiled preview assets only');
 const key=randomBytes(32);
 const directory=await mkdtemp(join(tmpdir(),'tori-stage03-held-browser-proof-'));
 let began=false;
-const preview=await startStage02Preview({directory,assetsDir:resolve(assets),vaultKey:key,sceneReview:{
-  questionLifetimeMs:30*60*1000,bootstrapGeneratedSelection:true,
+const preview=await startStage02Preview({directory,assetsDir:resolve(assets),vaultKey:key,
+  questionLifetimeMs:30*60*1000,selectGenerated:true,
   async beforeDraftStream(signal){
     if(began)return;
     began=true;
@@ -23,6 +23,6 @@ const preview=await startStage02Preview({directory,assetsDir:resolve(assets),vau
       reject(signal.reason);
     },{once:true}));
   },
-}}).finally(()=>key.fill(0));
+}).finally(()=>key.fill(0));
 for(const sig of ['SIGINT','SIGTERM'] as const)process.once(sig,()=>void preview.close());
 process.stdout.write(JSON.stringify({directory,bootstrap:preview.server.bootstrapUrl})+'\n');

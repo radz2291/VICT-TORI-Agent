@@ -8,10 +8,11 @@
 
   type Entry = Stage02View['entries'][number];
   type Intent = Stage02Intent extends infer T ? T extends { expectedRevision: number } ? Omit<T, 'expectedRevision'> : never : never;
-  let { port, active }: { port: Stage02Port; active: boolean } = $props();
+  let { port, active, onActivation }: { port: Stage02Port; active: boolean; onActivation?: () => void } = $props();
   let view = $state.raw<Stage02View>();
   let loading = $state(false);
   let busy = $state(false);
+  let togglePending = $state<{ id: string; kind: 'disable' | 'reenable' }>();
   let error = $state('');
   let notice = $state('');
   let selectedId = $state<string>();
@@ -31,8 +32,8 @@
   const failures = {
     prepare: 'Could not prepare the change.', approve: 'Could not confirm the change.',
     withdraw: 'Could not withdraw the candidate.', pause: 'Could not confirm that the schedule paused.',
-    resume: 'Could not confirm that the schedule resumed.', disable: 'Could not disable the extension.',
-    reenable: 'Could not re-enable the extension.', run: 'Could not confirm that the run started.',
+    resume: 'Could not confirm that the schedule resumed.', disable: 'Could not confirm that the extension turned off.',
+    reenable: 'Could not confirm that the extension turned on.', run: 'Could not confirm that the run started.',
   } as const;
   function accept(next: Stage02View) {
     if (!view || next.revision >= view.revision) view = next;
@@ -75,6 +76,7 @@
     const host = port;
     const current = view;
     busy = true;
+    if (intent.kind === 'disable' || intent.kind === 'reenable') togglePending = { id: intent.extensionId, kind: intent.kind };
     error = '';
     notice = '';
     if (intent.kind === 'prepare' && trigger instanceof HTMLElement) reviewTrigger = trigger;
@@ -86,6 +88,7 @@
         await tick();
         reviewHeading?.focus();
       } else if (intent.kind === 'withdraw' || intent.kind === 'approve') {
+        if (intent.kind === 'approve' && !next.restartRequired) onActivation?.();
         notice = intent.kind === 'withdraw' ? 'Candidate withdrawn.' : next.restartRequired ? '' : 'Review submitted. Check the selected extension below.';
         busy = false;
         await tick();
@@ -94,10 +97,14 @@
       } else if (intent.kind === 'run') {
         notice = 'Run requested. Check Activity for the outcome.';
       } else if (intent.kind === 'disable' || intent.kind === 'reenable') {
-        notice = intent.kind === 'disable' ? 'Extension disabled. No new runs can start.' : 'Extension enabled.';
-        busy = false;
-        await tick();
-        detailHeading?.focus();
+        const entry = next.entries.find(item => item.id === intent.extensionId);
+        const applied = intent.kind === 'disable' ? entry?.state === 'disabled'
+          : entry?.state === 'enabled' || entry?.state === 'paused';
+        onActivation?.();
+        if (applied) notice = intent.kind === 'disable' ? 'Extension turned off.' : 'Extension turned on.';
+        else error = failures[intent.kind] + ' Check the latest state before trying again.';
+        // The same toggle keeps focus. Its pending state is aria-disabled
+        // (command() guards duplicates) instead of removing it from focus.
       }
     } catch (failure) {
       if (host !== port) return;
@@ -110,6 +117,7 @@
       await refresh(host, false);
     } finally {
       busy = false;
+      togglePending = undefined;
     }
   }
 </script>
@@ -136,6 +144,7 @@
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status" class="notice">{notice}</p>{/if}
   {#if !view && loading}<p role="status">Loading extensions…</p>{/if}
+  {#if togglePending}<p role="status" class="notice">{togglePending.kind === 'disable' ? 'Turning extension off…' : 'Turning extension on…'}</p>{/if}
   {#if view?.candidate}
     {@const candidate = view.candidate}
     <section class="review" aria-labelledby="extension-review-title">
@@ -160,9 +169,10 @@
     {@const locked = busy || loading || !!view?.candidate || !!view?.restartRequired}
     {@const running = entry.state === 'enabled' || entry.state === 'paused'}
     {@const installed = running || entry.state === 'disabled'}
+    {@const changingThis = togglePending?.id === entry.id}
     <dl>
       <dt>Version</dt><dd>{entry.version}</dd>
-      <dt>Schedule</dt><dd>{entry.scheduleLabel}</dd>
+      {#if entry.scheduleLabel}<dt>Schedule</dt><dd>{entry.scheduleLabel}</dd>{/if}
       <dt>{installed ? 'Approved access' : 'Requested access'}</dt>
       <dd>{entry.access.length ? entry.access.join(', ') : 'None'}</dd>
     </dl>
@@ -172,15 +182,18 @@
           disabled={locked}
           onclick={(event) => void command({ kind: 'prepare', action: 'enable', extensionId: entry.id }, event.currentTarget)}>Review enable</Button.Root>
       {:else if installed}
-        {#if running}
+        {#if running && entry.scheduleLabel}
           {@const policy = entry.state === 'paused' ? 'resume' : 'pause'}
           <Button.Root type="button" variant="outline" aria-label={'Run ' + entry.title + ' now'} disabled={locked}
             onclick={() => void command({ kind: 'run', extensionId: entry.id })}>Run now</Button.Root>
           <Button.Root type="button" variant="outline" aria-label={(policy === 'pause' ? 'Pause ' : 'Resume ') + entry.title} disabled={locked}
             onclick={() => void command({ kind: policy, extensionId: entry.id })}>{policy === 'pause' ? 'Pause schedule' : 'Resume schedule'}</Button.Root>
         {/if}
-        <Button.Root type="button" variant="outline" aria-label={(running ? 'Disable ' : 'Enable ') + entry.title} disabled={locked}
-          onclick={() => void command({ kind: running ? 'disable' : 'reenable', extensionId: entry.id })}>{running ? 'Disable' : 'Enable'}</Button.Root>
+        <Button.Root type="button" variant="outline" aria-label={(running ? 'Disable ' : 'Enable ') + entry.title}
+          aria-disabled={changingThis || undefined} disabled={locked && !changingThis}
+          onclick={() => void command({ kind: running ? 'disable' : 'reenable', extensionId: entry.id })}>
+          {changingThis ? (togglePending?.kind === 'disable' ? 'Turning off…' : 'Turning on…') : running ? 'Disable' : 'Enable'}
+        </Button.Root>
         {#if entry.upgradeVersion}
           <Button.Root type="button" variant="outline" aria-label={'Review upgrade for ' + entry.title} disabled={locked}
             onclick={(event) => void command({ kind: 'prepare', action: 'upgrade', extensionId: entry.id }, event.currentTarget)}>Review upgrade to {entry.upgradeVersion}</Button.Root>

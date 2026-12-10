@@ -10,7 +10,8 @@ import { parseBrowserReasoning } from './reasoning-view.ts';
 import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
 
 const endpoint = '/api/workspace';
-type Action = ({action:'inline-version'} & InlineVersionCommand) | ({action:'manage-conversation'} & ChatMetadataMutation) | {action:'create-conversation'} | { action: 'select-model'; modelId: string; settingsRevision: number } |
+type ChatCardAnswerAction = {action:'chat-extension-answer';sessionId:string;answer:import('../host/chat-extension-cards').ChatExtensionAnswer};
+type Action = ChatCardAnswerAction | ({action:'inline-version'} & InlineVersionCommand) | ({action:'manage-conversation'} & ChatMetadataMutation) | {action:'create-conversation'} | { action: 'select-model'; modelId: string; settingsRevision: number } |
   { action: 'select-conversation-model'; sessionId:string;id:string|null;settingsRevision:number;projectionRevision:number } |
   { action: 'select-session'; id: string } |
   { action: 'select-agent'; id: string;sessionId?:string;responderRevision?:number } |
@@ -102,6 +103,10 @@ export function createHttpWorkspacePort(): WorkspacePort {
     providerConnections: createProviderConnectionsPort(disconnect),
     read: () => read(),
     inlineVersion:input=>mutate({action:'inline-version',...input}),
+    async chatExtensionAnswer(request){
+      try{await mutate({action:'chat-extension-answer',...request});return true;}
+      catch{return false;}
+    },
     subscribe(onView, onDisconnected, onReasoning) {
       listeners.add(onView);
       if(onReasoning)reasoningListeners.add(onReasoning);

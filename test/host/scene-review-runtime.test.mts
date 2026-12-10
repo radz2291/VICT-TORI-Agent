@@ -12,15 +12,15 @@ import { createRuntime, readDescriptionActivation, readDescriptionDefault } from
 import { checked } from '@victframework/scaffolder/composite';
 import { APPLICATION_RELEASE_SCHEMA } from '@victframework/sdk';
 import { createSqliteStores } from '@victframework/store-sqlite';
-import { createSceneReviewRuntime, SCENE_REVIEW_ACTIONS, type SceneReviewMount } from '../../src/host/scene-review-runtime.ts';
-import { openSceneReviewStore } from '../../src/workspace/scene-review-store.ts';
+import { createSceneReviewRuntime, SCENE_REVIEW_ACTIONS, type SceneReviewMount } from '../../extensions/scene-review/server/scene-review-runtime.ts';
+import { openSceneReviewStore } from '../../extensions/scene-review/server/scene-review-store.ts';
 
 const appId='tori.scene-review-proof';
 const deploymentRef='tori-scene-review-proof';
 const renderer:ApplicationRenderer={id:'tori.scene-review-headless',revision:'1',supportedSurfaceRoles:[],
   render(){throw new Error('This installed authority test deliberately does not mount the browser.');}};
 const actor='tori.scene-review-test', workspace='scene-workspace', session='scene-session';
-const source=new URL('../../declaration/declarations/scene-review.yaml',import.meta.url);
+const source=new URL('../../extensions/scene-review/declaration/scene-review.yaml',import.meta.url);
 
 test('selected VICT actions record a durable typed question and settle one linked answer after reopening both databases',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'tori-scene-review-authority-'));

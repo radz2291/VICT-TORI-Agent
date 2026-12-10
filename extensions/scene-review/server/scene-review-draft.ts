@@ -4,8 +4,8 @@ import type { AgentTurnRecord } from '@victframework/runtime';
 import type { AgentTurnStartResult } from '@victframework/control';
 import type { NativeActionRequest, NativeAgentActionRegistration } from '@victframework/application';
 import type { SceneReviewMount } from './scene-review-runtime.ts';
-import type { SceneReviewScope, openSceneReviewStore } from '../workspace/scene-review-store.ts';
-import type { DraftBinding, openSceneReviewDraftStore } from '../workspace/scene-review-draft-store.ts';
+import type { SceneReviewScope, openSceneReviewStore } from './scene-review-store.ts';
+import type { DraftBinding, openSceneReviewDraftStore } from './scene-review-draft-store.ts';
 
 export const SCENE_DRAFT_ACTIONS=Object.freeze({
   'draft-start':'tori.scene-review.draft.start',

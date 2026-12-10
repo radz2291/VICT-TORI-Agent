@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseSceneReviewBundle } from '../../../src/browser/scene-review-http-port.ts';
+import { parseSceneReviewBundle } from '../../../extensions/scene-review/browser/scene-review-http-port.ts';
 
 function bundle() {
   const release = { applicationVersion: 'review-test', selectionOccurrence: 'selection-test', uiSourceDigest: 'digest-test' };

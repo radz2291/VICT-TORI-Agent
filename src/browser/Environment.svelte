@@ -25,13 +25,14 @@
     readonly agentManagement?: AgentManagementPort;
     readonly providerConnections?: ProviderConnectionsPort;
     readonly stage02?: Stage02Port;
+    readonly onExtensionActivation?: () => void;
     readonly active?: boolean;
     readonly simulated?: boolean;
     readonly blockAccountSignIn?:boolean;
     readonly modelSelection?: ModelSelectionView;
     readonly selectModel?: (id: string, revision: number) => Promise<void>;
   }
-  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions, agentManagement, stage02 }: Props = $props();
+  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions, agentManagement, stage02, onExtensionActivation }: Props = $props();
   let selectedProfile=$state<string>();
   let agentsRefresh=$state<symbol>();
   let managedProfile=$state.raw<ManagedAgent>();
@@ -265,7 +266,7 @@
       {/if}
       {#if stage02}
         <Tabs.Content value="extensions" class="settings-panel">
-          <Stage02Extensions port={stage02} active={!!active && section === 'extensions'} />
+          <Stage02Extensions port={stage02} active={!!active && section === 'extensions'} onActivation={onExtensionActivation} />
         </Tabs.Content>
       {/if}
     </Tabs.Root>

@@ -5,7 +5,7 @@ import type { Contract } from '@victframework/sdk';
 import {
   SCENE_REVIEW_OPTIONS, type SceneReviewIntent, type SceneReviewOutcome,
   type SceneReviewScope, type SceneReviewErrorCode, type openSceneReviewStore,
-} from '../workspace/scene-review-store.ts';
+} from './scene-review-store.ts';
 
 export const SCENE_REVIEW_ACTIONS = Object.freeze({
   start:'tori.scene-review.start', answer:'tori.scene-review.answer',

@@ -1,10 +1,10 @@
 id: scene-review-ui
 routes:
-  - id: scene-review
+  - id: tori.scene-review.workspace
     path: /scene-review
-    screenId: scene-review
+    screenId: tori.scene-review.workspace
 screens:
-  - id: scene-review
+  - id: tori.scene-review.workspace
     title: Scene Review
     uiDocument:
       documentId: tori.scene-review.run
@@ -20,7 +20,7 @@ viewFields:
   draftStatus: string
   draftStartLabel: string
 purposes:
-  screen:scene-review: Review a scene and answer a scoped question without opening Conversation.
+  screen:tori.scene-review.workspace: Review a scene and answer a scoped question without opening Conversation.
 documents:
   - schema: vict.ui-document@1
     id: tori.scene-review.run

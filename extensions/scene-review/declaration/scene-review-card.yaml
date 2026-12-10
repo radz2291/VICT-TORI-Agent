@@ -1,0 +1,128 @@
+id: scene-review-card
+actions:
+  - id: tori.scene-review.card.offer
+    revision: "1"
+    kind: capability
+    capabilityId: tori.scene-review.card.offer.effect
+    capabilityRevision: "1"
+    inputContractId: tori.scene-review.card.offer.input
+    inputContractRevision: "1"
+    outputContractId: tori.scene-review.card.offer.result
+    outputContractRevision: "1"
+  - id: tori.scene-review.card.answer
+    revision: "1"
+    kind: capability
+    capabilityId: tori.scene-review.card.answer.effect
+    capabilityRevision: "1"
+    inputContractId: tori.scene-review.card.answer.input
+    inputContractRevision: "1"
+    outputContractId: tori.scene-review.card.answer.result
+    outputContractRevision: "1"
+workflows:
+  - id: tori.scene-review.card.offer.workflow
+    revision: "1"
+    actionId: tori.scene-review.card.offer
+    agent:
+      id: tori
+      revision: "1"
+    graph:
+      id: tori.scene-review.card.offer.workflow
+      entry: run
+      nodes:
+        - id: run
+          capability: tori.scene-review.card.offer.effect
+      edges: []
+  - id: tori.scene-review.card.answer.workflow
+    revision: "1"
+    actionId: tori.scene-review.card.answer
+    graph:
+      id: tori.scene-review.card.answer.workflow
+      entry: run
+      nodes:
+        - id: run
+          capability: tori.scene-review.card.answer.effect
+      edges: []
+contractRefs:
+  - id: tori.scene-review.card.offer.input
+    revision: "1"
+  - id: tori.scene-review.card.offer.result
+    revision: "1"
+  - id: tori.scene-review.card.answer.input
+    revision: "1"
+  - id: tori.scene-review.card.answer.result
+    revision: "1"
+capabilityRefs:
+  - id: tori.scene-review.card.offer.effect
+    revision: "1"
+  - id: tori.scene-review.card.answer.effect
+    revision: "1"
+viewFields:
+  options: array
+documents:
+  - schema: vict.ui-document@1
+    id: tori.scene-review.card
+    revision: "1"
+    root: panel
+    nodes:
+      panel:
+        id: panel
+        kind: element
+        tag: div
+        children:
+          - choice
+          - submit
+      choice:
+        id: choice
+        revision: "1"
+        kind: component
+        definitionId: vict.catalog.radio-group
+        props:
+          label:
+            type: ref
+            path: state.prompt
+          options:
+            type: ref
+            path: view.options
+          value:
+            type: ref
+            path: state.choice
+          disabled:
+            type: ref
+            path: state.busy
+        outputs:
+          valueChange:
+            setState:
+              key: choice
+      submit:
+        id: submit
+        revision: "1"
+        kind: component
+        definitionId: vict.catalog.button
+        props:
+          label:
+            type: literal
+            value: Submit direction
+          disabled:
+            type: ref
+            path: state.busy
+        outputs:
+          press:
+            invokeAction:
+              actionId: tori.scene-review.card.answer
+              input:
+                optionId:
+                  type: ref
+                  path: state.choice
+    localState:
+      prompt:
+        key: prompt
+        type: string
+        initial: ""
+      choice:
+        key: choice
+        type: string
+        initial: ""
+      busy:
+        key: busy
+        type: boolean
+        initial: false

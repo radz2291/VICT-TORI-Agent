@@ -34,6 +34,7 @@ import { projectInlineVersions } from './inline-version-projection.ts';
 import { createInlineVersionAdapter,VERSION_RESOURCE,VERSION_PERMISSION,versionAuthoringContracts,versionContracts } from './inline-version-actions.ts';
 import { inspectNativeQualification } from './native-inspection.ts';
 import { compileExtensionComposition, type ResolvedExtensionModule } from './extension-composition.ts';
+import type {ExtensionDocumentSource} from '../extensions/ui-contract.ts';
 import { openToriProductState } from './product-state.ts';
 import { createProviderConnectionsPort } from './provider-connections.ts';
 import { CHAT_RESOURCE, chatAuthoringContracts, chatContracts, CHAT_PERMISSION, createChatManagementAdapter } from './chat-management.ts';
@@ -112,10 +113,10 @@ const offlineInstructions = 'Synthetic qualification only. No live provider or e
 const reviewerInstructions = 'Review the user-visible conversation. Identify gaps and suggest improvements.';
 
 function createFixtureRegistry(instructions:string,toolQualification=false,sharedConversation=false,
-  extensionCapability?:Readonly<{id:string;revision:string}>){
-  const registry=new AgentProfileRegistry(toolQualification||extensionCapability?{
+  extensionCapabilities:readonly Readonly<{id:string;revision:string}>[]=[]){
+  const registry=new AgentProfileRegistry(toolQualification||extensionCapabilities.length?{
     resolveCapabilityRevision:(id,revision)=>(toolQualification&&fixtureTools.some(tool=>tool.id===id&&tool.revision===revision))||
-      extensionCapability?.id===id&&extensionCapability.revision===revision,
+      extensionCapabilities.some(ref=>ref.id===id&&ref.revision===revision),
   }:undefined);
   registry.installArtifacts([
     {kind:'instructions',...common.instructions,text:instructions},
@@ -170,9 +171,19 @@ type ExtensionChatSubject=Readonly<{
 export interface NativeWorkspaceChatTool {
   readonly actionId:string;
   readonly description:string;
+  readonly input?:Contract;
+  acceptResult?(subject:ExtensionChatSubject & Readonly<{sessionId:string;threadId:string;turnId:string;epoch?:string;signal?:AbortSignal}>,result:NativeActionResult):unknown|Promise<unknown>;
+  /** Host-derived stable effect policy token; undefined means this tool cannot be admitted. */
+  admissionEpoch?():string|undefined;
   modelRouteSupported(route:ExtensionRoute):boolean;
   eligible(subject:ExtensionChatSubject):Promise<boolean>;
-  invoke(subject:ExtensionChatSubject & Readonly<{turnId:string;signal?:AbortSignal}>):NativeActionResult|Promise<NativeActionResult>;
+  invoke(subject:ExtensionChatSubject & Readonly<{sessionId:string;threadId:string;turnId:string;epoch?:string;signal?:AbortSignal}>,input:unknown):NativeActionResult|Promise<NativeActionResult>;
+}
+function registeredChatTools(extensions:NativeWorkspaceExtensions|undefined){
+  const tools=[...(extensions?.chatTool?[extensions.chatTool]:[]),...(extensions?.chatTools??[])];
+  if(new Set(tools.map(tool=>tool.actionId)).size!==tools.length||tools.some(tool=>tool.actionId.length>128||!/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/u.test(tool.actionId)||!tool.description.trim()))
+    throw Error('TORI_EXTENSION_CHAT_TOOL_INVALID');
+  return tools;
 }
 
 /** Host bootstrap only. No field or executable function here comes from HTTP or model input. */
@@ -185,14 +196,15 @@ export interface NativeWorkspaceExtensions {
   }>;
   readonly contracts: readonly Contract[];
   readonly contributionSetDigest: string;
-  readonly sceneReview?: true;
-  readonly sceneDraft?: Readonly<{
+  readonly workspaceDocuments?: readonly (ExtensionDocumentSource&{readonly extensionId:string})[];
+  readonly extensionAgentTurns?: Readonly<{
     registrations: readonly NativeAgentActionRegistration<unknown>[];
     active():boolean;
     within<T>(run:()=>T):T;
   }>;
   /** A UI-visible, read-only qualification, never a fallback for unsupported route adapters. */
   readonly chatTool?:NativeWorkspaceChatTool;
+  readonly chatTools?:readonly NativeWorkspaceChatTool[];
   briefModelRouteSupported?(route:ExtensionRoute):boolean;
   prepareWorkflows(build: NativeWorkspaceBuild): Promise<Pick<NativeApplicationMount, 'workflows'|'runtime'> & {dispose?():void|Promise<void>}>;
   /** Optional preparation handoff before authority checks; allocating no host selection. */
@@ -223,14 +235,6 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
       if(treeDelete)manifest.modules.push('declarations/archived-tree-delete.yaml');
       writeFileSync(appFile,stringify(manifest),'utf8');
     }
-    if(extensions?.sceneReview){
-      const appFile=join(root,'app.yaml');
-      const manifest=parse(readFileSync(appFile,'utf8'));
-      manifest.modules.push('declarations/scene-review.yaml','declarations/scene-review-ui.yaml');
-      if(extensions.sceneDraft)manifest.modules.push('declarations/scene-review-draft.yaml',
-        'declarations/scene-artifacts.yaml','declarations/scene-review-brief-ui.yaml');
-      writeFileSync(appFile,stringify(manifest),'utf8');
-    }
     if(authorizedPlan){
       // Only the selected, consented model is baked into this local parent release.
       // The installed stock Conversation module is byte-identical to the tracked file.
@@ -249,19 +253,18 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
       profileModule.purposes['agent:tori@1']='Render and run the primary Tori conversation through the authorized Mastra route.';
       writeFileSync(profileFile,stringify(profileModule),'utf8');
     }
-    const chatTool=extensions?.chatTool;
-    const chatRef=chatTool?{id:chatTool.actionId,revision:'1'}:undefined;
-    if(chatTool&&chatRef){
-      if(!/^tori\.[a-z][a-z0-9.-]+\.run$/u.test(chatTool.actionId)||!chatTool.description.trim())
-        throw new Error('TORI_EXTENSION_CHAT_TOOL_INVALID');
+    const chatRefs=registeredChatTools(extensions).map(tool=>({id:tool.actionId,revision:'1'}));
+    if(chatRefs.length){
       const profileFile=join(root,'declarations','tori.yaml');
       const profileModule=parse(readFileSync(profileFile,'utf8'));
       const profile=profileModule.agents.find(({id}:{id:string})=>id==='tori');
       if(!profile||profile.capabilities?.length)throw new Error('TORI_EXTENSION_CHAT_PROFILE_INVALID');
       // Generated composition only: the installed native source pins include
       // the capability ceiling, not an instruction or a grant.
-      profile.capabilities=[chatRef];
-      profileModule.capabilityRefs=[...(profileModule.capabilityRefs??[]),chatRef];
+      profile.capabilities=chatRefs;
+      // Existing workflow module may also declare the exact same capability.
+      // These agent-tool references point to the installed workflow action IDs.
+      profileModule.capabilityRefs=[...(profileModule.capabilityRefs??[]),...chatRefs];
       writeFileSync(profileFile,stringify(profileModule,{aliasDuplicateObjects:false}),'utf8');
     }
     const {documents}=parse(readFileSync(join(root,'declarations','conversation.yaml'),'utf8')) as {
@@ -279,19 +282,19 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
       ...(toolQualification?{capabilities:[...conversationCompilerCatalog.capabilities,...toolGrant.map(ref=>({id:ref.capabilityId,revision:ref.capabilityRevision}))]}:{}),
     };
     const extensionDescriptors=(extensions?.catalog.uiExtensions??[]).filter(descriptor=>{
-      if(!nativeDraft||!extensions?.sceneReview||!descriptor||typeof descriptor!=='object'||
+      if(!nativeDraft||!descriptor||typeof descriptor!=='object'||
         !('id' in descriptor)||descriptor.id!==agentDraftButtonDescriptor.id||
         !('revision' in descriptor)||descriptor.revision!==agentDraftButtonDescriptor.revision)return true;
       // Both documents share the already installed exact stock Button. Any
       // metadata disagreement is a qualification failure, not first-wins.
-      if(!isPinnedAgentDraftButton(descriptor))throw new Error('TORI_SCENE_REVIEW_STOCK_BUTTON_DESCRIPTOR_DRIFT');
+      if(!isPinnedAgentDraftButton(descriptor))throw new Error('TORI_EXTENSION_STOCK_BUTTON_DESCRIPTOR_DRIFT');
       return false;
     });
     const extensionBuild = extensions && compileExtensionComposition({
       baseRoot:root,modules:extensions.modules,catalog:{
         ...catalog,
         contracts:[...catalog.contracts,...extensions.catalog.contracts??[]],
-        capabilities:[...catalog.capabilities,...extensions.catalog.capabilities??[],...(chatRef?[chatRef]:[])],
+        capabilities:[...catalog.capabilities,...extensions.catalog.capabilities??[],...chatRefs],
         uiExtensions:[...catalog.uiExtensions,...extensionDescriptors],
       },
     });
@@ -299,16 +302,16 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
     const extensionSource=extensionBuild?({
       state:'saved',evidence:build.sourceEvidence,readFile:extensionBuild.readSource,
     } as const):undefined;
-    const sceneReviewRevision=extensions?.sceneDraft?'2':'1';
-    function uiState(file:string,id:string,revision:string){
-      const doc=parse(readFileSync(join(root,'declarations',file),'utf8'))
-        .documents.find((doc:{id:string;revision:string})=>doc.id===id&&doc.revision===revision);
-      if(!doc?.localState)throw new Error('TORI_SCENE_REVIEW_DOCUMENT_UNAVAILABLE');
-      return doc.localState as Readonly<Record<string,UiLocalStateDecl>>;
+    const workspaceDocuments=new Map<string,Readonly<Record<string,UiLocalStateDecl>>>();
+    for(const ref of extensions?.workspaceDocuments??[]){
+      const source=extensions?.modules.find(row=>row.extensionId===ref.extensionId&&row.path===ref.module);
+      const authored=source&&parse(source.source,{uniqueKeys:true,maxAliasCount:0}).documents?.find(
+        (doc:{id:string;revision:string})=>doc.id===ref.id&&doc.revision===ref.revision);
+      const key=ref.id+'@'+ref.revision;
+      if(!authored||workspaceDocuments.has(key)||!build.plan.documentPlans?.[key])throw new Error('TORI_EXTENSION_DOCUMENT_UNAVAILABLE');
+      workspaceDocuments.set(key,authored.localState??{});
     }
-    const sceneReviewState=extensions?.sceneReview?uiState('scene-review-ui.yaml','tori.scene-review.run',sceneReviewRevision):undefined;
-    const sceneBriefState=extensions?.sceneDraft?uiState('scene-review-brief-ui.yaml','tori.scene-review.brief','1'):undefined;
-    return {root,build,localState:document.localState,draftState,extensionSource,chatRef,sceneReviewState,sceneBriefState,sceneReviewRevision};
+    return {root,build,localState:document.localState,draftState,extensionSource,chatRefs,workspaceDocuments};
   } finally {
     // Extension sources are in the immutable composer snapshot, not a working
     // directory which could be changed after approval.
@@ -327,7 +330,7 @@ async function prepareMount(context:{
   versionAdapter?:ApplicationDataAdapter;
   ownerDelete?:ReturnType<typeof createTreeDeleteBinding>;
   extensions?:NativeWorkspaceExtensions;
-  chatRef?:Readonly<{id:string;revision:string}>;
+  chatRefs?:readonly Readonly<{id:string;revision:string}>[];
   isOpen:()=>boolean;
   registerWorkflowCleanup:(dispose:()=>void|Promise<void>)=>void;
 }) {
@@ -342,7 +345,7 @@ async function prepareMount(context:{
     throw new Error('TORI_FIXTURE_DECLARATION_MISMATCH');
   }
   const refs=candidate.assembly.agents.map(({id,revision})=>({id,revision}));
-  const registry=createFixtureRegistry(instructions,context.toolQualification,context.sharedConversation,context.chatRef);
+  const registry=createFixtureRegistry(instructions,context.toolQualification,context.sharedConversation,context.chatRefs);
   const activations=candidate.assembly.agents.map(profile=>{
     registry.registerProfile(profile);
     return registry.activateAgentProfile({id:profile.id,revision:profile.revision});
@@ -371,9 +374,9 @@ async function prepareMount(context:{
        declared.some(({actionId,graph})=>registered.filter(row=>row.actionId===actionId&&row.graphId===graph.id).length!==1))
       throw new Error('TORI_EXTENSION_WORKFLOW_BINDING_MISMATCH');
   }
-  if(context.chatRef){
-    const registration=preparedWorkflows?.workflows.find(({actionId})=>actionId===context.chatRef!.id);
-    const authored=candidate.assembly.workflows.find(({actionId})=>actionId===context.chatRef!.id);
+  for(const ref of context.chatRefs??[]){
+    const registration=preparedWorkflows?.workflows.find(({actionId})=>actionId===ref.id);
+    const authored=candidate.assembly.workflows.find(({actionId})=>actionId===ref.id);
     const stored=registration&&await registration.catalog.get(registration.activationVersion);
     const canonical=stored?JSON.parse(stored.canonicalManifest):undefined;
     const allBindings=canonical?.bindings&&typeof canonical.bindings==='object'?Object.values(canonical.bindings):[];
@@ -383,13 +386,13 @@ async function prepareMount(context:{
         return effect!=='pure'&&effect!=='read';
       }))throw new Error('TORI_EXTENSION_CHAT_READ_BINDING_REQUIRED');
   }
-  const sceneAgentActions:NativeAgentActionRegistration<unknown>[]=(extensions?.sceneDraft?.registrations??[]).map(row=>{
+  const extensionAgentActions:NativeAgentActionRegistration<unknown>[]=(extensions?.extensionAgentTurns?.registrations??[]).map(row=>{
     if(row.operation==='send')return {...row,start(input,authority,value){
-      if(!isExtensionContext(value)||value.request.actionId!==row.actionId)throw new Error('TORI_SCENE_DRAFT_CONTEXT_DENIED');
+      if(!isExtensionContext(value)||value.request.actionId!==row.actionId)throw new Error('TORI_EXTENSION_TURN_CONTEXT_DENIED');
       return row.start(input,authority,value.context);
     }};
     return {...row,cancel(input,authority,value){
-      if(!isExtensionContext(value)||value.request.actionId!==row.actionId)throw new Error('TORI_SCENE_DRAFT_CONTEXT_DENIED');
+      if(!isExtensionContext(value)||value.request.actionId!==row.actionId)throw new Error('TORI_EXTENSION_TURN_CONTEXT_DENIED');
       return row.cancel(input,authority,value.context);
     }};
   });
@@ -398,7 +401,7 @@ async function prepareMount(context:{
       ...(draftAdapter?nativeDraftContracts:[]),...(chatAdapter?chatContracts:[]),...(versionAdapter?versionContracts:[]),...(context.ownerDelete?treeDeleteContracts:[]),...(extensions?.contracts??[])]:[],
     workflows:preparedWorkflows?.workflows??[],
     ...(context.ownerDelete?{ownerCommands:[context.ownerDelete.registration]}:{}),
-    ...(installed?{agentActions:[...installed.registrations,...sceneAgentActions]}:{}),
+    ...(installed?{agentActions:[...installed.registrations,...extensionAgentActions]}:{}),
     releaseManifest:{schema:APPLICATION_RELEASE_SCHEMA,applicationId:appId,applicationRevision:candidate.declaration.revision,
       applicationVersion:plan.applicationVersion,renderer:{id:renderer.id,revision:renderer.revision},
       dataAdapter:{id:dataAdapter.id,revision:dataAdapter.revision},victCompatibility:'^0.1.0',
@@ -434,7 +437,7 @@ async function prepareMount(context:{
     } catch { return false; }
   }
   const extensionMarker=Symbol('tori-native-extension-dispatch');
-  const actions=new Set([...candidate.assembly.workflows.map(workflow=>workflow.actionId),...sceneAgentActions.map(row=>row.actionId)]);
+  const actions=new Set([...candidate.assembly.workflows.map(workflow=>workflow.actionId),...extensionAgentActions.map(row=>row.actionId)]);
   type Wrapped=Readonly<{marker:symbol;request:NativeActionRequest;context:unknown}>;
   function isExtensionContext(context:unknown):context is Wrapped{
     return typeof context==='object'&&context!==null&&(context as Partial<Wrapped>).marker===extensionMarker;
@@ -694,7 +697,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     }}):undefined;
     const native=await prepareMount({
       appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
-      agents,route,build,installed,toolQualification,extensions:options.extensions,chatRef:generated?.chatRef,isOpen:()=>!closed,registerWorkflowCleanup:dispose=>{workflowCleanup=dispose;},sharedConversation:shared,versionAdapter:inline?.adapter,ownerDelete:options.guardedTreeDelete?.binding,instructions:plan?planInstructions:activeInstructions,
+      agents,route,build,installed,toolQualification,extensions:options.extensions,chatRefs:generated?.chatRefs,isOpen:()=>!closed,registerWorkflowCleanup:dispose=>{workflowCleanup=dispose;},sharedConversation:shared,versionAdapter:inline?.adapter,ownerDelete:options.guardedTreeDelete?.binding,instructions:plan?planInstructions:activeInstructions,
       ...(generated?.draftState?{draftAdapter:makeNativeDraftAdapter({ownerActorId:ownerId,async write(input){
         if(!writeDraft)throw new Error('TORI_NATIVE_DRAFT_UNAVAILABLE');return writeDraft(input);
       }})}:{}),
@@ -835,32 +838,33 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       [planSummary,...(binding.allowedTools.length?[]:[nativeThinkingPort])].find(port=>
         port?.binding.route.provider===binding.providerId&&port.binding.route.model===binding.modelId);
     const denyTool=async()=>{throw new Error('TORI_FIXTURE_TOOLS_DENIED');};
-    const chatTool=options.extensions?.chatTool;
-    const extensionChatDefinition=chatTool&&generated?.chatRef?defineCapability({
-      ...generated.chatRef,effect:'read',description:chatTool.description,
-      input:defineContract({
-        id:generated.chatRef.id+'-chat-input',revision:'1',expected:'Empty read request',
-        descriptiveJsonSchema:{type:'object',properties:{},additionalProperties:false},
-        parse(value){
-          return value&&typeof value==='object'&&
-             [null,Object.prototype].includes(Object.getPrototypeOf(value))&&Reflect.ownKeys(value).length===0
-            ?{ok:true,value:{}}
-            :{ok:false,issues:[{code:'invalid_type',path:'(root)',message:'Expected empty read request.'}]};
-        },
-      }),
-      invoke:denyTool,
-    }):undefined;
-    const extensionToolRef=extensionChatDefinition?Object.freeze({
-      capabilityId:extensionChatDefinition.id,capabilityRevision:extensionChatDefinition.revision,
-    }):undefined;
-    const capabilityBridge:MastraTurnExecutorDeps['capabilityBridge']=toolQualification||extensionChatDefinition?{
+    const extensionChatTools=registeredChatTools(options.extensions).map(tool=>{
+      const ref=generated?.chatRefs.find(candidate=>candidate.id===tool.actionId);
+      if(!ref)throw Error('TORI_EXTENSION_CHAT_TOOL_INACTIVE');
+      const definition=defineCapability({
+        ...ref,effect:'read',description:tool.description,
+        input:tool.input??defineContract({
+          id:ref.id+'-chat-input',revision:'1',expected:'Empty read request',
+          descriptiveJsonSchema:{type:'object',properties:{},additionalProperties:false},
+          parse(value){
+            return value&&typeof value==='object'&&[null,Object.prototype].includes(Object.getPrototypeOf(value))&&Reflect.ownKeys(value).length===0
+              ?{ok:true,value:{}}
+              :{ok:false,issues:[{code:'invalid_type',path:'(root)',message:'Expected empty read request.'}]};
+          },
+        }),
+        invoke:denyTool,
+      });
+      return Object.freeze({tool,definition,ref:{capabilityId:definition.id,capabilityRevision:definition.revision}});
+    });
+    const capabilityBridge:MastraTurnExecutorDeps['capabilityBridge']=toolQualification||extensionChatTools.length?{
       resolveCapability:(id,revision)=>toolQualification?fixtureTools.find(tool=>tool.id===id&&tool.revision===revision):
-        extensionChatDefinition?.id===id&&extensionChatDefinition.revision===revision?extensionChatDefinition:undefined,
+        extensionChatTools.find(item=>item.definition.id===id&&item.definition.revision===revision)?.definition,
       async invoke(cap,arg,ctx){
         if(toolQualification&&fixtureTools.some(tool=>cap===tool))
           return cap.invoke(arg,ctx as Parameters<typeof fixtureTool.invoke>[1]);
-        if(cap!==extensionChatDefinition||!chatTool||!native.extensionHost||!extensionToolRef||
-          !extensionChatDefinition.input?.parse(arg).ok) return denyTool();
+        const selected=extensionChatTools.find(item=>item.definition===cap);
+        const parsed=selected?.definition.input?.parse(arg);
+        if(!selected||!native.extensionHost||!parsed?.ok) return denyTool();
         const trusted=ctx as typeof ctx & {victTurnId?:string;victActorId?:string;signal?:AbortSignal};
         if(trusted.victActorId!==actor.actorId||!trusted.victTurnId||trusted.signal?.aborted||!await native.stillAuthorized())
           return denyTool();
@@ -868,22 +872,39 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const binding=turn.admission;
         if(turn.status!=='running'||!binding||binding.applicationReleaseVersion!==native.selection.releaseVersion||
           binding.releaseSelectionRevision!==native.selectionRevision||
-          !binding.allowedTools.some(ref=>ref.capabilityId===extensionToolRef.capabilityId&&
-            ref.capabilityRevision===extensionToolRef.capabilityRevision))return denyTool();
+          !binding.allowedTools.some(ref=>ref.capabilityId===selected.ref.capabilityId&&ref.capabilityRevision===selected.ref.capabilityRevision))return denyTool();
         const session=authorizedSession(actor,turn.threadId);
         const configured=await ownerRoute(Number(binding.settingsRevision),binding.selectionId);
         if(!configured||!session||configured.route.providerId!==binding.providerId||
-          configured.route.modelId!==binding.modelId||configured.route.providerConnectionId!==binding.providerConnectionId||
-          !await canUseExtensionTool(session,configured.route)||trusted.signal?.aborted)return denyTool();
-        const result=await track(Promise.resolve(chatTool.invoke({
+          configured.route.modelId!==binding.modelId||configured.route.providerConnectionId!==binding.providerConnectionId)return denyTool();
+        async function pin(){
+          const currentChoice=await readSelection(actor,session!,binding!.selectionId);
+          if(!currentChoice||currentChoice.policyRevision!==binding!.policyRevision||currentChoice.settingsRevision!==binding!.settingsRevision)return;
+          const eligible=await eligibleChatTools(session!,configured!.route);
+          const stamp=policyWithChat(currentChoice.basePolicyRevision??currentChoice.policyRevision,eligible);
+          if(stamp!==binding!.policyRevision)return;
+          return eligible.find(item=>item.tool===selected.tool);
+        }
+        // A UI offer may become unavailable mid-turn. It yields inert model
+        // text, never an interactive card or an effect, after revocation.
+        const unavailable=()=>selected.tool.acceptResult?{offered:false}:denyTool();
+        const admitted=await pin();
+        if(!admitted||trusted.signal?.aborted)return unavailable();
+        const subject={
           actorId:actor.actorId,workspaceId:session.workspaceId,profileId:session.profileId,
           releaseVersion:native.selection.releaseVersion,selectionRevision:native.selectionRevision,
-          turnId:turn.turnId,...(trusted.signal?{signal:trusted.signal}:{}),
-        })));
-        if(trusted.signal?.aborted||!await native.stillAuthorized())return denyTool();
-        if(!result.ok||result.receipt?.actionId!==chatTool.actionId||result.receipt.releaseVersion!==native.selection.releaseVersion||
-           result.receipt.generation!==native.selection.generation||result.receipt.runStatus!=='completed')return denyTool();
-        return result.value;
+          sessionId:session.id,threadId:turn.threadId,turnId:turn.turnId,
+          ...(admitted.epoch===undefined?{}:{epoch:admitted.epoch}),...(trusted.signal?{signal:trusted.signal}:{}),
+        };
+        let result:NativeActionResult;
+        try{result=await track(Promise.resolve(selected.tool.invoke(subject,parsed.value)));}
+        catch{return unavailable();}
+        if(trusted.signal?.aborted||!await native.stillAuthorized()||!(await pin()))return unavailable();
+        if(!result.ok||result.receipt?.actionId!==selected.tool.actionId||result.receipt.releaseVersion!==native.selection.releaseVersion||
+           result.receipt.generation!==native.selection.generation||result.receipt.runStatus!=='completed')return unavailable();
+        if(!selected.tool.acceptResult)return result.value;
+        try{return await selected.tool.acceptResult(subject,result);}
+        catch{return unavailable();}
       },
       recordInvocationIntent:args=>service.recordToolInvocationIntent(args),
       claimInvocationRun:args=>stores.invocations.claimInvocationRun(args),
@@ -986,15 +1007,25 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       if(mode===modeId)return [];
       if(toolQualification&&mode===toolMode&&profileId==='tori')return toolGrant;
     }
-    async function canUseExtensionTool(session:Readonly<{workspaceId:string;profileId:string;activationRootId?:string}>,route:ExtensionRoute){
-      if(options.extensions?.sceneDraft?.active()||!chatTool||!extensionToolRef||session.profileId!=='tori'||session.activationRootId||
-         !await native.stillAuthorized())return false;
-      try {
-        return chatTool.modelRouteSupported(route)&&await chatTool.eligible({
-          actorId:actor.actorId,workspaceId:session.workspaceId,profileId:session.profileId,
-          releaseVersion:native.selection.releaseVersion,selectionRevision:native.selectionRevision,
-        })&&await native.stillAuthorized();
-      }catch{return false;}
+    async function eligibleChatTools(session:Readonly<{workspaceId:string;profileId:string;activationRootId?:string}>,route:ExtensionRoute){
+      if(options.extensions?.extensionAgentTurns?.active()||!extensionChatTools.length||session.profileId!=='tori'||session.activationRootId||
+         !await native.stillAuthorized())return [];
+      const eligible=await Promise.all(extensionChatTools.map(async item=>{
+        try{
+          const epoch=item.tool.admissionEpoch?.();
+          if(item.tool.admissionEpoch&&epoch===undefined)return;
+          if(!item.tool.modelRouteSupported(route)||!await item.tool.eligible({
+            actorId:actor.actorId,workspaceId:session.workspaceId,profileId:session.profileId,
+            releaseVersion:native.selection.releaseVersion,selectionRevision:native.selectionRevision,
+          })||item.tool.admissionEpoch?.()!==epoch)return;
+          return {...item,epoch};
+        }catch{return;}
+      }));
+      return await native.stillAuthorized()?eligible.filter((item):item is NonNullable<typeof item>=>!!item):[];
+    }
+    function policyWithChat(base:string,eligible:Awaited<ReturnType<typeof eligibleChatTools>>){
+      const dynamic=eligible.filter(item=>item.tool.admissionEpoch).map(item=>[item.ref.capabilityId,item.epoch]);
+      return dynamic.length?base+'.'+createHash('sha256').update(JSON.stringify(dynamic)).digest('hex'):base;
     }
     async function ownerRoute(revision:number,selectionId?:string){
       const effective=await resolveOfflineSettings(revision,selectionId);
@@ -1039,8 +1070,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       if(custom?.status==='archived')return;
       const baseTools=modeTools(effective.selection.modeId,input.session.profileId);
       if(!baseTools)return;
-      const permittedTools=extensionToolRef&&await canUseExtensionTool(input.session,appliedRoute)
-        ?[...baseTools,extensionToolRef]:baseTools;
+      const permittedTools=[...baseTools,...(await eligibleChatTools(input.session,appliedRoute)).map(item=>item.ref)];
       return prepareExecutionVariant({
         ...input,parent:activation,route:appliedRoute,
         ...(custom?{customChatProfile:{id:custom.id,revision:custom.revision}}:{}),
@@ -1050,7 +1080,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           ? (input.choice.appliedInstructionsRevision===undefined?undefined:
               await participantInstructions(input.session.profileId).readAppliedInstructions(input.choice.appliedInstructionsRevision))
           : effective.appliedInstructions,
-        createRegistry:()=>createFixtureRegistry(activeInstructions,toolQualification,shared,generated?.chatRef),
+        createRegistry:()=>createFixtureRegistry(activeInstructions,toolQualification,shared,generated?.chatRefs),
       })?.activation;
     }
     async function readSelection(requester:Parameters<ToriAdmissionInputs['readSelection']>[0],
@@ -1077,12 +1107,14 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const {effective,route:appliedRoute}=configured;
         const baseTools=modeTools(effective.selection.modeId,session.profileId);
         if(!baseTools)return;
-        const eligible=extensionToolRef&&await canUseExtensionTool(session,appliedRoute);
-        const permittedTools=eligible?[...baseTools,extensionToolRef]:baseTools;
-        const requestedTools=eligible?[...effective.selection.tools,extensionToolRef]:effective.selection.tools;
-                const profileSettings=shared?await participantInstructions(session.profileId).view():undefined;
+        const eligible=await eligibleChatTools(session,appliedRoute);
+        const refs=eligible.map(item=>item.ref);
+        const permittedTools=[...baseTools,...refs];
+        const requestedTools=[...effective.selection.tools,...refs];
+        const profileSettings=shared?await participantInstructions(session.profileId).view():undefined;
+        const basePolicyRevision=shared?'1.'+session.responderRevision+'.'+profileSettings!.revision:'1';
         return {selectionId:selectionId?.startsWith('once.')?selectionId:'switch.'+session.id,settingsRevision:String(effective.settingsRevision),
-          policyRevision:shared?'1.'+session.responderRevision+'.'+profileSettings!.revision:'1',
+          policyRevision:policyWithChat(basePolicyRevision,eligible),basePolicyRevision,
           ...(profileSettings?.appliedInstructionsRevision===undefined?{}:{appliedInstructionsRevision:profileSettings.appliedInstructionsRevision}),
           profileId:session.profileId,targetActivationVersion:activation.activationVersion,executionVariant:true as const,
           providerConnectionId:appliedRoute.providerConnectionId,providerId:appliedRoute.providerId,
@@ -1137,10 +1169,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           const mount=readMount();
           const choice=await readSelection(actor,session,binding.selectionId);
           const parent=mount?.agentActivations.find(entry=>entry.id===(session.activationRootId??session.profileId));
-          if(!mount || !parent || !choice || choice.settingsRevision!==binding.settingsRevision) return;
+          if(!mount || !parent || !choice || choice.settingsRevision!==binding.settingsRevision || choice.policyRevision!==binding.policyRevision) return;
           const derived=await derive({session,mount,parent,choice});
           if(!derived || derived.activationVersion!==binding.activationVersion ||
-            derived.agentProfileVersion!==binding.agentProfileVersion || (!toolQualification&&!extensionChatDefinition&&binding.allowedTools.length)) return;
+            derived.agentProfileVersion!==binding.agentProfileVersion || (!toolQualification&&!extensionChatTools.length&&binding.allowedTools.length)) return;
           if(ownerConfig){
             const configured=await ownerRoute(Number(binding.settingsRevision),binding.selectionId);
             const adapter=configured?.adapter;
@@ -1249,27 +1281,27 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           return track(native.extensionHost!.dispatch(request,context));
         },
       }),
-      ...(generated?.sceneReviewState?{
-        async readSceneReviewSession(subject:Readonly<{actorId:string;workspaceId:string;sessionId:string}>){
-          if(closed||subject.actorId!==actor.actorId||!visibleSession(subject.sessionId)||!await native.stillAuthorized())return;
-          try {
-            const session=requireSession(subject.sessionId);
-            return session.workspaceId===subject.workspaceId?session:undefined;
-          }catch{return;}
-        },
-        async readSceneReviewDocument(kind:'run'|'brief'='run'){
-          if(closed||!await native.stillAuthorized())return;
-          const id='tori.scene-review.'+kind;
-          const revision=kind==='run'?generated.sceneReviewRevision:'1';
-          const localState=kind==='run'?generated.sceneReviewState:generated.sceneBriefState;
-          const current=native.extensionHost?.current();
-          const plan=current?.plan.documentPlans?.[id+'@'+revision];
-          if(!localState||!current||!plan||plan.documentId!==id||plan.revision!==revision||!plan.sourceDigest||plan.diagnostics.length)return;
-          const release={applicationVersion:current.plan.applicationVersion,selectionOccurrence:current.generation,
-            uiSourceDigest:plan.sourceDigest};
-          return {release,plan,localState};
-        },
-      }:{}),
+      async readExtensionSession(subject:Readonly<{actorId:string;workspaceId:string;sessionId:string}>){
+        if(closed||subject.actorId!==actor.actorId||!visibleSession(subject.sessionId)||!await native.stillAuthorized())return;
+        try {
+          const session=requireSession(subject.sessionId);
+          return session.workspaceId===subject.workspaceId?session:undefined;
+        }catch{return;}
+      },
+      readExtensionDocumentSnapshot(id:string,revision:string){
+        if(closed)return;
+        const key=id+'@'+revision;
+        const localState=generated?.workspaceDocuments.get(key);
+        const current=native.extensionHost?.current();
+        const plan=current?.plan.documentPlans?.[key];
+        if(!localState||!current||!plan||plan.documentId!==id||plan.revision!==revision||!plan.sourceDigest||plan.diagnostics.length)return;
+        const release={applicationVersion:current.plan.applicationVersion,selectionOccurrence:current.generation,uiSourceDigest:plan.sourceDigest};
+        return {release,plan,localState};
+      },
+      async readExtensionDocument(id:string,revision:string){
+        if(!await native.stillAuthorized())return;
+        return this.readExtensionDocumentSnapshot(id,revision);
+      },
       async resolveBriefModel(subject:Readonly<{actorId:string;workspaceId:string}>){
         if(closed||!ownerConfig||!options.extensions?.briefModelRouteSupported||
           subject.actorId!==actor.actorId||!selectedSessions.some(entry=>entry.workspaceId===subject.workspaceId)||
@@ -1292,7 +1324,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           session:{id:scopeId,workspaceId:subject.workspaceId,threadId:scopeId,profileId:'tori'},
           mount,parent,route,choice,
           policy:{revision:'1',settingsRevision:String(revision),activeRoute:route,behaviorModes:[choice.behaviorMode],permittedTools:[]},
-          createRegistry:()=>createFixtureRegistry(activeInstructions,false,shared,generated?.chatRef),
+          createRegistry:()=>createFixtureRegistry(activeInstructions,false,shared,generated?.chatRefs),
         });
         if(!pinned)return;
         const modelPin=pinned.activation.profile.profile.modelProfile;
@@ -1337,17 +1369,17 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     }):undefined;
     const runtime = Object.freeze({
       ...(extensionNative?{extensionNative}:{}),
-      ...(options.extensions?.sceneDraft?{
-        async startSceneReviewTurn(sessionId:string,text:string,pin:Readonly<{
+      ...(options.extensions?.extensionAgentTurns?{
+        async startExtensionAgentTurn(sessionId:string,text:string,pin:Readonly<{
           idempotencyKey:string;applicationReleaseVersion:string;expectedReleaseSelectionRevision:number;requireNoTools:true;
         }>){
           if(pin.requireNoTools!==true||!await native.stillAuthorized()||
             pin.applicationReleaseVersion!==native.selection.releaseVersion||
             pin.expectedReleaseSelectionRevision!==native.selectionRevision)
-            throw new Error('TORI_SCENE_DRAFT_SELECTION_DENIED');
-          return options.extensions!.sceneDraft!.within(()=>runtime.start(sessionId,text,pin));
+            throw new Error('TORI_EXTENSION_TURN_SELECTION_DENIED');
+          return options.extensions!.extensionAgentTurns!.within(()=>runtime.start(sessionId,text,pin));
         },
-        async readSceneReviewTurn(sessionId:string,turnId:string){
+        async readExtensionAgentTurn(sessionId:string,turnId:string){
           if(!await native.stillAuthorized())return;
           try{
             const session=requireSession(sessionId);
@@ -1577,7 +1609,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const settingsRevision=shared?String((await owner.settings.view()).revision):request?.expectedSettingsRevision;
         return await track(service.startTurn(actor,{threadId:session.threadId,input:text,idempotencyKey:request?.idempotencyKey??randomUUID(),
           ...(selectionId?{selectionId}:{}),
-          ...(options.extensions?.sceneDraft?.active()&&request?.applicationReleaseVersion&&request.expectedReleaseSelectionRevision!==undefined?
+          ...(options.extensions?.extensionAgentTurns?.active()&&request?.applicationReleaseVersion&&request.expectedReleaseSelectionRevision!==undefined?
             {applicationReleaseVersion:request.applicationReleaseVersion,expectedReleaseSelectionRevision:request.expectedReleaseSelectionRevision}:{}),
           ...((switchProof||liveSelection) && settingsRevision!==undefined?
             {expectedSettingsRevision:settingsRevision}:{})}).then(result=>{

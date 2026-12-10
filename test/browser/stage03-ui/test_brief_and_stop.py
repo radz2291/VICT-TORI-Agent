@@ -13,7 +13,8 @@ def origin(url):
 
 def choose_review(page, url):
     origin(url)
-    page.goto(url.split("#", 1)[0] + "#scene-review")
+    page.goto(url.split("#", 1)[0])
+    page.get_by_role("navigation", name="Workspace extensions").get_by_role("button", name="Scene Review", exact=True).press("Enter")
     expect(page.locator(".chat-page")).to_have_count(0)
     page.get_by_role("textbox", name="Scene note").fill("Fictional scene: a lantern marks an empty harbor.")
     page.get_by_role("button", name="Review scene", exact=True).press("Enter")
@@ -34,12 +35,16 @@ def prove_brief(context, url):
     first.get_by_role("button", name="Back to chat", exact=True).press("Enter")
     expect(first.locator(".chat-page")).to_have_count(1)
     expect(ref).to_be_visible()
-    first_ref = first.request.get(server + "/api/scene-review").json()["projection"]
+    surface, = [x for x in first.request.get(server + "/api/workspace").json()["extensionSurfaces"] if x["id"] == "tori.scene-review.workspace"]
+    activation = surface["activation"]
+    scene = server + f'/api/extensions/surfaces/{activation["extensionId"]}/{surface["id"]}/{activation["selectionOccurrence"]}/{activation["epoch"]}'
+    first_ref = first.request.get(scene).json()["projection"]
     ref.press("Enter")
     expect(first.locator(".chat-page")).to_have_count(0)
 
     second = context.new_page()
-    second.goto(server + "/#scene-review-brief")
+    second.goto(server + "/")
+    second.get_by_role("button", name="Open revision brief", exact=True).press("Enter")
     draft = first.get_by_role("textbox", name="Brief text", exact=True)
     writer = second.get_by_role("textbox", name="Brief text", exact=True)
     expect(draft).to_be_visible()
@@ -73,7 +78,7 @@ def prove_brief(context, url):
     expect(watch).to_have_attribute("aria-checked", "false")
     expect(first.get_by_text("Revision notices paused.", exact=True)).to_be_visible()
 
-    latest = first.request.get(server + "/api/scene-review").json()["projection"]
+    latest = first.request.get(scene).json()["projection"]
     assert latest["sessionId"] == first_ref["sessionId"]
     assert latest["artifact"]["id"] == first_ref["artifact"]["id"]
     assert latest["artifact"]["revision"] == 2

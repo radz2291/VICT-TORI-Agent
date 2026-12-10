@@ -1,4 +1,5 @@
-import {parseSceneReviewPreviewCommand,sceneReviewEndpoint,type SceneReviewPreviewPort} from './scene-review-preview-port.ts';
+import {extensionSurfacePrefix,parseExtensionActivation,validExtensionKey} from '../extensions/ui-contract.ts';
+import type {openWorkspaceExtensions} from './workspace-extensions.ts';
 import {stage02Endpoint} from '../browser/stage02-port.ts';
 import {parseStage02Intent,Stage02Error,type Stage02Port} from './stage02-http.ts';
 import { archivedDeleteEndpoint,type ArchivedDeletePort } from '../browser/archived-delete-port.ts';
@@ -30,11 +31,14 @@ const TYPES: Record<string, string> = {
 };
 const nonce = () => randomBytes(32).toString('base64url');
 
+import {parseChatExtensionAnswer,type ChatExtensionAnswer} from './chat-extension-cards.ts';
+
 type Action = { action: 'select-session'; id: string } |
   {action:'select-agent';id:string;context?:{sessionId:string;responderRevision:number}}
   | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' }
   | { action: 'native-conversation'; request: NativeConversationRequest }
   | { action: 'inline-version';input:InlineVersionCommand }
+  | { action: 'chat-extension-answer'; sessionId:string;answer:ChatExtensionAnswer }
   | { action: 'create-conversation' }
   | { action:'manage-conversation';command:ChatMetadataMutation }
   | { action: 'select-model'; modelId:string;settingsRevision:number }
@@ -44,6 +48,11 @@ function actionFrom(input: unknown): Action | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const obj = input as Record<string, unknown>;
   const keys = Object.keys(obj);
+  if(obj.action==='chat-extension-answer'&&keys.length===3&&localId(obj.sessionId)){
+    const answer=parseChatExtensionAnswer(obj.answer);
+    if(answer)return {action:obj.action,sessionId:obj.sessionId,answer};
+    return;
+  }
   if(obj.action==='inline-version'&&localId(obj.sessionId)&&localId(obj.messageId)&&typeof obj.projectionRevision==='number'&&Number.isSafeInteger(obj.projectionRevision)&&obj.projectionRevision>=0){
     const {sessionId,messageId,projectionRevision,operation}=obj;
     const release=parseConversationRelease(obj.release);
@@ -192,7 +201,7 @@ function parseAgentMutation(value:unknown):AgentMutation|undefined{
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
   stage02?:Stage02Port;
-  sceneReview?:SceneReviewPreviewPort;
+  extensionUi?:Pick<Awaited<ReturnType<typeof openWorkspaceExtensions>>,'handle'>;
   transitionGate?:Readonly<{begin():boolean;end():void}>;
   archivedDeletion?:ArchivedDeletePort;
   providerConnections?: ProviderConnectionsPort;
@@ -284,58 +293,42 @@ export async function startLocalWorkspaceServer(options: {
     if (!session) { respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return; }
     const port = session.port;
     const advertiseStage02=(view:WorkspaceView):WorkspaceView=>options.stage02?{...view,stage02:true}:view;
-    if(raw===sceneReviewEndpoint||raw.startsWith(sceneReviewEndpoint+'/artifact?')||
-      raw.startsWith(sceneReviewEndpoint+'/artifact/changes?')){
-      const artifactRead=raw!==sceneReviewEndpoint;
-      const scene=options.sceneReview;
-      if(!scene){respond(res,404,{error:'NOT_FOUND'});return;}
-      if((artifactRead&&req.method!=='GET')||(!artifactRead&&req.method!=='GET'&&req.method!=='POST')){
-        res.setHeader('Allow',artifactRead?'GET':'GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;
-      }
+    if(raw.startsWith(extensionSurfacePrefix)){
+      const registry=options.extensionUi;
+      if(!registry){respond(res,404,{error:'NOT_FOUND'});return;}
+      const url=new URL(raw,origin);
+      const parts=url.pathname.slice(extensionSurfacePrefix.length).split('/');
+      const [extensionId,surfaceId,occurrenceRaw,epochRaw,...rest]=parts;
+      const occurrence=Number(occurrenceRaw),epoch=Number(epochRaw);
+      if(!parts.every(validExtensionKey)||!extensionId||!surfaceId||!/^\d+$/.test(occurrenceRaw)||!/^\d+$/.test(epochRaw)||
+         !Number.isSafeInteger(occurrence)||!Number.isSafeInteger(epoch)){respond(res,404,{error:'NOT_FOUND'});return;}
+      if(req.method!=='GET'&&req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      const tail=rest.length?'/'+rest.join('/'):'';
       try {
-        if(req.method==='GET'){
-          const selected=port.currentSessionId?await port.currentSessionId():(await port.read()).sessionId;
-          if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
-          if(artifactRead){
-            if(!selected){respond(res,403,{ok:false,code:'ARTIFACT_DENIED'});return;}
-            const url=new URL(raw,origin);
-            const changes=url.pathname.endsWith('/changes');
-            const allowedKey=changes?'cursor':'revision';
-            const artifactId=url.searchParams.get('artifactId');
-            const rawNumber=url.searchParams.get(allowedKey);
-            const number=rawNumber===null?undefined:Number(rawNumber);
-            if(!localId(artifactId)||url.searchParams.size!==1+Number(rawNumber!==null)||
-              (changes&&rawNumber===null)||(rawNumber!==null&&(!/^[0-9]{1,16}$/.test(rawNumber)||
-                !Number.isSafeInteger(number)||(!changes&&number===0)))){
-              respond(res,400,{ok:false,code:'ARTIFACT_INVALID'});return;
-            }
-            const output=changes?await scene.readChanges(selected,artifactId,number!):
-              await scene.readArtifact(selected,artifactId,number);
-            respond(res,output.ok?200:{ARTIFACT_INVALID:400,ARTIFACT_DENIED:404,ARTIFACT_UNAVAILABLE:503,
-              ARTIFACT_CONFLICT:409,ARTIFACT_REQUEST_CONFLICT:409}[output.code],output);
-            return;
+        let activation:ReturnType<typeof parseExtensionActivation>, command:unknown;
+        if(req.method==='POST'){
+          if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
+          if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+            respond(res,415,{error:'JSON_REQUIRED'});return;
           }
-          const result=selected&&await scene.read(selected);
-          if(!result){respond(res,503,{error:'UNAVAILABLE'});return;}
-          respond(res,200,result);return;
+          const parsed=await readJson(req,LIMIT);
+          if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
+          if(parsed.kind!=='valid'||!parsed.value||typeof parsed.value!=='object'||Array.isArray(parsed.value)){
+            respond(res,400,{ok:false,code:'EXTENSION_INVALID'});return;
+          }
+          const envelope=parsed.value as Record<string,unknown>;
+          activation=parseExtensionActivation(envelope.activation);
+          if(!activation||activation.extensionId!==extensionId||!Object.hasOwn(envelope,'command')||Object.keys(envelope).length!==2){
+            respond(res,400,{ok:false,code:'EXTENSION_INVALID'});return;
+          }
+          command=envelope.command;
         }
-        if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
-        if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
-          respond(res,415,{error:'JSON_REQUIRED'});return;
-        }
-        const parsed=await readJson(req,LIMIT);
-        if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
-        const command=parsed.kind==='valid'&&parseSceneReviewPreviewCommand(parsed.value);
-        if(!command){respond(res,400,{ok:false,code:'INVALID_INPUT'});return;}
-        const sessionId=port.currentSessionId?await port.currentSessionId():(await port.read()).sessionId;
+        const selected=port.currentSessionId?await port.currentSessionId():(await port.read()).sessionId;
         if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
-        if(!sessionId){respond(res,403,{ok:false,code:'DENIED'});return;}
-        const result=await scene.dispatch(sessionId,command);
-        if(result.ok){respond(res,200,result);return;}
-        respond(res,{INVALID_INPUT:400,DENIED:403,UNAVAILABLE:503,BUSY:423,STALE_QUESTION:409,
-          EXPIRED:410,QUESTION_CLOSED:409,NOT_FOUND:404,REQUEST_CONFLICT:409,STALE_RELEASE:409,NOT_ACTIVE:409,
-          ARTIFACT_INVALID:400,ARTIFACT_DENIED:404,ARTIFACT_UNAVAILABLE:503,
-          ARTIFACT_CONFLICT:409,ARTIFACT_REQUEST_CONFLICT:409}[result.code],result);
+        if(!selected){respond(res,404,{ok:false,code:'EXTENSION_UNAVAILABLE'});return;}
+        const result=await registry.handle(extensionId,surfaceId,selected,{method:req.method,tail,query:url.searchParams,
+          ...(req.method==='POST'?{command}:{})},{occurrence,epoch},activation);
+        respond(res,result.status,result.body);
       } catch {respond(res,503,{error:'UNAVAILABLE'});}
       return;
     }
@@ -590,6 +583,11 @@ export async function startLocalWorkspaceServer(options: {
             if (action.action === 'send') await port.send(action.text, action.request);
             else await port.stop();
             break;
+          case 'chat-extension-answer':
+            if(!port.chatExtensionAnswer||!await port.chatExtensionAnswer({sessionId:action.sessionId,answer:action.answer})){
+              respond(res,409,{error:'CHAT_EXTENSION_ANSWER_UNAVAILABLE'});return;
+            }
+            break;
           case 'inline-version':
             if(!port.inlineVersion){respond(res,409,{error:'CONVERSATION_ACTION_UNAVAILABLE'});return;}
             try{await port.inlineVersion(action.input);}
@@ -700,10 +698,7 @@ export async function startLocalWorkspaceServer(options: {
           const inside = relative(root, candidate);
           if (inside && inside !== '..' && !inside.startsWith('..' + sep) && !isAbsolute(inside)) {
             res.setHeader('Content-Type', type);
-            if(raw==='/'&&options.sceneReview){
-              const body=await readFile(candidate,'utf8');
-              res.end(body.replace(/<html(?=\s|>)/i,'<html data-tori-scene-review'));
-            }else res.end(await readFile(candidate));
+            res.end(await readFile(candidate));
             return;
           }
         }

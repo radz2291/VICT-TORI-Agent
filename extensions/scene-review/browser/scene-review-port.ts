@@ -31,8 +31,8 @@ export const sceneReviewActions = {
 } as const;
 
 export const sceneReviewArtifactActions = {
-  save: 'tori.scene-artifact.save',
-  observe: 'tori.scene-artifact.observe',
+  save: 'tori.scene-review.artifact.save',
+  observe: 'tori.scene-review.artifact.observe',
 } as const;
 
 export interface SceneReviewArtifactReference {

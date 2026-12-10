@@ -1,10 +1,10 @@
 id: scene-review-brief-ui
 routes:
-  - id: scene-review-brief
+  - id: tori.scene-review.brief-workspace
     path: /scene-review/brief
-    screenId: scene-review-brief
+    screenId: tori.scene-review.brief-workspace
 screens:
-  - id: scene-review-brief
+  - id: tori.scene-review.brief-workspace
     title: Revision brief
     uiDocument:
       documentId: tori.scene-review.brief
@@ -16,7 +16,7 @@ viewFields:
   toriBriefSelectedContent: string
   toriBriefSelectedHeading: string
 purposes:
-  screen:scene-review-brief: Inspect immutable versions, edit from a reviewed base, and opt in to committed update notices.
+  screen:tori.scene-review.brief-workspace: Inspect immutable versions, edit from a reviewed base, and opt in to committed update notices.
 documents:
   - schema: vict.ui-document@1
     id: tori.scene-review.brief
@@ -39,7 +39,7 @@ documents:
         interactions:
           - on: submit
             action: invokeAction
-            actionId: tori.scene-artifact.save
+            actionId: tori.scene-review.artifact.save
             input:
               artifactId:
                 type: ref
@@ -182,7 +182,7 @@ documents:
         outputs:
           checkedChange:
             invokeAction:
-              actionId: tori.scene-artifact.observe
+              actionId: tori.scene-review.artifact.observe
               input:
                 artifactId:
                   type: ref

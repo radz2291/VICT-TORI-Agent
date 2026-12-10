@@ -4,7 +4,7 @@ import {
   type SceneReviewReleaseIdentity,
 } from './scene-review-port.ts';
 
-const endpoint = '/api/scene-review';
+import {extensionSurfaceEndpoint,parseExtensionActivation,sameExtensionActivation,type WorkspaceExtensionSurface} from '../../../src/extensions/ui-contract.ts';
 const draftStates = new Set(['ready', 'admitting', 'running', 'stopping', 'settling', 'completed', 'cancelled', 'failed', 'interrupted', 'unavailable']);
 const runStates = new Set(['waiting', 'completed', 'cancelled', 'failed', 'running', 'expired', 'unavailable']);
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -72,14 +72,17 @@ export function parseSceneReviewBundle(value: unknown, sessionId: string): Scene
   return value as unknown as SceneReviewBundle;
 }
 
-export function createSceneReviewHttpPort(sessionId: string) {
+export function createSceneReviewHttpPort(sessionId: string,surface:WorkspaceExtensionSurface) {
+  const endpoint=extensionSurfaceEndpoint(surface);
   async function read(signal: AbortSignal): Promise<SceneReviewBundle | undefined> {
     const response = await fetch(endpoint, {
       credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
       headers: { Accept: 'application/json' },
     });
     if (!response.ok) return;
-    return parseSceneReviewBundle(await response.json(), sessionId);
+    const body:unknown=await response.json();
+    if(!record(body)||!sameExtensionActivation(surface.activation,parseExtensionActivation(body.activation)))return;
+    return parseSceneReviewBundle(body, sessionId);
   }
 
   async function dispatch(
@@ -96,7 +99,7 @@ export function createSceneReviewHttpPort(sessionId: string) {
     const response = await fetch(endpoint, {
       method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ release, intent }),
+      body: JSON.stringify({activation:surface.activation,command:{release,intent}}),
     });
     const body: unknown = await response.json();
     if (response.ok && record(body) && body.ok === true) {

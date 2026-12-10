@@ -5,7 +5,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import test from 'node:test';
-import {startStage02Preview} from '../../src/host/stage02-preview.ts';
+import {startStage03SceneReviewPreview as startStage02Preview} from '../../extensions/scene-review/server/preview.ts';
+import {extensionSurfaceEndpoint} from '../../src/extensions/ui-contract.ts';
 
 test('exact mounted Scene Review aborts the admitted provider stream then publishes one scoped revision and observed commit',async()=>{
   const root=await mkdtemp(join(tmpdir(),'tori-stage03-draft-stop-proof-'));
@@ -18,7 +19,7 @@ test('exact mounted Scene Review aborts the admitted provider stream then publis
     await Promise.all([mkdir(directory,{mode:0o700}),mkdir(assetsDir)]);
     await writeFile(join(assetsDir,'index.html'),'<!doctype html><html lang="en"><title>Local test</title>');
     preview=await startStage02Preview({directory,assetsDir,vaultKey:key,
-      sceneReview:{questionLifetimeMs:30_000,bootstrapGeneratedSelection:true,
+      questionLifetimeMs:30_000,selectGenerated:true,
         async beforeDraftStream(signal){
           if(++started!==1)return;
           assert.ok(signal,'Native provider must receive an AbortSignal');
@@ -27,12 +28,15 @@ test('exact mounted Scene Review aborts the admitted provider stream then publis
             signal.addEventListener('abort',()=>{aborted++;reject(signal.reason);},{once:true});
           });
         },
-      }});
+      });
     const origin=new URL(preview.server.bootstrapUrl).origin;
     const bootstrap=await fetch(preview.server.bootstrapUrl,{redirect:'manual'});
     const cookie=bootstrap.headers.get('set-cookie')?.split(';')[0];
     assert.equal(bootstrap.status,303);assert.ok(cookie);
-    const base='/api/scene-review';
+    const ws=await (await fetch(origin+'/api/workspace',{headers:{cookie}})).json();
+    assert.equal(ws.extensionSurfaces?.length,1,JSON.stringify(ws.extensionSurfaces));
+    const surface=ws.extensionSurfaces[0];
+    const base=extensionSurfaceEndpoint(surface);
     const get=(path=base)=>fetch(origin+path,{headers:{cookie}});
     const read=async()=>{
       const response=await get();
@@ -41,7 +45,7 @@ test('exact mounted Scene Review aborts the admitted provider stream then publis
     };
     const post=async(path:string,body:unknown)=>await fetch(origin+path,{method:'POST',headers:{origin,cookie,'content-type':'application/json'},
       body:JSON.stringify(body)});
-    const send=(release:unknown,actionId:string,input:object)=>post(base,{release,intent:{actionId,input}});
+    const send=(release:unknown,actionId:string,input:object)=>post(base,{activation:surface.activation,command:{release,intent:{actionId,input}}});
     const good=async(response:Response)=>{assert.equal(response.status,200,await response.clone().text());return await response.json();};
     async function until(predicate:(p:any)=>boolean){
       for(let attempt=0;attempt<120;attempt++){
@@ -78,15 +82,15 @@ test('exact mounted Scene Review aborts the admitted provider stream then publis
     assert.equal(first.headRevision,1);
     assert.match(first.content,/No edit has been made/);
     const observe={sessionId,requestId:'artifact.observe',artifactId,enabled:true};
-    assert.equal((await send(release,'tori.scene-artifact.observe',observe)).status,409);
-    const observation=await good(await send(artifactRelease,'tori.scene-artifact.observe',observe));
+    assert.equal((await send(release,'tori.scene-review.artifact.observe',observe)).status,409);
+    const observation=await good(await send(artifactRelease,'tori.scene-review.artifact.observe',observe));
     assert.equal(observation.enabled,true);
     const changesPath=base+'/artifact/changes?artifactId='+encodeURIComponent(artifactId)+'&cursor='+observation.cursor;
     assert.equal((await good(await get(changesPath))).event,undefined);
     const save={sessionId,requestId:'artifact.save.a',artifactId,baseRevision:1,content:'Revised brief from one authorized editor.'};
     const race=await Promise.all([
-      send(artifactRelease,'tori.scene-artifact.save',save),
-      send(artifactRelease,'tori.scene-artifact.save',{...save,requestId:'artifact.save.b',content:'Other authorized edit.'}),
+      send(artifactRelease,'tori.scene-review.artifact.save',save),
+      send(artifactRelease,'tori.scene-review.artifact.save',{...save,requestId:'artifact.save.b',content:'Other authorized edit.'}),
     ]);
     assert.deepEqual(race.map(x=>x.status).sort(),[200,409]);
     const event=(await good(await get(changesPath))).event;
@@ -94,17 +98,17 @@ test('exact mounted Scene Review aborts the admitted provider stream then publis
     assert.equal((await good(await get(artifactPath))).artifact.headRevision,2);
     const older=(await good(await get(artifactPath+'&revision=1'))).artifact;
     assert.equal(older.content,first.content);assert.equal(older.sha256,first.sha256);
-    await good(await send(artifactRelease,'tori.scene-artifact.observe',{...observe,requestId:'artifact.pause',enabled:false}));
+    await good(await send(artifactRelease,'tori.scene-review.artifact.observe',{...observe,requestId:'artifact.pause',enabled:false}));
     const paused=await get(changesPath);
     assert.equal(paused.status,404);
     assert.deepEqual(await paused.json(),{ok:false,code:'ARTIFACT_DENIED'});
     assert.equal((await get(base+'/artifact?artifactId=unavailable')).status,404);
     const conversation=(await good(await get('/api/workspace')));
-    assert.deepEqual(conversation.sceneReviewArtifact,{id:artifactId,title:first.title,revision:2});
+    assert.deepEqual(conversation.extensionReferences,[{surfaceId:surface.id,artifactId,label:'Open revision brief'}]);
     assert.equal((await post('/api/workspace',{action:'create-conversation'})).status,200);
     const other=await good(await get('/api/workspace'));
     assert.notEqual(other.sessionId,sessionId);
-    assert.equal(other.sceneReviewArtifact,undefined);
+    assert.deepEqual(other.extensionReferences,[]);
     assert.equal((await get(artifactPath)).status,404);
     assert.equal((await get(changesPath)).status,404);
   }finally{
