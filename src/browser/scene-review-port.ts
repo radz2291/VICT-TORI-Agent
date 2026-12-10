@@ -58,7 +58,7 @@ export interface SceneReviewDraftProjection {
   readonly requestId?: string;
   readonly turnId?: string;
   readonly status:
-    'ready' | 'admitting' | 'running' | 'stopping' | 'completed' |
+    'ready' | 'admitting' | 'running' | 'stopping' | 'settling' | 'completed' |
     'cancelled' | 'failed' | 'interrupted' | 'unavailable';
   readonly artifact?: { readonly artifactId: string; readonly revision: number };
 }
