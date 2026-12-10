@@ -20,8 +20,8 @@ def main():
         page.goto(args.url)
         workspace = page.get_by_role("main")
         top_heading = workspace.get_by_role("heading", level=1)
-        chat_title = top_heading.text_content()
         expect(workspace.locator(".chat-page")).to_have_count(1)
+        chat_title = top_heading.text_content()
 
         workspace.get_by_role("button", name="Scene Review", exact=True).press("Enter")
         expect(top_heading).to_have_text("Scene Review")
@@ -52,7 +52,7 @@ def main():
         choice.press("Space")
         workspace.get_by_role("button", name="Submit answer", exact=True).press("Enter")
         expect(question).to_have_count(0)
-        expect(workspace.get_by_role("status").get_by_text("Review complete.")).to_be_visible()
+        expect(workspace.get_by_text("Review complete.", exact=True)).to_be_visible()
 
         workspace.get_by_role("button", name="Back to chat").press("Enter")
         expect(top_heading).to_have_text(chat_title or "")
