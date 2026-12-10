@@ -17,30 +17,46 @@ const descriptors = await build({
 const { b1CatalogDescriptors } = await import(
   'data:text/javascript;base64,' + Buffer.from(descriptors.outputFiles[0].contents).toString('base64')
 );
-const declarationUrl = new URL('../../../declaration/declarations/scene-review-ui.yaml', import.meta.url);
-
-test('Scene Review declaration compiles against pinned stock catalog and typed fields', async () => {
-  const source = parse(await readFile(declarationUrl, 'utf8'));
-  const actionIds = ['tori.scene-review.start', 'tori.scene-review.answer'];
-  const result = compileUiDocument(source.documents[0], defaultSemanticElementCatalog(), b1CatalogDescriptors, {
-    actionIds,
-    viewFields: source.viewFields,
+const bindings = [
+  {
+    file: 'scene-review-ui.yaml', documentId: 'tori.scene-review.run', revision: '2',
+    controls: ['vict.catalog.button@1', 'vict.catalog.radio-group@1'],
     actionInputs: {
       'tori.scene-review.start': { requestId: 'string', sessionId: 'string', note: 'string' },
       'tori.scene-review.answer': { requestId: 'string', sessionId: 'string', questionId: 'string', questionRevision: 'number', optionId: 'string' },
+      'tori.scene-review.draft.start': { requestId: 'string', sessionId: 'string', originRunId: 'string' },
+      'tori.scene-review.draft.stop': { requestId: 'string', sessionId: 'string', originRunId: 'string', turnId: 'string' },
     },
-  });
-  assert(result.ok, JSON.stringify(result));
-  assert.deepEqual(result.plan.diagnostics, []);
-  assert.equal(result.plan.documentId, 'tori.scene-review.run');
-  assert.equal(result.plan.revision, '1');
-  assert.deepEqual([...new Set(result.plan.extensions.map(row => row.extensionId + '@' + row.revision))].sort(), [
-    'vict.catalog.button@1', 'vict.catalog.radio-group@1',
-  ]);
-});
+  },
+  {
+    file: 'scene-review-brief-ui.yaml', documentId: 'tori.scene-review.brief', revision: '1',
+    controls: ['vict.catalog.button@1', 'vict.catalog.radio-group@1', 'vict.catalog.switch@1'],
+    actionInputs: {
+      'tori.scene-artifact.save': { requestId: 'string', sessionId: 'string', artifactId: 'string', baseRevision: 'number', content: 'string' },
+      'tori.scene-artifact.observe': { requestId: 'string', sessionId: 'string', artifactId: 'string', enabled: 'boolean' },
+    },
+  },
+];
 
-test('replacement shell and Scene Review renderer compile without warnings', async () => {
-  for (const filename of ['Workspace.svelte', 'SceneReview.svelte']) {
+for (const binding of bindings) {
+  test(binding.documentId + ' compiles against pinned stock catalog and typed fields', async () => {
+    const source = parse(await readFile(new URL('../../../declaration/declarations/' + binding.file, import.meta.url), 'utf8'));
+    const result = compileUiDocument(source.documents[0], defaultSemanticElementCatalog(), b1CatalogDescriptors, {
+      actionIds: Object.keys(binding.actionInputs),
+      viewFields: source.viewFields,
+      actionInputs: binding.actionInputs,
+    });
+    assert(result.ok, JSON.stringify(result));
+    assert.deepEqual(result.plan.diagnostics, []);
+    assert.equal(result.plan.documentId, binding.documentId);
+    assert.equal(result.plan.revision, binding.revision);
+    assert.deepEqual([...new Set(result.plan.extensions.map(row => row.extensionId + '@' + row.revision))].sort(), binding.controls);
+  });
+}
+
+test('replacement shell, adapters and panels compile without warnings', async () => {
+  for (const filename of ['Workspace.svelte', 'SceneReview.svelte', 'SceneReviewConnection.svelte',
+    'SceneBriefPanel.svelte', 'ToriSceneReviewHost.svelte']) {
     const source = await readFile(new URL('../../../src/browser/' + filename, import.meta.url), 'utf8');
     assert.deepEqual(compile(source, { filename, generate: 'client', dev: true }).warnings, []);
   }
