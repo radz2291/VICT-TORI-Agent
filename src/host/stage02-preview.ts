@@ -1,6 +1,7 @@
 import {createStage04MutationFence,openStage04Operator,type Reference} from '../stage04/operator/index.ts';
 import {bindStage04OwnerReview} from '../stage04/operator/owner-port.ts';
 import {openStage04ReviewLedger,type Stage04ActivationInput} from '../stage04/operator/coordinator.ts';
+import {isStage04LiveQualification,type Stage04LiveQualification} from '../stage04/live/host-qualification.ts';
 import type {SyntheticChatWriteOperator} from './stage04-chat-write.ts';
 import {createChatExtensionCards} from './chat-extension-cards.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -60,6 +61,7 @@ type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarde
   isolatedDevelopmentGlm?:true;
   /** Opt-in disposable standalone activation qualification, not live bootstrap. */
   stage04Activation?:Stage04ActivationInput;
+  stage04LiveQualification?:Stage04LiveQualification;
 };
 export async function openStage02Coordinator(input:CoordinatorInput){
   if(input.guarded&&input.workspaceExtensions?.length)throw new Error('TORI_EXTENSION_PREVIEW_LANE_REQUIRED');
@@ -68,6 +70,9 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   if(stage04Activation&&(input.guarded||live))throw Error('TORI_STAGE04_ACTIVATION_OFFLINE_ONLY');
   const fence=stage04Activation?createStage04MutationFence():undefined;
   const restored=await (stage04Activation?.restoreDefinitions?.()??[]);
+  if(input.stage04LiveQualification&&(process.platform!=='linux'||!live||input.guarded||input.syntheticChatWriteOperator||
+    !isStage04LiveQualification(input.stage04LiveQualification)))
+    throw Error('TORI_STAGE04_QUALIFICATION_DENIED');
   if(input.syntheticChatWriteOperator&&(live||input.guarded||!input.generatedChatCard))
     throw Error('TORI_SYNTHETIC_WRITE_OPERATOR_OFFLINE_ONLY');
   if(live&&(input.guarded||input.generatedExtensionModel||input.generatedChatCard||input.bootstrapGeneratedExtensions?.length||!input.workspaceExtensions?.length))
@@ -216,7 +221,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,
     experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
     modeId,adapters:[live?stage03DevelopmentProvider():offlineAdapter],
-    syntheticChatWriteOperator:input.syntheticChatWriteOperator};
+    syntheticChatWriteOperator:input.syntheticChatWriteOperator,stage04LiveQualification:input.stage04LiveQualification};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
     scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants,
     ...(dynamicIds.has(p.id)?{guardedCandidate:true as const}:{})}));

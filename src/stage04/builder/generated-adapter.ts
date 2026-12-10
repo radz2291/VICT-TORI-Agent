@@ -24,10 +24,19 @@ export function createDeclarativeExtension(options:Readonly<{
   /** Separate trusted approval callback, always checked before effects; not the requested grants list. */
   hasGrant:(args:{actorId:string;workspaceId:string;grant:string;activation:ExtensionActivation})=>boolean;
   allowedRoute?:NativeWorkspaceChatTool['modelRouteSupported'];
+  history?:Readonly<{pageSize:number;canRead:(binding:{
+    actorId:string;workspaceId:string;extensionId:string;resource:string;activation:ExtensionActivation;
+  })=>boolean}>;
   onRecord?:(metadata:{runId:string;recordId:string})=>void;
 }>):TrustedWorkspaceExtension {
   const packet=JSON.parse(canonical(options.packet));verifyPacket(packet);
-  const brief=parseBrief(packet.brief),id=packet.envelope.extensionId,n=names(id);
+  const brief=parseBrief(JSON.parse(packet.files['presentation.json'])),id=packet.envelope.extensionId,n=names(id);
+  const dates=brief.fields.filter(f=>f.codec==='date'&&f.required);
+  const group=brief.fields.find(f=>f.role==='group-date')??(dates.length===1?dates[0]:undefined);
+  const next=brief.fields.find(f=>f.role==='next-step');
+  const pageSize=options.history?.pageSize;
+  if(pageSize!==undefined&&(!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>=Number.MAX_SAFE_INTEGER))
+    throw Error('BUILDER_HISTORY_POLICY');
   const program=JSON.parse(packet.files['program.json']),revision='1';
   const {snapshot}=options.materialized;
   if(snapshot.manifest.id!==id||snapshot.manifest.grants.length!==1||snapshot.manifest.grants[0]!==n.action||
@@ -93,9 +102,29 @@ export function createDeclarativeExtension(options:Readonly<{
           return scopes.run(scope,()=>mount.host.dispatch({actionId:n.action,input:p.value,generation:mount.generation},scope));
         },
       };
+      async function readProjection(req:{activation:ExtensionActivation;sessionId:string;cursor?:string}){
+        const history=options.history, a=req.activation;
+        if(!history||pageSize===undefined||a.extensionId!==id)return;
+        const scope={...principal,extensionId:id,resource:n.artifact,effect:'artifact.append'};
+        const currentRead=()=>host.lifecycle.isCurrent(a)&&history.canRead({...principal,extensionId:id,resource:n.artifact,activation:a})
+          ?'allow':'stale';
+        if(currentRead()!=='allow'||!await host.lifecycle.authorizes(a)||
+          !await host.authorizeSession(principal.actorId,principal.workspaceId,req.sessionId))return;
+        try{
+          const result=broker.list({scope,afterCursor:req.cursor,limit:pageSize,authorize:currentRead,
+            ...(group?{orderBy:group.name}:{}),...((group||next)?{summarize:{...(group?{distinct:group.name}:{}),...(next?{latest:next.name}:{})}}:{})});
+          const summary=[];
+          if(group&&result.summary?.distinctCount!==undefined)
+            summary.push({label:'Distinct dates',value:String(result.summary.distinctCount)});
+          if(next&&typeof result.summary?.latest==='string')summary.push({label:next.label,value:result.summary.latest});
+          return {columns:brief.fields.map(({name,label})=>({key:name,label})),
+            rows:result.rows.map(({payload,receipt})=>({id:receipt.recordId,fields:payload})),
+            nextCursor:result.nextCursor,...(group?{groupBy:group.name}:{}),...(summary.length?{summary}:{})};
+        }catch{return;}
+      }
       return {documents:[],contracts:[input,output],...(options.allowedRoute?{chatTools:[tool]}:{}),
         compilerContracts:[{id:input.id,revision,presentationFields:Object.fromEntries(brief.fields.map(f=>[f.name,'string']))},{id:output.id,revision}],
-        surfaces:[{id:n.route,revision,title:brief.title,nativeForm:{async submit(request){
+        surfaces:[{id:n.route,revision,title:brief.title,nativeForm:{...(options.history?{readProjection}:{}),async submit(request){
           if(request.actionId!==n.action||request.activation.extensionId!==id)return denied;
           const p=input.parse(request.input);
           if(!p.ok)return {ok:false,code:'NATIVE_CONTRACT_REJECTED',message:'Check the required fields.'};

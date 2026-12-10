@@ -158,5 +158,14 @@ test('generic record listing pages only authorized actor/workspace/resource and 
     assert.throws(()=>b.list({scope,afterCursor:outside.recordId,limit:1,authorize:allow}),{code:'DENIED'});
     assert.throws(()=>b.list({scope,limit:1,authorize:()=> 'stale'}),{code:'STALE'});
     assert.deepEqual(b.list({scope:{...scope,resource:'other'},limit:2,authorize:allow}),{rows:[],nextCursor:null});
+    const newest={...inputs,date:'2026-11-18',duration:'Try a one-beat lead.'}, native=await invoke(program,newest);
+    const three=b.commitStage04Intent({invocation:{...bound(program,newest),operationId:'different-date'},result:native,authorize:allow});
+    const grouped=b.list({scope,limit:1,authorize:allow,orderBy:'date',summarize:{distinct:'date',latest:'length'}});
+    assert.equal(grouped.rows[0].receipt.recordId,three.recordId);
+    assert.deepEqual(grouped.summary,{distinctCount:2,latest:'Try a one-beat lead.'});
+    const groupedNext=b.list({scope,afterCursor:grouped.nextCursor,limit:1,authorize:allow,orderBy:'date',summarize:{distinct:'date',latest:'length'}});
+    assert.equal(groupedNext.rows[0].receipt.recordId,two.recordId);
+    assert.deepEqual(groupedNext.summary,grouped.summary,'counts and next step apply to the entire authorized scope, not the page');
+
   }finally{b.close();}
 });

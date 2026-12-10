@@ -1,5 +1,6 @@
 """Detached, generated candidate using the same stock Tori form an owner opens."""
 import json
+import re
 import sys
 from playwright.sync_api import expect, sync_playwright
 
@@ -39,4 +40,28 @@ with sync_playwright() as playwright:
     expect(form.get_by_test_id("action-success")).not_to_be_empty()
     duplicate = context.request.post(saved.value.url, headers={"origin": origin}, data=saved.value.request.post_data_json)
     assert duplicate.status == 409, duplicate.text()
+    if setup["projection"]:
+        history = page.get_by_role("region", name="Saved records")
+        summary = history.get_by_role("list").first
+        count = summary.get_by_role("listitem").filter(has_text="Distinct dates")
+        next_step = summary.get_by_role("listitem").filter(has_text="Next experiment")
+        expect(history.get_by_text("Held a shot for eight beats.", exact=True)).to_be_visible()
+        expect(history.get_by_text("Distinct dates", exact=True)).to_be_visible()
+        expect(count).to_contain_text(re.compile(r"\b1$"))
+        expect(next_step).to_contain_text("Try a one-beat lead.")
+        form.get_by_label("Practice date").fill("2026-11-18")
+        form.get_by_label("What I practiced").fill("Tried the reverse angle.")
+        form.get_by_label("What worked and why").fill("The blue background reads.")
+        form.get_by_label("Next experiment").fill("Try a deeper background.")
+        with page.expect_response(lambda r: r.url == opened.value.url and r.request.method == "POST") as second:
+            save.press("Enter")
+        assert second.value.status == 200, second.value.text()
+        expect(history.get_by_text("Tried the reverse angle.", exact=True)).to_be_visible()
+        expect(count).to_contain_text(re.compile(r"\b1$"))
+        expect(next_step).to_contain_text("Try a deeper background.")
+        expect(history.get_by_role("heading", name="2026-11-18")).to_be_visible()
+        history.get_by_role("button", name="Next records", exact=True).press("Enter")
+        expect(history.get_by_text("Held a shot for eight beats.", exact=True)).to_be_visible()
+        expect(count).to_contain_text(re.compile(r"\b1$"))
+        expect(next_step).to_contain_text("Try a deeper background.")
     browser.close()

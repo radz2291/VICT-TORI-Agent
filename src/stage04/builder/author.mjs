@@ -16,11 +16,16 @@ export function parseBrief(value){
   shape(value,['slug','title','description','fields']);
   if(typeof value.slug!=='string'||!/^[a-z][a-z0-9-]*$/u.test(value.slug)||
     !plain(value.title)||!plain(value.description)||!Array.isArray(value.fields)||!value.fields.length)bad();
-  const seen=new Set(['id','constructor','prototype']);
+  const seen=new Set(['id','constructor','prototype']), roles=new Set();
   for(const f of value.fields){
-    shape(f,['name','label','codec','required']);
+    shape(f,['name','label','codec','required','role'],['name','label','codec','required']);
     if(typeof f.name!=='string'||!/^[a-z][a-zA-Z0-9]*$/u.test(f.name)||seen.has(f.name)||
       !plain(f.label)||!['text','date','https'].includes(f.codec)||typeof f.required!=='boolean')bad();
+    if(f.role!==undefined){
+      if((f.role!=='group-date'&&f.role!=='next-step')||roles.has(f.role)||
+          (f.role==='group-date'&&(f.codec!=='date'||!f.required))||(f.role==='next-step'&&f.codec!=='text'))bad();
+      roles.add(f.role);
+    }
     seen.add(f.name);
   }
   if(!value.fields.some(f=>f.required))bad();
@@ -73,7 +78,7 @@ export function authorPackage({value,candidateId,base,packageSetDigest}){
     if(!built.sourceEvidence.files.some(f=>f.file===modulePath&&'sha256:'+f.sha256===hash(bytes))||
       !built.candidate.assembly.workflows.some(w=>w.actionId===n.action))throw Error('BUILDER_SOURCE_UNCHECKED');
     const contribution=(kind,id,effect)=>({kind,id,revision,contract:n.input+'@1',implementation:n.route.split('.').slice(0,2).join('.')+'.declarative@1',effect,scope:'workspace',module:modulePath});
-    const files={[modulePath]:bytes,'program.json':canonical(program),'extension.yaml':stringify({format:'tori.extension@1',id,version:'1.0.0',
+    const files={[modulePath]:bytes,'program.json':canonical(program),'presentation.json':canonical(brief),'extension.yaml':stringify({format:'tori.extension@1',id,version:'1.0.0',
       requires:{extensionApi:'^1.0',vict:'0.4.0-rc.1',renderer:'0.4.0-rc.1'},modules:[modulePath],
       contributions:[contribution('route',n.route,'read'),contribution('action',n.action,'write'),contribution('workflow',n.workflow,'write'),contribution('capability',n.capability,'write')],
       grants:[n.action],secretSlots:[],dataSchema:{id:n.artifact,revision,change:'additive'}})};

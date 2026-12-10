@@ -22,7 +22,7 @@ export const briefContract=defineContract({
   descriptiveJsonSchema:{type:'object',additionalProperties:false,required:['slug','title','description','fields'],
     properties:{slug:{type:'string'},title:{type:'string'},description:{type:'string'},fields:{type:'array',items:{
       type:'object',additionalProperties:false,required:['name','label','codec','required'],
-      properties:{name:{type:'string'},label:{type:'string'},codec:{enum:['text','date','https']},required:{type:'boolean'}}}}}},
+      properties:{name:{type:'string'},label:{type:'string'},codec:{enum:['text','date','https']},required:{type:'boolean'},role:{enum:['group-date','next-step']}}}}}},
   parse(value){try{return {ok:true,value:parseBrief(value)};}catch{return invalid;}},
 });
 const output=defineContract<{candidateId:string;revision:'1';treeDigest:string}>({
@@ -59,7 +59,7 @@ export function openBuilder(options:Readonly<{
         return session?.threadId===s.threadId&&await s.write.authorizes()&&!s.signal.aborted&&host.lifecycle.isCurrent(scope.activation);
       }
       const tool:NativeWorkspaceChatTool={
-        actionId,description:'Prepare an extension for a workspace log. Map its title, short description, and date, text, or HTTPS fields. Cannot install it.',
+        actionId,description:'Prepare an extension for a workspace log. Map its title, short description, and date, text, or HTTPS fields. Use roles group-date and next-step when requested. Cannot install it.',
         input:briefContract,write:{capabilityId,capabilityRevision:revision,permissions:[actionId],output},modelRouteSupported:options.allowedRoute,
         admissionEpoch(){const a=capture();return a&&epoch(a);},
         async eligible(s){

@@ -57,6 +57,9 @@ test('qualification permit cannot leave its exact proposal scope or be rearmed/c
     assert.throws(()=>permit.claim({...attempt,record:{...record,approvalRequired:true}}),/QUALIFICATION_DENIED/);
     assert.throws(()=>permit.claim({...attempt,record:{...record,status:'intent'}}),/QUALIFICATION_DENIED/);
     assert.deepEqual(permit.policyFor(scope,[ref])?.entries,[ref]);
+    assert.throws(()=>permit.claim(attempt),/QUALIFICATION_DENIED/);
+    assert.equal(permit.beginTurn(scope,record.turnId,sig.signal),true);
+    assert.equal(permit.beginTurn(scope,'another-turn',sig.signal),false);
     const owned=permit.claim(attempt);
     assert.equal(permit.policyFor(scope,[ref]),undefined);
     assert.equal(owned.nativeInvocationId,record.invocationId);
@@ -86,6 +89,7 @@ test('in-flight broker check observes Stop and revocation and never authorizes a
   try{
     const first=openProposalQualificationPermit(db,consent,{now:()=>102,isCurrent:()=>true});
     const sig=new AbortController();
+    assert.equal(first.beginTurn(scope,record.turnId,sig.signal),true);
     const owned=first.claim({scope,signal:sig.signal,input,record});
     const authorize=owned.bindBrokerRun(scope,binding.nativeRunId);
     assert.equal(authorize(binding,'read'),'denied');
@@ -94,7 +98,9 @@ test('in-flight broker check observes Stop and revocation and never authorizes a
     assert.equal(authorize(binding,'commit'),'denied');
     const next=openProposalQualificationPermit(db,{...consent,consentReference:'another-synthetic-test'},
       {now:()=>102,isCurrent:()=>true});
-    const begun=next.claim({scope,signal:new AbortController().signal,input,record});
+    const spare=new AbortController();
+    assert.equal(next.beginTurn(scope,record.turnId,spare.signal),true);
+    const begun=next.claim({scope,signal:spare.signal,input,record});
     const mounted=begun.bindBrokerRun(scope,binding.nativeRunId);
     next.revoke();
     assert.equal(mounted(binding,'commit'),'denied');
@@ -166,6 +172,8 @@ test('selected native bridge stamps true quiet-write disposition and withholds a
       executor:{agentProfileVersion:activation.agentProfileVersion,activationVersion:activation.activationVersion,
         async executeTurn(command,handle){
           return runWithBridgeTurnScope({...command,agentProfileVersion:activation.agentProfileVersion,abortSignal:handle.abortSignal},async()=>{
+            if(command.input==='Fictional fixture'&&writes===0)
+              assert.equal(permit.beginTurn(scoped,command.turnId,handle.abortSignal),true);
             outputs.push(await tool.execute(input,{toolCallId:'framework-synthetic-call-id'}));
             return {status:'completed',text:'Synthetic bridge run settled'};
           });
@@ -189,4 +197,31 @@ test('selected native bridge stamps true quiet-write disposition and withholds a
     assert.equal(accepted.effectPolicyIdentity,VICT_EFFECT_POLICY_IDENTITY);
     assert.equal(refused?.status,'outcome_unknown');
   }finally{stores.close();db.close();}
+});
+
+test('trusted launcher accepts only the exact builder host facts and first approved ordinary prompt',async()=>{
+  const {armStage04ProposalQualification,isStage04LiveQualification,stage04ProposalBinding}=await import('../../src/stage04/live/host-qualification.ts');
+  const {startStage02Preview}=await import('../../src/host/stage02-preview.ts');
+  const db=new DatabaseSync(':memory:');
+  try{
+    const exactScope={...scope,capabilityId:stage04ProposalBinding.action,proposalResource:stage04ProposalBinding.resource};
+    const launcher=armStage04ProposalQualification(db,{...consent,scope:exactScope},'Fictional prompt only',()=>102);
+    const admitted=[{capabilityId:exactScope.capabilityId,capabilityRevision:exactScope.capabilityRevision}];
+    assert.equal(isStage04LiveQualification({...launcher}),false,'plain copied config is not a trusted isolated launcher');
+    assert.deepEqual(launcher.prepare({...exactScope,selectionRevision:2},admitted,()=>true),undefined);
+    assert.deepEqual(launcher.prepare({...exactScope,capabilityId:'tori.release.select'},admitted,()=>true),undefined);
+    await assert.rejects(startStage02Preview({
+      directory:'not-opened',assetsDir:'not-opened',vaultKey:new Uint8Array(32),
+      stage04LiveQualification:launcher,
+    }),/TORI_STAGE04_QUALIFICATION_DENIED/);
+    const lease=launcher.prepare(exactScope,admitted,()=>true);
+    assert.ok(lease);
+    const turn={turnId:'sealed-turn',actorId:exactScope.actorId,threadId:exactScope.threadId,input:'Fictional prompt only'};
+    const signal=new AbortController().signal;
+    assert.equal(lease.beginTurn({...turn,input:'Another prompt'},signal),false);
+    assert.equal(lease.beginTurn({...turn,actorId:'another'},signal),false);
+    assert.equal(lease.beginTurn(turn,signal),true);
+    assert.equal(lease.beginTurn({...turn,turnId:'second-turn'},signal),false);
+    assert.equal(launcher.prepare(exactScope,admitted,()=>true),undefined);
+  }finally{db.close();}
 });
