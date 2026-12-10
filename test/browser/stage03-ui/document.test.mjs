@@ -21,17 +21,16 @@ const declarationUrl = new URL('../../../declaration/declarations/scene-review-u
 
 test('Scene Review declaration compiles against pinned stock catalog and typed fields', async () => {
   const source = parse(await readFile(declarationUrl, 'utf8'));
-  const actionIds = ['tori.scene-review.start', 'tori.scene-review.answer', 'tori.scene-review.stop'];
+  const actionIds = ['tori.scene-review.start', 'tori.scene-review.answer'];
   const result = compileUiDocument(source.documents[0], defaultSemanticElementCatalog(), b1CatalogDescriptors, {
     actionIds,
     viewFields: {
       runStatus: 'string', questionTitle: 'string', questionOptions: 'array',
-      questionId: 'string', questionRevision: 'number', runId: 'string',
+      questionId: 'string', questionRevision: 'number',
     },
     actionInputs: {
       'tori.scene-review.start': { requestId: 'string', sessionId: 'string', note: 'string' },
       'tori.scene-review.answer': { requestId: 'string', sessionId: 'string', questionId: 'string', questionRevision: 'number', optionId: 'string' },
-      'tori.scene-review.stop': { requestId: 'string', sessionId: 'string', runId: 'string' },
     },
   });
   assert(result.ok, JSON.stringify(result));
