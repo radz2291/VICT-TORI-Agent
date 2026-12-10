@@ -1,0 +1,146 @@
+id: scene-review-ui
+documents:
+  - schema: vict.ui-document@1
+    id: tori.scene-review.run
+    revision: "1"
+    root: panel
+    nodes:
+      panel:
+        id: panel
+        kind: element
+        tag: div
+        classes: [tori-scene-run]
+        children: [run-status, question-section, stop-section]
+      run-status:
+        id: run-status
+        kind: element
+        tag: p
+        attributes:
+          role: status
+        children: [run-status-text]
+      run-status-text:
+        id: run-status-text
+        kind: text
+        content:
+          type: expression
+          expression:
+            type: ref
+            path: view.runStatus
+      question-section:
+        id: question-section
+        kind: conditional
+        branches:
+          - when: show-question
+            children: [question-content]
+      question-content:
+        id: question-content
+        kind: element
+        tag: div
+        classes: [tori-scene-question]
+        children: [question-options, answer-button]
+      question-options:
+        id: question-options
+        kind: component
+        definitionId: vict.catalog.radio-group
+        revision: "1"
+        props:
+          label:
+            type: ref
+            path: view.questionTitle
+          options:
+            type: ref
+            path: view.questionOptions
+          value:
+            type: ref
+            path: state.optionId
+          disabled:
+            type: ref
+            path: state.choiceDisabled
+        outputs:
+          valueChange:
+            setState:
+              key: optionId
+      answer-button:
+        id: answer-button
+        kind: component
+        definitionId: vict.catalog.button
+        revision: "1"
+        props:
+          label:
+            type: literal
+            value: Submit answer
+          disabled:
+            type: ref
+            path: state.answerDisabled
+        outputs:
+          press:
+            invokeAction:
+              actionId: tori.scene-review.answer
+              input:
+                optionId:
+                  type: ref
+                  path: state.optionId
+      stop-section:
+        id: stop-section
+        kind: conditional
+        branches:
+          - when: show-stop
+            children: [stop-button]
+      stop-button:
+        id: stop-button
+        kind: component
+        definitionId: vict.catalog.button
+        revision: "1"
+        props:
+          label:
+            type: literal
+            value: Stop review
+          disabled:
+            type: ref
+            path: state.stopDisabled
+        outputs:
+          press:
+            invokeAction:
+              actionId: tori.scene-review.stop
+    localState:
+      questionVisible:
+        key: questionVisible
+        type: boolean
+        initial: false
+      stopVisible:
+        key: stopVisible
+        type: boolean
+        initial: false
+      optionId:
+        key: optionId
+        type: string
+        initial: ""
+      choiceDisabled:
+        key: choiceDisabled
+        type: boolean
+        initial: true
+      answerDisabled:
+        key: answerDisabled
+        type: boolean
+        initial: true
+      stopDisabled:
+        key: stopDisabled
+        type: boolean
+        initial: true
+    conditions:
+      show-question:
+        id: show-question
+        kind: localState
+        when:
+          type: ref
+          path: state.questionVisible
+      show-stop:
+        id: show-stop
+        kind: localState
+        when:
+          type: ref
+          path: state.stopVisible
+    componentDefinitions: {}
+    styleSources: {}
+    tokens: {}
+    assets: {}
