@@ -13,7 +13,7 @@
     sessionId: string; artifactId: string; document: SceneReviewDocument;
     port: SceneReviewPort; close: () => void;
   } = $props();
-  const allowed = new Set(['vict.catalog.button@1', 'vict.catalog.radio-group@1', 'vict.catalog.switch@1']);
+  const allowed = new Set(['vict.catalog.radio-group@1', 'vict.catalog.switch@1']);
   const descriptors = b1CatalogDescriptors.filter(item => allowed.has(item.id + '@' + item.revision));
   const implementations = b1CatalogImplementations.filter(item => allowed.has(item.extensionId + '@' + item.revision));
   let documentValid = $derived(document.plan.documentId === 'tori.scene-review.brief' &&
@@ -143,18 +143,16 @@
     observing,
     actionsDisabled: busy || denied || !editor,
     saveDisabled: busy || denied || !editor || editor.text.trim().length === 0 || editor.text === editor.baseline,
-    rebaseVisible: canUseReviewedBase,
-    useReviewedBase: false,
   });
-  let resetSignal = $state<symbol>();
   const navigate = () => { /* No document navigation dispatch is declared. */ };
   function onStateChange(key: string, value: UiValue) {
     if (key === 'draftContent' && typeof value === 'string' && editor && !busy) editor = { ...editor, text: value };
     if (key === 'selectedVersion' && typeof value === 'string' && /^[1-9][0-9]*$/.test(value)) void readVersion(Number(value));
-    if (key === 'useReviewedBase' && value === true && canUseReviewedBase && shown && editor && !busy) {
-      setEditor(shown, editor.text); // Rebase only on the latest version the user reviewed, and keep every draft character.
-      confirmingConflict = false; problem = ''; resetSignal = Symbol();
-    }
+  }
+  function useReviewedBase() {
+    if (!canUseReviewedBase || !shown || !editor || busy) return;
+    setEditor(shown, editor.text); // Rebase only on the latest version the user reviewed, and keep every draft character.
+    confirmingConflict = false; problem = '';
   }
   function requestId(key: string) {
     if (lastAttempt?.key !== key) lastAttempt = { key, id: crypto.randomUUID() };
@@ -233,7 +231,10 @@
     {#if notice}<p class="brief-notice" role="status">{notice}</p>{/if}
     <DocumentHost plan={document.plan} localState={document.localState} view={runtimeView}
       extensionDescriptors={descriptors} extensionImplementations={implementations}
-      {stateValues} {resetSignal} {onStateChange} {dispatch} {navigate} />
+      {stateValues} {onStateChange} {dispatch} {navigate} />
+    {#if canUseReviewedBase}
+      <Button.Root type="button" onclick={useReviewedBase} disabled={busy}>Use reviewed revision as base</Button.Root>
+    {/if}
   {:else}
     <p role="status">Could not open the brief.</p>
     <Button.Root type="button" onclick={() => { loading = true; void readHead(true); }}>Check again</Button.Root>
