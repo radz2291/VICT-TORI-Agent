@@ -10,7 +10,85 @@ documents:
         kind: element
         tag: div
         classes: [tori-scene-run]
-        children: [run-status, question-section, stop-section]
+        children: [start-section, run-status, question-section, stop-section]
+      start-section:
+        id: start-section
+        kind: conditional
+        branches:
+          - when: show-start
+            children: [task-form]
+      task-form:
+        id: task-form
+        kind: element
+        tag: form
+        classes: [tori-scene-form]
+        attributes:
+          aria-label: Review scene
+        interactions:
+          - on: submit
+            action: invokeAction
+            actionId: tori.scene-review.start
+            input:
+              note:
+                type: ref
+                path: state.note
+        children: [scene-note-label, scene-note, run-button]
+      scene-note-label:
+        id: scene-note-label
+        kind: element
+        tag: label
+        attributes:
+          for: tori-scene-note
+        children: [scene-note-label-text]
+      scene-note-label-text:
+        id: scene-note-label-text
+        kind: text
+        content:
+          type: literal
+          value: Scene note
+      scene-note:
+        id: scene-note
+        kind: element
+        tag: textarea
+        classes: [vict-textarea]
+        attributes:
+          id: tori-scene-note
+          name: note
+          rows: "5"
+          required:
+            type: literal
+            value: true
+          disabled:
+            type: ref
+            path: state.startDisabled
+          value:
+            type: ref
+            path: state.note
+        interactions:
+          - on: change
+            action: setState
+            key: note
+            value:
+              type: ref
+              path: state.note
+        children: []
+      run-button:
+        id: run-button
+        kind: element
+        tag: button
+        classes: [vict-button]
+        attributes:
+          type: submit
+          disabled:
+            type: ref
+            path: state.startDisabled
+        children: [run-button-label]
+      run-button-label:
+        id: run-button-label
+        kind: text
+        content:
+          type: literal
+          value: Review scene
       run-status:
         id: run-status
         kind: element
@@ -103,6 +181,18 @@ documents:
             invokeAction:
               actionId: tori.scene-review.stop
     localState:
+      startVisible:
+        key: startVisible
+        type: boolean
+        initial: false
+      startDisabled:
+        key: startDisabled
+        type: boolean
+        initial: true
+      note:
+        key: note
+        type: string
+        initial: ""
       questionVisible:
         key: questionVisible
         type: boolean
@@ -128,6 +218,12 @@ documents:
         type: boolean
         initial: true
     conditions:
+      show-start:
+        id: show-start
+        kind: localState
+        when:
+          type: ref
+          path: state.startVisible
       show-question:
         id: show-question
         kind: localState
