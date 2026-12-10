@@ -1,0 +1,132 @@
+id: tori-desk-handoff
+routes:
+  - id: tori.desk-handoff.workspace
+    path: /desk-handoff
+    screenId: tori.desk-handoff.workspace
+screens:
+  - id: tori.desk-handoff.workspace
+    title: Desk Handoff
+    uiDocument:
+      documentId: tori.desk-handoff.notes
+      revision: "1"
+documents:
+  - schema: vict.ui-document@1
+    id: tori.desk-handoff.notes
+    revision: "1"
+    root: handoff
+    nodes:
+      handoff:
+        id: handoff
+        kind: element
+        tag: section
+        children:
+          - desk
+          - priority
+          - next
+          - later
+          - laterList
+        attributes:
+          aria-label: Library desk shift notes
+        localStyle:
+          - property: box-sizing
+            value:
+              type: text
+              value: border-box
+          - property: max-width
+            value:
+              type: text
+              value: 48rem
+          - property: margin-inline
+            value:
+              type: text
+              value: auto
+          - property: padding
+            value:
+              type: text
+              value: clamp(1rem, 4vw, 2rem)
+          - property: overflow-wrap
+            value:
+              type: text
+              value: anywhere
+      desk:
+        id: desk
+        kind: element
+        tag: p
+        children:
+          - deskText
+      deskText:
+        id: deskText
+        kind: text
+        content:
+          type: literal
+          value: Willowbank Library · Evening shift
+      priority:
+        id: priority
+        kind: element
+        tag: h2
+        children:
+          - priorityText
+      priorityText:
+        id: priorityText
+        kind: text
+        content:
+          type: literal
+          value: First check
+      next:
+        id: next
+        kind: element
+        tag: p
+        children:
+          - nextText
+      nextText:
+        id: nextText
+        kind: text
+        content:
+          type: literal
+          value: Call the bookshop before 6 pm to confirm tomorrow’s story-time delivery.
+            The order sheet is in the blue folder.
+      later:
+        id: later
+        kind: element
+        tag: h2
+        children:
+          - laterText
+      laterText:
+        id: laterText
+        kind: text
+        content:
+          type: literal
+          value: Also on the desk
+      laterList:
+        id: laterList
+        kind: element
+        tag: ul
+        children:
+          - returns
+          - room
+      returns:
+        id: returns
+        kind: element
+        tag: li
+        children:
+          - returnsText
+      returnsText:
+        id: returnsText
+        kind: text
+        content:
+          type: literal
+          value: Hold the two damaged returns for the morning repair check.
+      room:
+        id: room
+        kind: element
+        tag: li
+        children:
+          - roomText
+      roomText:
+        id: roomText
+        kind: text
+        content:
+          type: literal
+          value: Meeting Room B is ready for the 7 pm reading club.
+purposes:
+  screen:tori.desk-handoff.workspace: Tell the incoming library desk worker what needs attention first.

@@ -1,0 +1,27 @@
+format: tori.extension@1
+id: tori.desk-handoff
+version: 1.0.0
+requires:
+  extensionApi: "^1.0"
+  vict: "0.4.0-rc.1"
+  renderer: "0.4.0-rc.1"
+modules: [declarations/handoff.yaml]
+contributions:
+  - kind: route
+    id: tori.desk-handoff.workspace
+    revision: "1"
+    contract: tori.desk-handoff.route@1
+    implementation: tori.desk-handoff.surface@1
+    effect: read
+    scope: workspace
+    module: declarations/handoff.yaml
+  - kind: ui
+    id: tori.desk-handoff.notes
+    revision: "1"
+    contract: tori.desk-handoff.document@1
+    implementation: tori.desk-handoff.document@1
+    effect: read
+    scope: workspace
+    module: declarations/handoff.yaml
+grants: []
+secretSlots: []
