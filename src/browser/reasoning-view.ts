@@ -61,7 +61,8 @@ export function reconcileReasoning(
   if(run.phase==='running')return current;
   const segment=current.segment;
   if(run.phase==='completed'&&!current.unavailable&&segment?.text.trim()&&(!segment.interrupted||segment.displayKind==='reasoning')){
-    return {turnId:run.id,unavailable:false,segment:{...segment,running:false}};
+    return {turnId:run.id,unavailable:false,segment:{...segment,running:false,
+      ...(segment.displayKind==='reasoning'&&segment.running?{interrupted:true as const}:{})}};
   }
 }
 

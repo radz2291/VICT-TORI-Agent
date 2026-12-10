@@ -524,11 +524,27 @@ export async function startLocalWorkspaceServer(options: {
       let pending: WorkspaceView | undefined;
       let unsubscribe: (() => void) | undefined;
       let reasoning: {turnId:string;controller:AbortController}|undefined;
-      const writeReasoning = (text: string) => {
-        if (res.destroyed || res.writableEnded) return false;
+      const writeReasoning = (text: string, signal: AbortSignal): boolean|Promise<boolean> => {
+        if (signal.aborted || res.destroyed || res.writableEnded) return false;
+        // Node has already accepted this frame when write returns false. Pause
+        // this reader instead of tearing down the conversation event stream.
         if (res.write(text)) return true;
-        res.destroy();
-        return false;
+        return new Promise(resolve=>{
+          const finish=(ready:boolean)=>{
+            res.off('drain',onDrain);
+            res.off('close',onStop);
+            res.off('error',onStop);
+            signal.removeEventListener('abort',onStop);
+            resolve(ready);
+          };
+          const onDrain=()=>finish(!signal.aborted&&!res.destroyed&&!res.writableEnded);
+          const onStop=()=>finish(false);
+          res.once('drain',onDrain);
+          res.once('close',onStop);
+          res.once('error',onStop);
+          signal.addEventListener('abort',onStop,{once:true});
+          if(signal.aborted||res.destroyed||res.writableEnded)onStop();
+        });
       };
       const followReasoning = (turnId:string|undefined) => {
         if (reasoning?.turnId===turnId) return;
@@ -542,7 +558,7 @@ export async function startLocalWorkspaceServer(options: {
         void port.openReasoning(turnId,current.controller.signal).then(async live=>{
           if(!live) return;
           if(live.scope.turnId!==turnId) {live.subscription.close();return;}
-          await drainBrowserReasoning({...live,isCurrent,write:frame=>writeReasoning('event: reasoning\ndata: '+JSON.stringify(frame)+'\n\n')});
+          await drainBrowserReasoning({...live,isCurrent,write:frame=>writeReasoning('event: reasoning\ndata: '+JSON.stringify(frame)+'\n\n',current.controller.signal)});
         }).catch(()=>{ /* No provider text or error becomes a workspace message. */ });
       };
       const flushSnapshot = () => {

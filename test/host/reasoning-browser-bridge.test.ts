@@ -57,3 +57,31 @@ test('selection change closes the old stream without forwarding a queued frame',
   await done;
   publisher.finish('cancelled');
 });
+
+test('paused browser writes neither disconnect nor forward queued text after the run is revoked',async()=>{
+  for(const revoked of [false,true]){
+    const hub=new AgentReasoningLiveHub<string>({authorize:()=>true});
+    const publisher=hub.register(scope)!;
+    const sub=await hub.subscribe('owner',scope.streamId);
+    assert.ok(sub);
+    let current=true;
+    const frames:BrowserReasoningFrame[]=[];
+    const entered=Promise.withResolvers<void>(), drained=Promise.withResolvers<boolean>();
+    const done=drainBrowserReasoning({scope,subscription:sub,isCurrent:()=>current,write(frame){
+      frames.push(frame);
+      if(frame.kind==='start'){entered.resolve();return drained.promise;}
+      return true;
+    }});
+    const e={...scope,schema:AGENT_REASONING_SCHEMA,segmentId:'native'};
+    assert.ok(publisher.publish({...e,seq:1,kind:'reasoning.started',displayKind:'reasoning'}));
+    await entered.promise;
+    assert.ok(publisher.publish({...e,seq:2,kind:'reasoning.delta',delta:'Pending write.'}));
+    assert.ok(publisher.publish({...e,seq:3,kind:'reasoning.ended',outcome:'completed'}));
+    assert.deepEqual(frames.map(frame=>frame.kind),['start']);
+    current=!revoked;
+    publisher.finish(revoked?'cancelled':'completed');
+    drained.resolve(!revoked);
+    await done;
+    assert.deepEqual(frames.map(frame=>frame.kind),revoked?['start']:['start','delta','end']);
+  }
+});

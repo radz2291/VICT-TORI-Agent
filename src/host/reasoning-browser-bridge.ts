@@ -24,13 +24,13 @@ function project(frame:Frame):BrowserReasoningFrame {
 /**
  * Per-connection live drain; no snapshots, replay cursor, or text buffers.
  * Attach only after the installed hub authorizes this exact actor and run.
- * Write must be synchronous and must end the connection on backpressure.
+ * A writer waiting on socket backpressure pauses this subscriber only.
  */
 export async function drainBrowserReasoning(options:{
   readonly scope:AgentReasoningScope;
   readonly subscription:AgentReasoningLiveSubscription;
   readonly isCurrent:()=>boolean;
-  readonly write:(frame:BrowserReasoningFrame)=>boolean;
+  readonly write:(frame:BrowserReasoningFrame)=>boolean|Promise<boolean>;
 }):Promise<void> {
   const {scope,subscription,isCurrent,write}=options;
   const identity=Object.freeze({...scope});
@@ -38,7 +38,10 @@ export async function drainBrowserReasoning(options:{
   let seen=0;
   try {
     if(!isCurrent()) return;
-    if(subscription.continuity==='transient-not-replayed' && !write({turnId:identity.turnId,kind:'unavailable'})) return;
+    if(subscription.continuity==='transient-not-replayed'){
+      const written=write({turnId:identity.turnId,kind:'unavailable'});
+      if(!(typeof written==='boolean'?written:await written))return;
+    }
     for await (const frame of subscription.events) {
       const parsed=parseAgentReasoningEvent(frame);
       if(!isCurrent()) return;
@@ -49,7 +52,8 @@ export async function drainBrowserReasoning(options:{
       if(event.kind==='reasoning.started') segments.add(event.segmentId);
       if(event.kind==='reasoning.delta' && !segments.has(event.segmentId)) continue;
       if(event.kind==='reasoning.ended' && !segments.delete(event.segmentId)) continue;
-      if(!write(project(event))) return;
+      const written=write(project(event));
+      if(!(typeof written==='boolean'?written:await written))return;
     }
   } finally {subscription.close();}
 }

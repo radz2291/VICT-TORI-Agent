@@ -102,6 +102,7 @@ test('native Thinking stays attached after completion without widening Stop or f
   state=acceptReasoning(state,base.turnId,{...base,kind:'delta',text:' update'});
   const done=reconcileReasoning(state,true,{id:base.turnId,phase:'completed'});
   assert.equal(done?.segment?.displayKind,'reasoning');
+  assert.equal(done?.segment?.interrupted,true,'a missing native end cannot look complete');
   assert.equal(done?.segment?.text,'First update');
   assert.equal(done?.segment?.running,false);
   assert.equal(reconcileReasoning(state,true,{id:base.turnId,phase:'cancelled'}),undefined);
