@@ -11,6 +11,24 @@
   let issue = $state(false);
   let generation = 0;
   const alive = new AbortController();
+  let dispatching = $state(false);
+  let draftPolling = $derived(!dispatching && !!bundle?.projection.draft &&
+    ['admitting', 'running', 'stopping'].includes(bundle.projection.draft.status));
+
+  $effect(() => {
+    if (!draftPolling) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        if (stopped || alive.signal.aborted || !draftPolling) return;
+        await refresh();
+        if (!stopped && !alive.signal.aborted && draftPolling) schedule();
+      }, 800);
+    };
+    schedule();
+    return () => { stopped = true; if (timer !== undefined) clearTimeout(timer); };
+  });
 
   async function refresh() {
     const selectedSession = sessionId;
@@ -40,6 +58,7 @@
       if (!selected || selected.projection.sessionId !== sessionId || alive.signal.aborted) {
         return { ok: false, code: 'SCENE_REVIEW_UNAVAILABLE' };
       }
+      dispatching = true;
       try {
         return await createSceneReviewHttpPort(sessionId).dispatch(selected.release, intent, alive.signal);
       } finally {
@@ -47,6 +66,7 @@
         // No action is retried here, and a read failure doesn't rewrite the
         // actual result of an accepted POST.
         if (!alive.signal.aborted) await refresh();
+        dispatching = false;
       }
     },
   };
