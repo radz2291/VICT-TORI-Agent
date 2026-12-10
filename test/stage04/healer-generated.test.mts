@@ -19,6 +19,7 @@ import {type Stage04SelectedMaterial} from '../../src/stage04/operator/coordinat
 import {CandidateStaging,materializeCandidate} from '../../src/stage04/builder/staging.mjs';
 import {createDeclarativeExtension} from '../../src/stage04/builder/generated-adapter.ts';
 import {names} from '../../src/stage04/builder/author.mjs';
+import {builderSurface} from '../../src/stage04/builder/handoff.ts';
 import {digest} from '../../src/stage04/worker/program.mjs';
 import {OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER} from '@victframework/mastra';
 import {openBuilder,actionId as builderAction,extensionId as builderId} from '../../extensions/builder/adapter.ts';
@@ -139,7 +140,13 @@ test('generated Film Practice Log heals by exact approved compatible rollback; f
     let request=await client(running);
     const base=(await history(directory))[0]!;
     assert.equal(base.selectionRevision,1);
-    assert.equal((await workspace(request)).extensionSurfaces?.length??0,0);
+    const initialSurfaces=(await workspace(request)).extensionSurfaces??[];
+    assert.deepEqual(initialSurfaces.map(({id,activation})=>[id,activation.extensionId]),[[builderSurface,builderId]],
+      'only the installed Builder preview is available before generation');
+    const initialInstalled=await running.inspect();
+    assert.ok(initialInstalled);
+    assert.ok(!initialInstalled.entities.some(entity=>entity.localId.startsWith('tori.'+brief.slug+'-')),
+      'no generated Film Practice Log route, tool, or action is present');
     const p=(await workspace(request)).nativeConversation!.projection;
     await json(request,'/api/workspace',{action:'native-conversation',actionId:'tori.conversation.send',release:p.release,
       projectionRevision:p.revision,sessionId:p.sessionId,requestId:randomUUID(),text:proposalPrompt});
