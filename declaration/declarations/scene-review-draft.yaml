@@ -1,0 +1,35 @@
+id: scene-review-draft
+actions:
+  - id: tori.scene-review.draft.start
+    revision: "1"
+    kind: capability
+    capabilityId: tori.scene-review.draft.start.turn
+    capabilityRevision: "1"
+    inputContractId: tori.scene-review.draft.start.input
+    inputContractRevision: "1"
+    outputContractId: tori.scene-review.draft.receipt
+    outputContractRevision: "1"
+  - id: tori.scene-review.draft.stop
+    revision: "1"
+    kind: capability
+    capabilityId: tori.scene-review.draft.stop.turn
+    capabilityRevision: "1"
+    inputContractId: tori.scene-review.draft.stop.input
+    inputContractRevision: "1"
+    outputContractId: tori.scene-review.draft.receipt
+    outputContractRevision: "1"
+contractRefs:
+  - id: tori.scene-review.draft.start.input
+    revision: "1"
+  - id: tori.scene-review.draft.stop.input
+    revision: "1"
+  - id: tori.scene-review.draft.receipt
+    revision: "1"
+capabilityRefs:
+  - id: tori.scene-review.draft.start.turn
+    revision: "1"
+  - id: tori.scene-review.draft.stop.turn
+    revision: "1"
+purposes:
+  action:tori.scene-review.draft.start: Admit one revision-brief draft agent turn in the answered Scene Review session.
+  action:tori.scene-review.draft.stop: Cancel only the exact active draft agent turn authorized for that Scene Review.
