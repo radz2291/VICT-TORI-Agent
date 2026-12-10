@@ -24,7 +24,7 @@ import { checked, scaffold } from '@victframework/scaffolder/composite';
 import { AGENT_PROFILE_SCHEMA, APPLICATION_RELEASE_SCHEMA, defineCapability, type Contract } from '@victframework/sdk';
 import { createSqliteAgentControlStores } from '@victframework/store-sqlite';
 import { createToriAdmissionResolver, type ToriAdmissionInputs } from './admission.ts';
-import { agentDraftButtonDescriptor } from './agent-draft-authoring.ts';
+import { agentDraftButtonDescriptor, isPinnedAgentDraftButton } from './agent-draft-authoring.ts';
 import { draftResource,makeNativeDraftAdapter,nativeDraftContracts,nativeDraftCompilerContracts } from './native-draft-save.ts';
 import { composerOptionsDescriptor } from './composer-options-authoring.ts';
 import { modelSelectorAuthoringDescriptor } from './model-selector-authoring.ts';
@@ -271,12 +271,21 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
       uiExtensions:[...aiConversationAuthoringDescriptors,modelSelectorAuthoringDescriptor,composerOptionsDescriptor,...(nativeDraft?[agentDraftButtonDescriptor]:[])],
       ...(toolQualification?{capabilities:[...conversationCompilerCatalog.capabilities,...toolGrant.map(ref=>({id:ref.capabilityId,revision:ref.capabilityRevision}))]}:{}),
     };
+    const extensionDescriptors=(extensions?.catalog.uiExtensions??[]).filter(descriptor=>{
+      if(!nativeDraft||!extensions?.sceneReview||!descriptor||typeof descriptor!=='object'||
+        !('id' in descriptor)||descriptor.id!==agentDraftButtonDescriptor.id||
+        !('revision' in descriptor)||descriptor.revision!==agentDraftButtonDescriptor.revision)return true;
+      // Both documents share the already installed exact stock Button. Any
+      // metadata disagreement is a qualification failure, not first-wins.
+      if(!isPinnedAgentDraftButton(descriptor))throw new Error('TORI_SCENE_REVIEW_STOCK_BUTTON_DESCRIPTOR_DRIFT');
+      return false;
+    });
     const extensionBuild = extensions && compileExtensionComposition({
       baseRoot:root,modules:extensions.modules,catalog:{
         ...catalog,
         contracts:[...catalog.contracts,...extensions.catalog.contracts??[]],
         capabilities:[...catalog.capabilities,...extensions.catalog.capabilities??[],...(chatRef?[chatRef]:[])],
-        uiExtensions:[...catalog.uiExtensions,...extensions.catalog.uiExtensions??[]],
+        uiExtensions:[...catalog.uiExtensions,...extensionDescriptors],
       },
     });
     const build=extensionBuild?.built??checked(root,catalog);
