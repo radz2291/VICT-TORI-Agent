@@ -99,9 +99,12 @@ test('changed bytes, authority, evidence, expiry and ordered revocation make old
   await assert.rejects(first.stage.approve(owner,item.review),/CHANGED_REVIEW/);
   f.setGrant(1);f.setEvidence();
   await assert.rejects(first.stage.approve(owner,item.review),/CHANGED_REVIEW/);
+  f.setTime(1_013);
   const changed=await first.stage.prepare(ref);
+  assert.notEqual(changed.review.hash,item.review.hash);
+  assert.equal(await f.count(),1);
   await Promise.all([f.fence.run(()=>f.setGrant(0)),assert.rejects(first.stage.approve(owner,changed.review),/AUTHORITY_OR_EVIDENCE/)]);
-  f.setGrant(1);f.setTime(1_100);
+  f.setGrant(1);f.setTime(1_113);
   await assert.rejects(first.stage.approve(owner,changed.review),/CHANGED_REVIEW/);
   assert.equal(await f.count(),1);
 });

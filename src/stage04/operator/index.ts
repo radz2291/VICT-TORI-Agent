@@ -118,7 +118,11 @@ export function openStage04Operator(options:Stage04OperatorOptions){
         const expiresAt=options.now()+options.approvalValidityMs;
         if(!Number.isSafeInteger(expiresAt)||expiresAt<=options.now())fail('EXPIRY');
         const digest=await seal(checked,expiresAt);
-        if(reference.kind==='install')await native.publishRelease(installer,release);
+        // Release publication is immutable, including its native timestamp.
+        // Re-review may bind a new authority/evidence envelope to the same
+        // exact release without attempting a second publication.
+        if(reference.kind==='install'&&!await store.getRelease(release.releaseVersion))
+          await native.publishRelease(installer,release);
         await published(release);
         const changesetId=randomUUID();
         const row=await native.propose(builder,{changesetId,base:{kind:'release',subjectId:appId,
