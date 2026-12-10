@@ -155,6 +155,12 @@ documents:
             invokeAction:
               actionId: tori.scene-review.answer
               input:
+                questionId:
+                  type: ref
+                  path: view.questionId
+                questionRevision:
+                  type: ref
+                  path: view.questionRevision
                 optionId:
                   type: ref
                   path: state.optionId
@@ -180,6 +186,10 @@ documents:
           press:
             invokeAction:
               actionId: tori.scene-review.stop
+              input:
+                runId:
+                  type: ref
+                  path: view.runId
     localState:
       startVisible:
         key: startVisible
