@@ -63,6 +63,16 @@ def run(args):
             send(PROMPT)
             expect(cards).to_have_count(1)
             expect(page.get_by_text(FIXTURE_REPLY, exact=True)).to_have_count(1)
+            # The populated native transcript must use the available height,
+            # with the composer below the feed instead of overlapping it.
+            for width, height in [(763, 678), (390, 680), (1200, 800)]:
+                page.set_viewport_size({"width": width, "height": height})
+                feed = page.get_by_test_id("conversation-feed").bounding_box()
+                input_box = composer.bounding_box()
+                assert feed and input_box, (width, feed, input_box)
+                assert feed["height"] >= height * .45, (width, feed)
+                assert input_box["y"] >= feed["y"] + feed["height"] - 1, (width, feed, input_box)
+                assert input_box["y"] + input_box["height"] <= height, (width, input_box)
             expect(page.get_by_text("Which direction should this scene take?", exact=True)).to_be_visible()
             cards.get_by_role("radio", name="Keep the framing").press("Space")
             endpoint = server + "/api/workspace"

@@ -19,6 +19,7 @@ def scene_route(page, server):
     return PREFIX + f'{activation["selectionOccurrence"]}/{activation["epoch"]}'
 
 LAUNCH = "scripts/preview-stage03-scene-review.mts"
+NOTE = "A fictional lantern marks the harbor."
 
 
 def run(args):
@@ -78,12 +79,14 @@ def run(args):
             before = page.request.get(server + SCENE).json()
             assert before["document"]["plan"]["diagnostics"] == []
             assert before["projection"]["canStop"] is False
-            page.get_by_role("textbox", name="Scene note").fill("A fictional lantern marks the harbor.")
+            page.get_by_role("textbox", name="Scene note").fill(NOTE)
             page.get_by_role("button", name="Review scene", exact=True).press("Enter")
             expect(page.get_by_role("radiogroup")).to_have_count(1)
             waiting = page.request.get(server + SCENE).json()["projection"]
             assert waiting["sessionId"] == before["projection"]["sessionId"]
             assert waiting["run"]["state"] == "waiting"
+            assert waiting["submittedNote"] == NOTE
+            expect(page.get_by_text(NOTE, exact=True)).to_be_visible()
             stop(process)
 
             process, resumed = boot(prior=metadata["directory"])
@@ -95,12 +98,16 @@ def run(args):
             assert recovered["sessionId"] == waiting["sessionId"]
             assert recovered["run"] == waiting["run"]
             assert recovered["question"] == waiting["question"]
+            expect(page.get_by_text(NOTE, exact=True)).to_be_visible()
 
             page.get_by_role("radio").first.press("Space")
             with page.expect_request(lambda request: request.method == "POST" and request.url == server + SCENE) as action:
                 page.get_by_role("button", name="Submit answer", exact=True).press("Enter")
             exact = action.value.post_data_json
             expect(page.get_by_text("Review complete.", exact=True)).to_be_visible()
+            expect(page.get_by_role("textbox", name="Scene note")).to_have_value(NOTE)
+            page.reload()
+            expect(page.get_by_role("textbox", name="Scene note")).to_have_value(NOTE)
             assert page.request.post(server + SCENE, data=exact).status == 403
             assert page.request.post(server + SCENE, headers={"Origin": server}, data=exact).status == 200
             altered = json.loads(json.dumps(exact))

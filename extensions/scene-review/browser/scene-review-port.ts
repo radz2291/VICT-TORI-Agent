@@ -65,6 +65,7 @@ export interface SceneReviewDraftProjection {
 
 export interface SceneReviewProjection {
   readonly sessionId: string;
+  readonly submittedNote?: string;
   readonly run?: { readonly id: string; readonly state: SceneReviewRunState };
   readonly question?: SceneReviewQuestion;
   readonly canStart: boolean;

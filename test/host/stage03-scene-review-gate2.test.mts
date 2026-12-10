@@ -60,6 +60,7 @@ test('exact mounted Scene Review aborts the admitted provider stream then publis
     const {sessionId}=initial.projection;
     await good(await send(release,'tori.scene-review.start',{sessionId,requestId:'scene.start',note:'A fictional lantern scene.'}));
     const pending=(await read()).projection;
+    assert.equal(pending.submittedNote,'A fictional lantern scene.');
     const originRunId=pending.run.id;
     await good(await send(release,'tori.scene-review.answer',{sessionId,requestId:'scene.answer',questionId:pending.question.id,
       questionRevision:pending.question.revision,optionId:'keep'}));
@@ -113,6 +114,7 @@ test('exact mounted Scene Review aborts the admitted provider stream then publis
     assert.equal((await get(changesPath)).status,404);
     const next=await read();
     const otherSession=next.projection.sessionId;
+    assert.equal(next.projection.submittedNote,undefined,'The previous chat’s submitted note is not projected into another session');
     await good(await send(next.release,'tori.scene-review.start',{sessionId:otherSession,requestId:'disabling.scene',note:'Another fictional pier.'}));
     const waiting=(await read()).projection;
     await good(await send(next.release,'tori.scene-review.answer',{sessionId:otherSession,requestId:'disabling.answer',

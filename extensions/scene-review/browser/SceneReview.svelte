@@ -61,7 +61,6 @@
   let issue = $state<{scope: string; text: string}>();
   let panel = $state<HTMLElement>();
   let panelHeading = $state<HTMLHeadingElement>();
-  let resetSignal = $state<symbol>();
   let destroyed = false;
   onDestroy(() => { destroyed = true; });
 
@@ -106,7 +105,7 @@
     questionOptions: question?.options.map(({ id, label }) => ({ value: id, label })) ?? [],
   });
   let stateValues = $derived({
-    note: noteDraft.scope === scope ? noteDraft.text : '',
+    note: noteDraft.scope === scope ? noteDraft.text : selected?.projection.submittedNote ?? '',
     optionId: selectedOptionId,
     startVisible: selected?.projection.canStart === true,
     startDisabled: busy === scope,
@@ -191,10 +190,6 @@
           issue = { scope, text: 'That action was not accepted. Check the current review and try again if it is still available.' };
         } else {
           lastAttempt = undefined;
-          if (actionId === sceneReviewActions.start) {
-            noteDraft = { scope, text: '' };
-            resetSignal = Symbol();
-          }
           await tick();
           if (!questionKey || questionKey === submittedQuestionKey) panelHeading?.focus();
         }
@@ -215,10 +210,16 @@
   <h2 id="scene-review-panel-heading" tabindex="-1" bind:this={panelHeading}>Review a scene</h2>
   <p>Use a fictional scene note to review the current shot or decide on a new angle.</p>
   {#if selected}
+    {#if question && selected.projection.submittedNote}
+      <div class="submitted-note">
+        <h3>Submitted scene note</h3>
+        <p>{selected.projection.submittedNote}</p>
+      </div>
+    {/if}
     {#key scope}
       <DocumentHost plan={selected.document.plan} localState={selected.document.localState} view={runtimeView}
         extensionDescriptors={descriptors} extensionImplementations={implementations}
-        {stateValues} {resetSignal} {onStateChange} {dispatch} {navigate} />
+        {stateValues} {onStateChange} {dispatch} {navigate} />
     {/key}
     {#if issue?.scope === scope}<p role="alert">{issue.text}</p>{/if}
   {:else}
@@ -229,6 +230,9 @@
 <style>
   .scene-review { width: min(100%, 48rem); box-sizing: border-box; margin-inline: auto; padding: 1rem; overflow-wrap: anywhere; }
   .scene-review h2 { margin-top: 0; }
+  .submitted-note { margin-block: 1rem; }
+  .submitted-note h3 { font-size: .9rem; margin: 0 0 .35rem; }
+  .submitted-note p { margin: 0; white-space: pre-wrap; }
   .scene-review :global(.tori-scene-form), .scene-review :global(.tori-scene-question) { display: grid; justify-items: start; gap: .75rem; }
   .scene-review :global(.tori-scene-draft) { margin-block-start: 1rem; padding-block-start: .5rem; border-block-start: 1px solid var(--border, currentColor); }
   .scene-review :global(.tori-scene-form textarea) { width: 100%; box-sizing: border-box; }

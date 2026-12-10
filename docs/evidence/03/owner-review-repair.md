@@ -1,0 +1,5 @@
+# Stage 03 owner review repair
+
+- The submitted scene note was stored but the form explicitly cleared it. The selected Scene Review projection now returns the submitted text from the same authorized session and release occurrence. While waiting, the question shows the submitted text above it; after completion or reload, the form is filled with the last submitted note. New chats do not receive another chat’s note.
+- The native VICT composer overlapped the transcript because the shell relied on subgrid through a generated non-grid document wrapper. The shell now gives the native transcript the available height and lets the stock VICT layout put the composer below its scroll area. Narrow header controls wrap without squeezing the preview label.
+- Node 24.22.3 and installed Chromium 158: the question and note survived host restart and browser reload; populated chat and composer did not overlap at 763×678, 390×680, and 1200×800. Four focused host checks passed, including same-session scoping, Stop, and activation fencing. No changes to VICT packages, provider routes, or the extension activation contract.

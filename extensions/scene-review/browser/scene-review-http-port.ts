@@ -33,6 +33,7 @@ export function parseSceneReviewBundle(value: unknown, sessionId: string): Scene
       !document.plan.extensions.every(row => record(row) && text(row.extensionId) && text(row.revision))) return;
 
   const run = projection.run;
+  if (projection.submittedNote !== undefined && (!text(projection.submittedNote) || run === undefined)) return;
   if (run !== undefined && (!record(run) || !text(run.id) || !text(run.state) || !runStates.has(run.state))) return;
   const question = projection.question;
   if (question !== undefined) {

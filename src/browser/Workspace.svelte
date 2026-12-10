@@ -695,7 +695,7 @@
   .sidebar :global(.conversation-new){display:flex;justify-content:flex-start;align-items:center;gap:.55rem;min-height:2.45rem;padding:.45rem .55rem;border:0;background:var(--tori-muted);box-shadow:none;color:var(--tori-ink);font-size:.875rem;font-weight:600}
   .sidebar :global(.conversation-new:hover){background:var(--tori-selected)}
   .conversation-nav .eyebrow{margin-top:1rem}
-  .native-responder-unavailable{grid-column:1;grid-row:1;padding-inline:.6rem}
+  .native-responder-unavailable{padding-inline:.6rem}
   .chat-preview-label{font-size:.72rem;font-weight:500;color:var(--tori-muted-ink);margin-inline-start:.55rem;white-space:nowrap;}
   .eyebrow{margin:0 .55rem .55rem;color:var(--muted);font-size:.72rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase}
   .conversation-nav{display:grid;gap:.25rem}
@@ -724,7 +724,11 @@
   .picker-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   :global(.message-choice-heading){margin-top:.1rem;border-top:1px solid var(--tori-border);padding:.45rem .55rem .2rem;color:var(--tori-muted-ink);font-size:.73rem;font-weight:600}
   .thread{flex:1;min-height:0;min-width:0}
-  .thread > :global(section),.thread :global(.vict-ai:has(>.vict-ai-conversation)){height:100%;min-height:0}
+  /* The native document wraps the transcript, so do not assume direct grid children.
+     Give the installed VICT conversation the full thread height; its stock
+     column layout then keeps the composer below the single scrollable feed. */
+  .thread :global(section[aria-label="Conversation"]:has(.vict-ai-conversation)),
+  .thread :global(.vict-ai:has(>.vict-ai-conversation)){height:100%;min-height:0}
   .thread :global(.vict-ai-conversation){color:var(--ink);font:.9375rem/1.6 var(--tori-font-body)}
   /* The stock transcript already renders each supplied author in its accessible
      label. Make that same true label visible for multi-agent conversations. */
@@ -759,22 +763,6 @@
   .thread :global(.vict-ai-conversation > :is(.vict-ai-composer,:has(.vict-ai-composer))){width:min(calc(100% - 2rem),49rem);margin-inline:auto;box-sizing:border-box}
   .thread :global([data-event-id$=':thinking'] .tool-evidence){max-height:none;overflow:visible;overscroll-behavior:auto}
   .response-details summary{color:var(--tori-muted-ink);cursor:pointer;padding:.25rem 0;font-size:.8rem}
-  @supports(grid-template-rows:subgrid){
-    .chat-page{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:0}
-    .agent-controls{grid-column:1;grid-row:1;margin-bottom:.2rem}
-    .thread{grid-column:1;grid-row:2/5;display:grid;grid-template-rows:subgrid;align-items:stretch}
-    .thread > :global(section:has(.vict-ai-conversation)),
-    .thread :global(.vict-ai:has(>.vict-ai-conversation)),
-    .thread :global(.vict-ai-conversation){
-      display:grid;grid-template-rows:subgrid;grid-row:1/-1;height:auto;min-height:0;min-width:0;
-    }
-    .thread :global(.vict-ai-feed-root){grid-column:1;grid-row:1}
-    .thread :global(.vict-ai-conversation > :is(.vict-ai-composer,:has(.vict-ai-composer))){grid-column:1;grid-row:3}
-    .first-use{grid-column:1;grid-row:2;align-self:center;justify-self:center;z-index:1}
-    .response-status{grid-column:1;grid-row:3;z-index:1}
-    .composer-controls{grid-column:1;grid-row:5;margin-top:.2rem}
-    .thread :global(.vict-ai-conversation > p[role="alert"]){grid-column:1;grid-row:3}
-  }
   .quiet-complete{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .settings-page{box-sizing:border-box;width:min(100%,52rem);margin-inline:auto;padding:clamp(.8rem,3vw,1.75rem)}
   .preview-note,.workspace-message,.workspace-error{color:var(--muted);font-size:.88rem}
@@ -810,7 +798,7 @@
     .chat-preview-label{grid-column:2;margin:0;font-size:.66rem;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
     .topbar .quick-controls{gap:.3rem}
     .mobile-switcher :global(button){gap:.3rem;min-height:2.35rem;padding-inline:.45rem}
-    .quick-controls{flex:none}
+    .quick-controls{flex:0 1 auto;max-width:56%;justify-content:flex-end}
     .chat-page{padding:.55rem 0 .6rem}
     .agent-controls,.composer-controls{padding-inline:.3rem}
     .thread :global(.vict-ai-messages){padding-inline:.65rem}

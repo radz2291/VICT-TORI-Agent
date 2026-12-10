@@ -26,13 +26,14 @@ export type SceneReviewProjection = Readonly<{
   sessionId: string;
   canStart: boolean;
   canStop: false;
+  submittedNote?: string;
   run?: Readonly<{id: string; state: 'waiting' | 'completed' | 'expired' | 'unavailable'}>;
   question?: Readonly<{id: string; revision: number; title: string; options: typeof SCENE_REVIEW_OPTIONS; expiresAt: string}>;
   choice?: SceneReviewOptionId;
 }>;
 
 type QuestionRow = {
-  question_id: string; revision: number; expires_at: number;
+  question_id: string; revision: number; expires_at: number; note: string;
   origin_run_id: string; answer_run_id: string | null;
   selected_option: SceneReviewOptionId | null;
   thread_id: string; application_id: string; release_version: string; occurrence: number;
@@ -132,8 +133,9 @@ export function openSceneReviewStore(path: string, options: {
   function read(scope: SceneReviewScope): SceneReviewProjection {
     const row = db.prepare(projectionQuery).get(...subject(scope)) as QuestionRow | undefined;
     if (!row) return {sessionId:scope.sessionId, canStart:true, canStop:false};
-    const base = {sessionId:scope.sessionId, canStart:true, canStop:false as const};
-    if (!liveBinding(row,scope)) return base;
+    const empty = {sessionId:scope.sessionId, canStart:true, canStop:false as const};
+    if (!liveBinding(row,scope)) return empty;
+    const base = {...empty, submittedNote:row.note};
     if (row.selected_option) return {...base, run:{id:row.origin_run_id,state:'completed'}, choice:row.selected_option};
     if (row.expires_at <= now()) return {...base, run:{id:row.origin_run_id,state:'expired'}};
     return {...base,canStart:false,run:{id:row.origin_run_id,state:'waiting'}, question:{
