@@ -376,6 +376,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
   adapters:readonly OwnerProviderAdapter[];
   modeId:string;
   providerApprovedSummary?:PlanSummary;
+  nativeThinking?:PlanSummary;
   sharedConversation?:boolean;
   experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings';
 }){
@@ -390,7 +391,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
     provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
   },{ownerConfig:{adapters:Object.freeze(options.adapters.map(adapter=>Object.freeze({...adapter,
     models:Object.freeze(adapter.models.map(model=>Object.freeze({id:model.id}))),
-  }))),modeId:options.modeId,sharedConversation:options.sharedConversation,experimentalInlineVersionReview:options.experimentalInlineVersionReview}},true,undefined,options.providerApprovedSummary);
+  }))),modeId:options.modeId,sharedConversation:options.sharedConversation,experimentalInlineVersionReview:options.experimentalInlineVersionReview}},true,undefined,options.providerApprovedSummary,false,options.nativeThinking);
 }
 
 /** No provider network access; exercises the same host registry as the ordinary route. */
@@ -410,7 +411,7 @@ export function openNativeProviderConfigurationQualification(options:RuntimeOpti
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
   readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings'}>;
   readonly observeDispatch?: (modelId:string)=>void;
-},nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary,toolQualification=false){
+},nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary,toolQualification=false,nativeThinking?:PlanSummary){
   const plan=route.createModel!==undefined;
   if(plan && switchProof) throw new Error('TORI_SWITCH_QUALIFICATION_DENIED');
   const agents=plan?OFFLINE_AGENTS.slice(0,1):OFFLINE_AGENTS;
@@ -569,7 +570,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       if(versions)return (await versions.read(conversationId)).flatMap(row=>{
         const label=agents.find(agent=>agent.id===row.participantId)?.title ??
           management?.author(row.participantId,row.activationVersion,row.agentProfileVersion);
-        return label?[{id:row.id,role:row.role,text:row.text,...(row.role==='assistant'?{author:label}:{})}]:[];
+        return label?[{id:row.id,role:row.role,text:row.text,...(row.role==='assistant'?{author:label,replyToRun:row.turnId}:{})}]:[];
       });
       const archived=await exportPort.exportConversationThread(conversationId);
       if(!archived)return [];
@@ -595,13 +596,20 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       }
       return messages;
     }
-    const planSummary=(liveSelection||ownerConfig)&&summary?createPlanSummaryPort({...summary,resolveWorkspaceId(turn){
+    const resolveThinkingWorkspace:Parameters<typeof createPlanSummaryPort>[0]['resolveWorkspaceId']=(turn)=>{
       if(turn.actorId!==actor.actorId)return;
       try{
         const session=owner.resolveThread(turn.threadId);
         if(sessionById.has(session.id))return session.workspaceId;
       }catch{/* No foreign thread details are surfaced. */}
-    }}):undefined;
+    };
+    const planSummary=(liveSelection||ownerConfig)&&summary?
+      createPlanSummaryPort({...summary,resolveWorkspaceId:resolveThinkingWorkspace}):undefined;
+    const nativeThinkingPort=ownerConfig&&nativeThinking?
+      createPlanSummaryPort({...nativeThinking,resolveWorkspaceId:resolveThinkingWorkspace}):undefined;
+    const portFor=(binding:{readonly providerId:string;readonly modelId:string;readonly allowedTools:readonly unknown[]})=>
+      [planSummary,...(binding.allowedTools.length?[]:[nativeThinkingPort])].find(port=>
+        port?.binding.route.provider===binding.providerId&&port.binding.route.model===binding.modelId);
     const denyTool=async()=>{throw new Error('TORI_FIXTURE_TOOLS_DENIED');};
     const capabilityBridge:MastraTurnExecutorDeps['capabilityBridge']=toolQualification?{
       resolveCapability:(id,revision)=>fixtureTools.find(tool=>tool.id===id&&tool.revision===revision),
@@ -863,9 +871,14 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               latest.route.providerConnectionId!==configured.route.providerConnectionId)return;
             const custom=management?.read(session.profileId);
             if(session.activationRootId&&(custom?.status!=='active'||!profileUses.has(session.profileId)))return;
+            const displayPort=portFor(binding);
+            // The native adapter independently verifies the resolved, registered Mastra
+            // endpoint. A custom endpoint or non-catalog adapter cannot opt in.
+            const displayBinding=displayPort===nativeThinkingPort&&
+              (configured.effective.endpoint!==undefined||adapter.routeId!=='mastra-api:'+binding.providerId)
+              ?undefined:displayPort?.binding;
             return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:binding.allowedTools,
-              ...(planSummary?.binding.route.provider===binding.providerId&&
-                planSummary.binding.route.model===binding.modelId?{providerSummary:planSummary.binding}:{}),
+              ...(displayBinding?{providerSummary:displayBinding}:{}),
               agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
                 ...(shared?{sharedConversation:{
                   participantId:session.profileId,
@@ -978,7 +991,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           return !!configured && modeTools(configured.effective.selection.modeId,shared?owner.readResponder(session.id).profileId:session.profileId)!==undefined;
         },
       }:{}),
-      ...(planSummary?{subscribeReasoning:planSummary.subscribe}:{}),
+      ...((planSummary||nativeThinkingPort)?{subscribeReasoning(turn:import('@victframework/runtime').AgentTurnRecord,signal:AbortSignal){
+        return turn.admission?portFor(turn.admission)?.subscribe(turn,signal):undefined;
+      }}:{}),
       // Inspect only the exact source capture of this mounted release.
       inspectNative:source===undefined?undefined:()=>inspectNativeQualification({
         host:native.host,

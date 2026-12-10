@@ -5,7 +5,7 @@ import { join,resolve } from 'node:path';
 import { authenticatedActorContext } from '@victframework/runtime';
 import { OwnerConversationDeleteCommand,type OwnerConversationDeleteTreeTarget,type OwnerConversationDeleteTransaction } from '@victframework/control';
 import { openDatabase } from '@victframework/store-sqlite';
-import { createDeterministicOfflineModel,OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER } from '@victframework/mastra';
+import { createDeterministicOfflineModel,getMastraZaiCodingPlanReasoning,OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER } from '@victframework/mastra';
 import { createDedicatedDeletionWorkspace,openDedicatedDeletionHost,verifyDedicatedBranchTreeReview,type DedicatedDeletionStartupPermit } from './dedicated-deletion-startup.ts';
 import { openOwnerConfiguredNativeConversation } from './native-fixture.ts';
 import { createWorkspacePorts } from './workspace-projection.ts';
@@ -158,6 +158,7 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
       const key=readFileSync(keyPath);
       const qualifiedPlan=ownerLocal?createQualifiedPlanSummaryProvider():undefined;
       const plan=qualifiedPlan?.provider;
+      const nativeThinking=ownerLocal||live?getMastraZaiCodingPlanReasoning():undefined;
       const adapters=plan?[createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),plan.adapter]:
         live?createMastraApiCatalogAdapters().flatMap(adapter=>{
         if(adapter.routeId!==developmentRoute)return [];
@@ -174,6 +175,7 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
         experimentalInlineVersionReview:ownerLocal?'guarded-owner-local-settings':live?'approved-development-glm':true,
         modeId:'chat-only',sharedConversation:true,adapters,
         ...(qualifiedPlan?{providerApprovedSummary:qualifiedPlan.providerApprovedSummary}:{}),
+        ...(nativeThinking?{nativeThinking}:{}),
       }).finally(()=>key.fill(0));
       try{
         const inspected=await runtime.inspectNative?.();
