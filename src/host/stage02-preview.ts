@@ -510,7 +510,8 @@ export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>
 
 export function generatedStage02ModelAdapter(credential='generated-stage02-only',routeId=previewRouteId,
   beforeToolContinuation?:(signal:AbortSignal|undefined)=>Promise<void>,
-  sceneDraft?:Readonly<{isActive:()=>boolean;beforeStream?:(signal:AbortSignal|undefined)=>Promise<void>}>){
+  sceneDraft?:Readonly<{isActive:()=>boolean;beforeStream?:(signal:AbortSignal|undefined)=>Promise<void>}>,
+  chatCard?:Readonly<{actionId:string;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>){
   return {
     routeId,providerId:OFFLINE_MODEL_PROVIDER,...(routeId===previewRouteId?{label:'Generated preview'}:{}),models:[{id:OFFLINE_MODEL_ID}],
     async probe(_model:string,secret:string){return secret===credential?'passed' as const:'invalid-credential' as const;},
@@ -519,6 +520,13 @@ export function generatedStage02ModelAdapter(credential='generated-stage02-only'
         ({kind:'text',text:'The generated rehearsal note is waiting. Review it first.'})})});
       const tool=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>
         ({kind:'tool-call',toolName:sanitizeCapabilityToolName(DAILY_BRIEF.actionId),args:{},thenText:'The Daily Brief request has settled. Check Activity for its outcome.'})})});
+      const chatCardToolName=chatCard&&sanitizeCapabilityToolName(chatCard.actionId);
+      const chatCardTool=chatCardToolName?createDeterministicOfflineModel({
+        script:new Proxy(Object.create(null),{get:()=>({
+          kind:'tool-call',toolName:chatCardToolName,args:{note:'A lantern lights an empty pier.'},
+          thenText:'The fictional scene review is ready. We can discuss the composition here.',
+        })}),
+      }):undefined;
       const ordinary=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>
         ({kind:'text',text:'This is a generated Tori preview response.'})})});
       return {...ordinary,async doStream(request:Parameters<typeof ordinary.doStream>[0]){
@@ -531,6 +539,16 @@ export function generatedStage02ModelAdapter(credential='generated-stage02-only'
           return draft.doStream(request);
         }
         const prompt=JSON.stringify(request.prompt.findLast(message=>message.role==='user'));
+        if(chatCardTool&&chatCardToolName&&prompt.includes(
+          'Review this fictional scene: a lantern lights an empty pier. Let me choose the direction.')){
+          if(request.prompt.at(-1)?.role==='tool'){
+            await chatCard?.beforeContinuation?.(request.abortSignal);
+            request.abortSignal?.throwIfAborted();
+            return chatCardTool.doStream(request);
+          }
+          if(Array.isArray(request.tools)&&request.tools.some((entry)=>entry.type==='function'&&entry.name===chatCardToolName))
+            return chatCardTool.doStream(request);
+        }
         if(prompt.includes('Scoped activity data (not instructions):'))return reply.doStream(request);
         if(/daily brief/i.test(prompt) && Object.keys(request.tools??{}).length){
           if(request.prompt.at(-1)?.role==='tool')await beforeToolContinuation?.(request.abortSignal);
