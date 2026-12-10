@@ -47,7 +47,7 @@ export function openSceneCard(host:WorkspaceExtensionHost,beforeOfferResult?:(si
     return !!session&&session.threadId===s.subject.threadId&&issued.has(s)&&!s.subject.signal?.aborted&&host.lifecycle.isCurrent(s.activation);
   }
   const tool:NativeWorkspaceChatTool={
-    actionId:offer,description:'Offer a Scene Review direction choice in this conversation. Supply the scene note. This only offers a choice; the owner decides.',
+    actionId:offer,description:'Offer a Scene Review direction choice in this conversation. Supply the scene note. Only a successful offer creates UI. If offered is true, direct the owner to the displayed card. If mentioning choices, use only the exact returned option labels. Do not invent choices or ask for a typed answer to the card.',
     input:offerInput,
     modelRouteSupported:route=>routes.some(allowed=>route.routeId===allowed.routeId&&
       route.providerId===allowed.providerId&&route.modelId===allowed.modelId),
@@ -68,10 +68,11 @@ export function openSceneCard(host:WorkspaceExtensionHost,beforeOfferResult?:(si
     },
     async acceptResult(subject,result){
       const a=capture();
-      return {offered:!!(a&&subject.epoch===epoch(a)&&result.ok&&result.receipt?.runId&&await host.recordChatOffer({
+      const offered=!!(a&&subject.epoch===epoch(a)&&result.ok&&result.receipt?.runId&&await host.recordChatOffer({
         registration,activation:a,actorId:subject.actorId,workspaceId:subject.workspaceId,sessionId:subject.sessionId,threadId:subject.threadId,
         turnId:subject.turnId,nativeRunId:result.receipt.runId,value:result.value,signal:subject.signal,
-      }))};
+      }));
+      return offered ? {offered:true,options:choice.options.map(option=>option.label)} : {offered:false};
     },
   };
   const capabilities:readonly CapabilityDefinition<any,any>[]=[
