@@ -39,7 +39,7 @@
     const plan = document?.plan;
     if (!release?.applicationVersion || !release.selectionOccurrence || !release.uiSourceDigest || !document ||
         !sameRelease(release, document.release) || !plan || plan.schema !== 'vict.ui-render-plan@1' ||
-        plan.documentId !== 'tori.scene-review.run' || plan.revision !== '1' ||
+        plan.documentId !== 'tori.scene-review.run' || plan.revision !== '2' ||
         plan.sourceDigest !== release.uiSourceDigest || !Array.isArray(plan.extensions) ||
         !Array.isArray(plan.diagnostics) || plan.diagnostics.some(item => item.severity === 'error') ||
         plan.extensions.some(item => !allowed.has(item.extensionId + '@' + item.revision)) ||
@@ -50,6 +50,9 @@
 
   let scope = $derived(JSON.stringify([sessionId, release?.selectionOccurrence, release?.uiSourceDigest]));
   let question = $derived(selected?.projection.run?.state === 'waiting' ? selected.projection.question : undefined);
+  let draft = $derived(!question ? selected?.projection.draft : undefined);
+  let mayDraft = $derived(draft?.canStart === true && (draft.status !== 'admitting' || !!draft.requestId));
+  let mayStopDraft = $derived(draft?.canStop === true && draft.status === 'running' && !!draft.turnId);
   let questionKey = $derived(question ? JSON.stringify([scope, question.id, question.revision]) : undefined);
   let choice = $state<{ key: string; id: string }>();
   let selectedOptionId = $derived(choice?.key && choice.key === questionKey ? choice.id : '');
@@ -79,11 +82,26 @@
     unavailable: 'This review is unavailable.',
     running: 'Review in progress.',
   } as const;
+  const draftLabels = {
+    ready: 'Ready to draft the brief from your answer.',
+    admitting: 'Confirming the draft start.',
+    running: 'Drafting the brief.',
+    stopping: 'Stopping the draft.',
+    completed: 'Draft complete.',
+    cancelled: 'Draft stopped.',
+    failed: 'The draft could not finish.',
+    interrupted: 'The draft was interrupted.',
+    unavailable: 'Drafting is unavailable for this review.',
+  } as const;
   let runtimeView = $derived({
     runStatus: selected?.projection.run ? runLabels[selected.projection.run.state] : 'No review started.',
     questionTitle: question?.title ?? '',
     questionId: question?.id ?? '',
     questionRevision: question?.revision ?? 0,
+    draftOriginRunId: draft?.originRunId ?? '',
+    draftTurnId: draft?.turnId ?? '',
+    draftStatus: draft ? draftLabels[draft.status] : '',
+    draftStartLabel: draft?.status === 'admitting' ? 'Check draft start' : 'Draft brief',
     questionOptions: question?.options.map(({ id, label }) => ({ value: id, label })) ?? [],
   });
   let stateValues = $derived({
@@ -94,6 +112,10 @@
     questionVisible: !!question,
     choiceDisabled: !question || busy === scope,
     answerDisabled: !selectedOptionId || busy === scope,
+    draftVisible: !!draft,
+    draftStartVisible: mayDraft,
+    draftStopVisible: mayStopDraft,
+    draftActionsDisabled: busy === scope,
   });
 
   let lastFocusedQuestion: string | undefined;
@@ -138,6 +160,19 @@
       intent = { actionId, input: {
         sessionId, questionId: question.id, questionRevision: question.revision, optionId: values.optionId,
         requestId: requestId(JSON.stringify([scope, actionId, question.id, question.revision, values.optionId])),
+      } };
+    } else if (actionId === sceneReviewActions.draftStart && draft && mayDraft &&
+        values.originRunId === draft.originRunId) {
+      const key = JSON.stringify([scope, actionId, draft.originRunId, draft.status, draft.turnId]);
+      intent = { actionId, input: {
+        sessionId, originRunId: draft.originRunId,
+        requestId: draft.status === 'admitting' && draft.requestId ? draft.requestId : requestId(key),
+      } };
+    } else if (actionId === sceneReviewActions.draftStop && draft && mayStopDraft &&
+        draft.turnId && values.originRunId === draft.originRunId && values.turnId === draft.turnId) {
+      intent = { actionId, input: {
+        sessionId, originRunId: draft.originRunId, turnId: draft.turnId,
+        requestId: requestId(JSON.stringify([scope, actionId, draft.originRunId, draft.turnId])),
       } };
     } else {
       issue = { scope, text: actionId === sceneReviewActions.start && projection.canStart
@@ -194,5 +229,6 @@
   .scene-review { width: min(100%, 48rem); box-sizing: border-box; margin-inline: auto; padding: 1rem; overflow-wrap: anywhere; }
   .scene-review h2 { margin-top: 0; }
   .scene-review :global(.tori-scene-form), .scene-review :global(.tori-scene-question) { display: grid; justify-items: start; gap: .75rem; }
+  .scene-review :global(.tori-scene-draft) { margin-block-start: 1rem; padding-block-start: .5rem; border-block-start: 1px solid var(--border, currentColor); }
   .scene-review :global(.tori-scene-form textarea) { width: 100%; box-sizing: border-box; }
 </style>
