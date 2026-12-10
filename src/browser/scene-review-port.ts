@@ -1,3 +1,23 @@
+import type { UiLocalStateDecl, UiRenderPlan } from '@victframework/ui';
+
+export interface SceneReviewReleaseIdentity {
+  readonly applicationVersion: string;
+  readonly selectionOccurrence: string;
+  readonly uiSourceDigest: string;
+}
+
+export interface SceneReviewDocument {
+  readonly release: SceneReviewReleaseIdentity;
+  readonly plan: UiRenderPlan;
+  readonly localState: Readonly<Record<string, UiLocalStateDecl>>;
+}
+
+export interface SceneReviewBundle {
+  readonly release: SceneReviewReleaseIdentity;
+  readonly document: SceneReviewDocument;
+  readonly projection: SceneReviewProjection;
+}
+
 /**
  * Browser boundary only. The authenticated host owns actor, workspace, selected release,
  * run admission, question validation, projected affordances and persistence.
