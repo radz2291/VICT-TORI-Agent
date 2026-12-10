@@ -21,7 +21,7 @@ test('exact mounted Scene Review aborts the admitted provider stream then publis
     preview=await startStage02Preview({directory,assetsDir,vaultKey:key,
       questionLifetimeMs:30_000,selectGenerated:true,
         async beforeDraftStream(signal){
-          if(++started!==1)return;
+          if(++started!==1&&started!==3)return;
           assert.ok(signal,'Native provider must receive an AbortSignal');
           await new Promise<void>((resolve,reject)=>{
             releaseFixture=resolve;
@@ -35,8 +35,8 @@ test('exact mounted Scene Review aborts the admitted provider stream then publis
     assert.equal(bootstrap.status,303);assert.ok(cookie);
     const ws=await (await fetch(origin+'/api/workspace',{headers:{cookie}})).json();
     assert.equal(ws.extensionSurfaces?.length,1,JSON.stringify(ws.extensionSurfaces));
-    const surface=ws.extensionSurfaces[0];
-    const base=extensionSurfaceEndpoint(surface);
+    let surface=ws.extensionSurfaces[0];
+    let base=extensionSurfaceEndpoint(surface);
     const get=(path=base)=>fetch(origin+path,{headers:{cookie}});
     const read=async()=>{
       const response=await get();
@@ -111,6 +111,31 @@ test('exact mounted Scene Review aborts the admitted provider stream then publis
     assert.deepEqual(other.extensionReferences,[]);
     assert.equal((await get(artifactPath)).status,404);
     assert.equal((await get(changesPath)).status,404);
+    const next=await read();
+    const otherSession=next.projection.sessionId;
+    await good(await send(next.release,'tori.scene-review.start',{sessionId:otherSession,requestId:'disabling.scene',note:'Another fictional pier.'}));
+    const waiting=(await read()).projection;
+    await good(await send(next.release,'tori.scene-review.answer',{sessionId:otherSession,requestId:'disabling.answer',
+      questionId:waiting.question.id,questionRevision:waiting.question.revision,optionId:'keep'}));
+    await good(await send(next.release,'tori.scene-review.draft.start',{sessionId:otherSession,requestId:'disabling.draft',originRunId:waiting.run.id}));
+    await until(p=>p.draft?.canStop===true&&started===3);
+    const settings='/api/environment/extensions', beforeDisable=await good(await get(settings));
+    const extensionId=surface.activation.extensionId, staleRoute=base;
+    const off=await good(await post(settings,{kind:'disable',extensionId,expectedRevision:beforeDisable.revision}));
+    assert.equal((await get(staleRoute)).status,404);
+    assert.equal(aborted,2,'Revocation reached the actual third provider stream exactly once');
+    assert.deepEqual((await good(await get('/api/workspace'))).extensionSurfaces,[]);
+    await good(await post(settings,{kind:'reenable',extensionId,expectedRevision:off.revision}));
+    assert.equal((await get(staleRoute)).status,409);
+    const after=await good(await get('/api/workspace'));
+    surface=after.extensionSurfaces[0];
+    base=extensionSurfaceEndpoint(surface);
+    const restored=(await read()).projection;
+    assert.equal(restored.artifact,undefined);
+    assert.equal(restored.draft.status,'ready');
+    assert.equal(restored.sessionId,otherSession);
+    assert.equal(started,3,'Re-enabling does not start a provider turn');
+
   }finally{
     releaseFixture();
     try{await preview?.close();}finally{key.fill(0);await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:75});}

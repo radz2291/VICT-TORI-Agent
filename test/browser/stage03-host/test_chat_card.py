@@ -48,8 +48,8 @@ def run(args):
 
             def send(message):
                 expect(composer).to_be_visible()
-                composer.fill(message)
-                page.get_by_role("button", name="Send", exact=True).click()
+                composer.press_sequentially(message)
+                page.get_by_role("button", name="Send", exact=True).press("Enter")
 
             def toggle(on):
                 settings(page, "Scene Review")
@@ -99,8 +99,11 @@ def run(args):
             expect(page.get_by_text(FIXTURE_REPLY, exact=True)).to_have_count(3)
             assert cards.get_attribute("data-chat-extension-card") != exact_answer["answer"]["cardId"]
             toggle(False)
+            send(PROMPT)
+            expect(page.get_by_text(ORDINARY_REPLY, exact=True)).to_have_count(1)
+            expect(cards).to_have_count(0)
             send("Ordinary chat stays usable without the extension.")
-            expect(page.get_by_text(ORDINARY_REPLY, exact=True)).to_be_visible()
+            expect(page.get_by_text(ORDINARY_REPLY, exact=True)).to_have_count(2)
             expect(page.get_by_text(FIXTURE_REPLY, exact=True)).to_have_count(3)
             expect(cards).to_have_count(0)
             browser.close()
