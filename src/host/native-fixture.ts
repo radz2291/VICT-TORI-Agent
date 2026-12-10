@@ -435,7 +435,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const modeId=ownerConfig?.modeId??switchMode;
   const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
   const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
-    ownerActorId:ownerId,sharedConversation:shared,dedicatedDeletionStartup:options.dedicatedDeletionStartup,...(options.guardedTreeDelete?{guardedBranchTreeReview:true as const}:{}),catalog:switchProof?{
+    ownerActorId:ownerId,sharedConversation:shared,...(ownerLocal||glmReview?{retainDisplayDiagnostics:true as const}:{}),dedicatedDeletionStartup:options.dedicatedDeletionStartup,...(options.guardedTreeDelete?{guardedBranchTreeReview:true as const}:{}),catalog:switchProof?{
       routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel,normalizeEndpoint})=>({id:routeId,models,label,probesWithModel,customEndpoint:!!normalizeEndpoint})):
         [{id:switchRouteId,models:switchModels.map(id=>({id}))}],
       modes:[{id:modeId,capabilities:[]},...(toolQualification?[{id:toolMode,capabilities:toolGrant}]:[])],
@@ -599,14 +599,17 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     const resolveThinkingWorkspace:Parameters<typeof createPlanSummaryPort>[0]['resolveWorkspaceId']=(turn)=>{
       if(turn.actorId!==actor.actorId)return;
       try{
-        const session=owner.resolveThread(turn.threadId);
-        if(sessionById.has(session.id))return session.workspaceId;
+        const pathId=conversationIdForThreadId(turn.threadId);
+        const id=pathId&&paths?paths.sessionFor(pathId):undefined;
+        const session=paths?(id?sessionById.get(id):undefined):owner.resolveThread(turn.threadId);
+        if(session&&sessionById.has(session.id)&&visibleSession(session.id)&&(!shared||!owner.readChatMetadata(session.id).archived))
+          return session.workspaceId;
       }catch{/* No foreign thread details are surfaced. */}
     };
     const planSummary=(liveSelection||ownerConfig)&&summary?
-      createPlanSummaryPort({...summary,resolveWorkspaceId:resolveThinkingWorkspace}):undefined;
+      createPlanSummaryPort({...summary,resolveWorkspaceId:resolveThinkingWorkspace,...(ownerLocal||glmReview?{diagnosticKind:'summary' as const}:{})}):undefined;
     const nativeThinkingPort=ownerConfig&&nativeThinking?
-      createPlanSummaryPort({...nativeThinking,resolveWorkspaceId:resolveThinkingWorkspace}):undefined;
+      createPlanSummaryPort({...nativeThinking,resolveWorkspaceId:resolveThinkingWorkspace,...(ownerLocal||glmReview?{diagnosticKind:'reasoning' as const}:{})}):undefined;
     const portFor=(binding:{readonly providerId:string;readonly modelId:string;readonly allowedTools:readonly unknown[]})=>
       [planSummary,...(binding.allowedTools.length?[]:[nativeThinkingPort])].find(port=>
         port?.binding.route.provider===binding.providerId&&port.binding.route.model===binding.modelId);
@@ -994,6 +997,23 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       ...((planSummary||nativeThinkingPort)?{subscribeReasoning(turn:import('@victframework/runtime').AgentTurnRecord,signal:AbortSignal){
         return turn.admission?portFor(turn.admission)?.subscribe(turn,signal):undefined;
       }}:{}),
+      ...((ownerLocal||glmReview)&&versions?{
+        settleThinking(sessionId:string,turn:import('@victframework/runtime').AgentTurnRecord){
+          return track((async()=>{
+            const value=turn.admission?portFor(turn.admission)?.takeSettled(turn):undefined;
+            if(!value)return;
+            const session=requireSession(sessionId);
+            if(session.threadId!==turn.threadId||turn.actorId!==actor.actorId)return;
+            const replies=(await settledTranscript(sessionId)).filter(row=>row.role==='assistant'&&row.replyToRun===turn.turnId);
+            if(replies.length===1)owner.saveThinking(sessionId,{id:replies[0]!.id,turnId:turn.turnId},value);
+          })());
+        },
+        readThinking(sessionId:string,history:readonly FixtureMessage[]){
+          requireSession(sessionId);
+          return owner.readThinking(sessionId,history.flatMap(row=>
+            row.role==='assistant'&&row.replyToRun?[{id:row.id,turnId:row.replyToRun}]:[]));
+        },
+      }:{}),
       // Inspect only the exact source capture of this mounted release.
       inspectNative:source===undefined?undefined:()=>inspectNativeQualification({
         host:native.host,

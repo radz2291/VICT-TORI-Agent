@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {createThinkingDiagnostics,type ThinkingDiagnostic,type ThinkingReply} from './thinking-diagnostics.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { createConversationDeletionAuthority,hasConversationDeletionFence,type ConversationDeletionQualification } from './conversation-deletion.ts';
 
@@ -58,7 +59,7 @@ const sessionFields = `id, workspace_id AS workspaceId, thread_id AS threadId,
  * stored here. The host passes its authenticated actor, not values claimed by a
  * browser, and resolves eligible profiles and selections through VICT.
  */
-export function openWorkspaceStore(path: string, options: { ownerActorId: string; sharedConversation?: boolean; deletionQualification?:ConversationDeletionQualification }) {
+export function openWorkspaceStore(path: string, options: { ownerActorId: string; sharedConversation?: boolean; deletionQualification?:ConversationDeletionQualification; diagnosticKey?:Uint8Array }) {
   const owner = identifier(options.ownerActorId);
   const sharedConversation = options.sharedConversation === true;
   const db = new DatabaseSync(path);
@@ -132,7 +133,9 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
 
   if(options.deletionQualification&&!sharedConversation){db.close();throw new WorkspaceError('SCOPE_DENIED');}
   let deletionAuthority:ReturnType<typeof createConversationDeletionAuthority>|undefined;
+  let diagnostics:ReturnType<typeof createThinkingDiagnostics>|undefined;
   try {
+    if(options.diagnosticKey&&sharedConversation)diagnostics=createThinkingDiagnostics(db,owner,options.diagnosticKey);
     if(options.deletionQualification)deletionAuthority=createConversationDeletionAuthority(db,owner,options.deletionQualification);
   } catch(error){db.close();throw error;}
   function requireOwner(actor: WorkspaceActor) {
@@ -230,6 +233,12 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
         .map((row) => Object.freeze(row) as unknown as WorkSession));
     },
     resolveSession,
+    saveThinking(actor:WorkspaceActor,scope:SessionScope,reply:ThinkingReply,value:ThinkingDiagnostic){
+      diagnostics?.save(resolveSession(actor,scope),reply,value);
+    },
+    readThinking(actor:WorkspaceActor,scope:SessionScope,replies:readonly ThinkingReply[]){
+      return diagnostics?.read(resolveSession(actor,scope),replies)??[];
+    },
     readResponder(actor: WorkspaceActor, scope: SessionScope) {
       const session = resolveSession(actor, scope);
       const row = db.prepare('SELECT profile_id AS profileId, revision FROM tori_session_responder WHERE session_id = ?').get(session.id);
@@ -265,6 +274,7 @@ export function openWorkspaceStore(path: string, options: { ownerActorId: string
       return resolveSession(actor, input);
     },
     close() {
+      diagnostics?.close();
       db.close();
     },
   };

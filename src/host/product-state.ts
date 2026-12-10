@@ -21,6 +21,7 @@ export function openToriProductState(options:{
   readonly sharedConversation?:boolean;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
   readonly guardedBranchTreeReview?:true;
+  readonly retainDisplayDiagnostics?:true;
   readonly vaultKey:Uint8Array;
   readonly catalog:SettingsCatalog;
   readonly probe?:SettingsOptions['probe'];
@@ -57,7 +58,8 @@ export function openToriProductState(options:{
       try{profileLease.exec('BEGIN IMMEDIATE');}catch{throw new Error('TORI_WORKSPACE_IN_USE');}
     }
     vault=openCredentialVault(credentialsPath,{key:options.vaultKey});
-    workspace=openWorkspaceStore(workspacePath,{ownerActorId:options.ownerActorId,sharedConversation:options.sharedConversation});
+    workspace=openWorkspaceStore(workspacePath,{ownerActorId:options.ownerActorId,sharedConversation:options.sharedConversation,
+      ...(options.retainDisplayDiagnostics?{diagnosticKey:options.vaultKey}:{})});
     settingsDatabase=new DatabaseSync(settingsPath);
     const abc=workspace;
     const credentials=vault;
@@ -79,6 +81,12 @@ export function openToriProductState(options:{
         assertOwner(actor);
         return Object.freeze({workspace:personal,settings,
           profiles:profiles?()=>{assertOwner(actor);return profiles;}:undefined,
+          readThinking:(sessionId:string,replies:Parameters<typeof abc.readThinking>[2])=>{
+            assertOwner(actor);return abc.readThinking(actor,{workspaceId:personal.id,sessionId},replies);
+          },
+          saveThinking:(sessionId:string,reply:Parameters<typeof abc.saveThinking>[2],value:Parameters<typeof abc.saveThinking>[3])=>{
+            assertOwner(actor);abc.saveThinking(actor,{workspaceId:personal.id,sessionId},reply,value);
+          },
           listSessions:()=>{assertOwner(actor);return abc.listSessions(actor,personal.id);},
           readChatMetadata:(sessionId:string)=>{assertOwner(actor);return abc.readChatMetadata(actor,{workspaceId:personal.id,sessionId});},
           mutateChatMetadata:(input:ChatMetadataMutation)=>{assertOwner(actor);return abc.mutateChatMetadata(actor,{...input,workspaceId:personal.id});},

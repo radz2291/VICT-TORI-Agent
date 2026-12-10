@@ -29,6 +29,8 @@ export interface WorkspaceRuntime {
   readonly hub:AgentStreamHub;
   turnAvailable?(sessionId:string):Promise<boolean>;
   history(sessionId:string):Promise<readonly Message[]>;
+  readThinking?(id:string,history:readonly Message[]):WorkspaceView['savedThinking'];
+  settleThinking?(id:string,turn:AgentTurnRecord):Promise<void>;
   oneMessageModels?(): Promise<NonNullable<WorkspaceView['oneMessageModels']>>;
   start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string;selectionId?:string}):Promise<AgentTurnStartResult>;
   stop(sessionId:string,turnId:string):Promise<unknown>;
@@ -131,6 +133,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         sessionId:id,agentId:session?.profileId??null,responderRevision:session?.responderRevision,
         ...(session?.modelPreferenceId===undefined?{}:{conversationModel:{id:session.modelPreferenceId}}),
         messages,
+        ...(id!==null&&runtime.readThinking?{savedThinking:runtime.readThinking(id,history)}:{}),
         run:run?{id:run.turn.turnId,phase:run.phase,activity:[
           {id:run.turn.turnId+':admitted',label:'Admitted by VICT'},
           ...(running?[]:[{id:run.turn.turnId+':closed',label:'Run '+run.phase}]),
@@ -174,6 +177,9 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           runs.set(id,run);changed();
           async function settle(settled:AgentTurnRecord|undefined){
             if(runs.get(id)!==run)return;
+            if(settled&&runtime.settleThinking){
+              try{await runtime.settleThinking(id,settled);}catch{/* Chat settlement remains authoritative if diagnostics are unavailable. */}
+            }
             run.phase=settled?phase(settled):'interrupted';
             if(run.phase==='running')run.phase='interrupted';
             // Never retain draft text after VICT settles; the next view reads the real history.

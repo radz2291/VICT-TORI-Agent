@@ -106,6 +106,13 @@
   let reasoning = $state.raw<ReasoningView>();
   let thinkingByChat = $state.raw<ReadonlyMap<string,ReadonlyMap<string,ReplyThinking>>>(new Map());
   const emptyThinking:ReadonlyMap<string,ReplyThinking>=new Map();
+  let visibleThinking=$derived.by(()=>{
+    const ephemeral=view?.sessionId?thinkingByChat.get(view.sessionId):undefined;
+    if(!view?.savedThinking?.length)return ephemeral??emptyThinking;
+    const combined=new Map(ephemeral);
+    for(const {replyId,displayKind,text} of view.savedThinking)combined.set(replyId,{displayKind,text});
+    return combined;
+  });
   let stoppedReasoningTurn: string|undefined;
   let pendingSend: {sessionId:string;requestId:string;text:string}|undefined;
   let showEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
@@ -374,7 +381,7 @@
                 native.projection.activeRunId === (running ? view.run?.id : null)
                 ? native.projection : undefined}
               <NativeConversation feedTail={responseTail} onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
-                replyThinking={view.sessionId?thinkingByChat.get(view.sessionId)??emptyThinking:emptyThinking} agents={view.agents} onAgentChoice={id=>select('agent',id)}
+                replyThinking={visibleThinking} agents={view.agents} onAgentChoice={id=>select('agent',id)}
                 agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
                 oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
                 conversationModel={view.conversationModel} modelChanging={pending}

@@ -107,11 +107,11 @@
   const conversationChoice = $derived(oneMessageModels?.models.find(item=>item.id===conversationModel?.id));
   const unavailableConversationModel = $derived(!!conversationModel?.id&&!conversationChoice);
   const modelData = $derived(JSON.stringify({ version:1, models:[
-    { id:'default', label:conversationModel ? ('Use workspace default'+(defaultTitle?' ┬╖ '+defaultTitle:'')) :
-      (defaultTitle?'Default ┬╖ '+defaultTitle:'Use workspace default'),group:'' },
+    { id:'default', label:conversationModel ? ('Use workspace default'+(defaultTitle?' \u00b7 '+defaultTitle:'')) :
+      (defaultTitle?'Default \u00b7 '+defaultTitle:'Use workspace default'),group:'' },
     ...(oneMessageModels?.models.map(item => conversationModel
       ? {id:item.id,label:item.title,group:'Models for this chat'}
-      : {id:item.id,label:'This message only ┬╖ '+item.title,group:'This message only'}) ?? []),
+      : {id:item.id,label:'This message only \u00b7 '+item.title,group:'This message only'}) ?? []),
   ] }));
   let stateValues = $derived({
     agentData: JSON.stringify(agents.map(item=>({id:item.id,label:item.title}))),
