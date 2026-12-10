@@ -10,7 +10,7 @@ type Release=Pick<ApplicationReleaseRecord,'applicationId'|'applicationVersion'|
   'activationBinding'|'rendererIdentity'|'componentRegistryIdentity'|'dataAdapterIdentity'>;
 export type SelectedStage02Package=Readonly<{id:string;version:string}>;
 export type Stage02Selection=Readonly<{releaseVersion:string;occurrence:number}>;
-type Offered=Readonly<Pick<Stage02Entry,'id'|'version'|'title'|'description'|'scheduleLabel'|'access'>>;
+type Offered=Readonly<Pick<Stage02Entry,'id'|'version'|'title'|'description'|'scheduleLabel'|'access'>&{guardedCandidate?:true}>;
 type Pending=Readonly<{public:Stage02Candidate;packages:readonly SelectedStage02Package[];changesetId:string}>;
 type Prepared=Readonly<{release:Release;lockDigest:string}>;
 type ActivityRow=Readonly<{sequence:number;payload:string}>;
@@ -49,6 +49,9 @@ export function openStage02Environment(options:Options):Stage02Port&{
   extensionEnabled(id:string,at?:number):boolean;
   extensionEpoch(id:string):number|undefined;
   bootstrap():Promise<void>;
+  registerStagedOffer(offer:Offered):void;
+  stagePackageSet(input:Prepared,packages:readonly SelectedStage02Package[]):void;
+  listReleasePackages(releaseVersion:string):readonly SelectedStage02Package[]|undefined;
   close():void;
 }{
   const db=new DatabaseSync(options.file);
@@ -69,12 +72,13 @@ export function openStage02Environment(options:Options):Stage02Port&{
   const advance=(item?:Pending)=>db.prepare('UPDATE stage02_ui SET revision=revision+1,pending=? WHERE key=1')
     .run(item?JSON.stringify(item):null);
   const offerings=new Map<string,Offered[]>();
-  for(const item of options.catalog){
+  function addOffer(item:Offered){
     const group=offerings.get(item.id)??[];
     if(group.some(x=>x.version===item.version))throw new Stage02Error('INVALID');
     group.push(item);
     offerings.set(item.id,group);
   }
+  for(const item of options.catalog)addOffer(item);
   async function selected(){
     const current=await options.readNativeSelection();
     if(!current)return {current,packages:[] as readonly SelectedStage02Package[]};
@@ -116,19 +120,35 @@ export function openStage02Environment(options:Options):Stage02Port&{
       const active=packages.find(p=>p.id===id);
       const currentVersion=available.find(p=>p.version===active?.version);
       const newest=available.at(-1)!; // Trusted catalog supplied by the host in qualified order.
-      entries.push({...currentVersion??available[0]!,
-        ...(currentVersion&&newest.version!==currentVersion.version?{upgradeVersion:newest.version}:{}),
+      if(!active&&newest.guardedCandidate)continue;
+      const {guardedCandidate:_,...display}=currentVersion??available[0]!;
+      entries.push({...display,
+        ...(currentVersion&&!newest.guardedCandidate&&newest.version!==currentVersion.version?{upgradeVersion:newest.version}:{}),
         state:!active?'available':!currentVersion||!live?.mounted?'unavailable':!extensionEnabled(id)?'disabled':live.paused.includes(id)?'paused':'enabled'});
     }
     const items=db.prepare('SELECT sequence,payload FROM stage02_activity ORDER BY sequence DESC').all() as unknown as ActivityRow[];
     return {revision:metadata().revision,entries,...(item?{candidate:item.public}:{}),
       activity:items.map(row=>JSON.parse(row.payload) as Stage02Activity)};
   }
+  function listReleasePackages(releaseVersion:string):readonly SelectedStage02Package[]|undefined{
+    const row=db.prepare('SELECT packages FROM stage02_package_set WHERE release=?').get(releaseVersion) as {packages:string}|undefined;
+    return row?JSON.parse(row.packages) as readonly SelectedStage02Package[]:undefined;
+  }
+  function stagePackageSet(candidate:Prepared,packages:readonly SelectedStage02Package[]){
+    const bytes=packageList(packages);
+    const result=db.prepare('INSERT OR IGNORE INTO stage02_package_set VALUES (?,?,?)').run(
+      candidate.release.releaseVersion,candidate.release.activationBinding,bytes);
+    if(result.changes===0){
+      const prior=db.prepare('SELECT composition,packages FROM stage02_package_set WHERE release=?')
+        .get(candidate.release.releaseVersion);
+      if(prior?.composition!==candidate.release.activationBinding||prior.packages!==bytes)throw new Stage02Error('UNAVAILABLE');
+    }
+  }
   let working=false;
   function derive(packages:readonly SelectedStage02Package[],intent:Extract<Stage02Intent,{kind:'prepare'}>){
     const active=packages.find(row=>row.id===intent.extensionId);
     const offers=offerings.get(intent.extensionId);
-    if(!offers?.length)throw new Stage02Error('INVALID');
+    if(!offers?.length||offers.some(offer=>offer.guardedCandidate))throw new Stage02Error('INVALID');
     const entry=intent.action==='remove'?offers.find(x=>x.version===active?.version):
       intent.action==='enable'?offers[0]:offers.at(-1);
     if(!entry || (intent.action==='enable'?!!active:!active) ||
@@ -153,14 +173,7 @@ export function openStage02Environment(options:Options):Stage02Port&{
         // The exact trusted compiler candidate can be staged, but not selected,
         // before owner approval. An old selected release keeps serving.
         await options.operator.publishRelease(options.installer,candidate.release);
-        const bytes=packageList(next);
-        const result=db.prepare('INSERT OR IGNORE INTO stage02_package_set VALUES (?,?,?)').run(
-          candidate.release.releaseVersion,candidate.release.activationBinding,bytes);
-        if(result.changes===0){
-          const prior=db.prepare('SELECT composition,packages FROM stage02_package_set WHERE release=?')
-            .get(candidate.release.releaseVersion);
-          if(prior?.composition!==candidate.release.activationBinding||prior.packages!==bytes)throw new Stage02Error('UNAVAILABLE');
-        }
+        stagePackageSet(candidate,next);
         const changesetId=randomUUID();
         await proposeExtensionRelease({operator:options.operator,durable:{getRelease:options.readPublishedRelease},
           builder:options.builder,candidate:{release:candidate.release,expected:{release:current?.releaseVersion??'none',
@@ -215,6 +228,8 @@ export function openStage02Environment(options:Options):Stage02Port&{
     }finally{working=false;}
   }
   return {
+    registerStagedOffer(offer){if(!options.mutationFence||!offer.guardedCandidate)throw new Stage02Error('DENIED');addOffer(offer);},
+    stagePackageSet,listReleasePackages,
     read,command:intent=>options.mutationFence?options.mutationFence.run(()=>command(intent)):command(intent),
     extensionEnabled,extensionEpoch,
     async bootstrap(){
