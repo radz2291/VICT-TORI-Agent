@@ -1,6 +1,6 @@
 # Stage 03 — Scene Review
 
-Status: built-in preview verified for Gates 1–2; expanded Stage 03 closure is pending Gate 3 (real UI extension lifecycle and agent-turn UI). See the [verification record](../evidence/03/qualification.md) for proof and the broad Windows regression limitation. This execution brief implements Master Specification §5 and Stage 03, not a replacement for those contracts.
+Status: Gates 1–3 technically qualified on the reviewed candidate, including the installed extension lifecycle, isolated live GLM chat card, and independent VICT Foundry check. See [Gate 3 evidence](../evidence/03/gate3-candidate.md#final-independent-foundry-delta-pass) and [Gates 1–2 verification](../evidence/03/qualification.md) for the scope and Windows limitations. Ready for owner review; not merged or deployed. This execution brief implements Master Specification §5 and Stage 03, not a replacement for those contracts.
 
 ## What Radzi should be able to do
 
