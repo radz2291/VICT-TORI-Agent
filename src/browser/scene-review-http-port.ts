@@ -1,5 +1,5 @@
 import {
-  sceneReviewActions,
+  sceneReviewActions, sceneReviewArtifactActions,
   type SceneReviewActionResult, type SceneReviewBundle, type SceneReviewIntent,
   type SceneReviewReleaseIdentity,
 } from './scene-review-port.ts';
@@ -42,6 +42,23 @@ export function parseSceneReviewBundle(value: unknown, sessionId: string): Scene
         !question.options.length || !question.options.every(row => record(row) && text(row.id) && text(row.label)) ||
         new Set(question.options.map(row => row.id)).size !== question.options.length) return;
   }
+  const reference = projection.artifact;
+  if (reference !== undefined && (!record(reference) || !text(reference.id) || !text(reference.title) ||
+      !Number.isSafeInteger(reference.revision) || Number(reference.revision) < 1)) return;
+  const brief = value.artifactDocument;
+  if (brief !== undefined) {
+    if (!record(brief) || !releaseIdentity(brief.release) ||
+        brief.release.applicationVersion !== release.applicationVersion ||
+        brief.release.selectionOccurrence !== release.selectionOccurrence ||
+        brief.release.uiSourceDigest === release.uiSourceDigest ||
+        !record(brief.plan) || brief.plan.schema !== 'vict.ui-render-plan@1' ||
+        brief.plan.documentId !== 'tori.scene-review.brief' || brief.plan.revision !== '1' ||
+        brief.plan.sourceDigest !== brief.release.uiSourceDigest || !record(brief.localState) ||
+        !Array.isArray(brief.plan.structure) || !Array.isArray(brief.plan.diagnostics) ||
+        !brief.plan.diagnostics.every(row => record(row) && typeof row.severity === 'string') ||
+        !Array.isArray(brief.plan.extensions) ||
+        !brief.plan.extensions.every(row => record(row) && text(row.extensionId) && text(row.revision))) return;
+  }
   const draft = projection.draft;
   if (draft !== undefined) {
     if (!record(draft) || !text(draft.originRunId) || !text(draft.status) || !draftStates.has(draft.status) ||
@@ -71,7 +88,8 @@ export function createSceneReviewHttpPort(sessionId: string) {
     signal: AbortSignal,
   ): Promise<SceneReviewActionResult> {
     if (intent.input.sessionId !== sessionId ||
-        !Object.values(sceneReviewActions).some(actionId => actionId === intent.actionId)) {
+        ![...Object.values(sceneReviewActions), ...Object.values(sceneReviewArtifactActions)]
+          .some(actionId => actionId === intent.actionId)) {
       return { ok: false, code: 'SCENE_REVIEW_UNAVAILABLE' };
     }
 
@@ -81,7 +99,13 @@ export function createSceneReviewHttpPort(sessionId: string) {
       body: JSON.stringify({ release, intent }),
     });
     const body: unknown = await response.json();
-    if (response.ok && record(body) && body.ok === true) return { ok: true };
+    if (response.ok && record(body) && body.ok === true) {
+      if (intent.actionId !== sceneReviewArtifactActions.observe) return { ok: true };
+      if (typeof body.enabled === 'boolean' && Number.isSafeInteger(body.cursor) && Number(body.cursor) >= 0) {
+        return { ok: true, enabled: body.enabled, cursor: Number(body.cursor) };
+      }
+      return { ok: false, code: 'SCENE_REVIEW_UNCONFIRMED' };
+    }
     const code = record(body) && body.ok === false && text(body.code) && /^[A-Z][A-Z0-9_]{0,63}$/.test(body.code)
       ? body.code
       : 'SCENE_REVIEW_REFUSED';
