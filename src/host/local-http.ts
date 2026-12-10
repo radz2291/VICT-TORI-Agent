@@ -1,3 +1,4 @@
+import {parseStage04OwnerApproval,stage04OwnerReviewEndpoint,type Stage04OwnerReviewPort} from '../stage04/operator/owner-port.ts';
 import {extensionSurfacePrefix,parseExtensionActivation,validExtensionKey} from '../extensions/ui-contract.ts';
 import type {openWorkspaceExtensions} from './workspace-extensions.ts';
 import {stage02Endpoint} from '../browser/stage02-port.ts';
@@ -201,6 +202,8 @@ function parseAgentMutation(value:unknown):AgentMutation|undefined{
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
   stage02?:Stage02Port;
+  /** Trusted opt-in single-owner environment. Never sourced from client settings. */
+  stage04OwnerReview?:Stage04OwnerReviewPort;
   extensionUi?:Pick<Awaited<ReturnType<typeof openWorkspaceExtensions>>,'handle'>;
   transitionGate?:Readonly<{begin():boolean;end():void}>;
   archivedDeletion?:ArchivedDeletePort;
@@ -330,6 +333,25 @@ export async function startLocalWorkspaceServer(options: {
           ...(req.method==='POST'?{command}:{})},{occurrence,epoch},activation);
         respond(res,result.status,result.body);
       } catch {respond(res,503,{error:'UNAVAILABLE'});}
+      return;
+    }
+    if(raw===stage04OwnerReviewEndpoint){
+      const approval=options.stage04OwnerReview;
+      if(!approval){respond(res,404,{error:'NOT_FOUND'});return;}
+      if(req.method==='GET'){respond(res,200,{review:await approval.read()??null});return;}
+      if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
+      if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+        respond(res,415,{error:'JSON_REQUIRED'});return;
+      }
+      const parsed=await readJson(req,LIMIT);
+      if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
+      const intent=parsed.kind==='valid'&&parseStage04OwnerApproval(parsed.value);
+      if(!intent){respond(res,400,{error:'INVALID'});return;}
+      if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+      const result=await approval.approve(intent);
+      if(result.status===200||result.status===503)port.refreshAfterSettingsChange?.();
+      respond(res,result.status,result.body);
       return;
     }
     if(raw===stage02Endpoint){
