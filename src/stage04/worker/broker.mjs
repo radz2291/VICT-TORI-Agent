@@ -95,28 +95,47 @@ export class Stage04WorkerBroker {
     }
   }
 
-  list({scope, afterCursor, limit, authorize, signal}) {
-    shape(scope, ['actorId','workspaceId','extensionId','effect','resource']);
+  list({scope, afterCursor, limit, authorize, signal, orderBy, summarize}){
+    shape(scope,['actorId','workspaceId','extensionId','effect','resource']);
     if(!Number.isSafeInteger(limit)||limit<1||limit>=Number.MAX_SAFE_INTEGER||
-        (afterCursor!==undefined&&(typeof afterCursor!=='string'||!afterCursor)))fail('INVALID');
+      (afterCursor!==undefined&&(typeof afterCursor!=='string'||!afterCursor)))fail('INVALID');
+    const field=value=>{
+      if(typeof value!=='string'||!/^[a-z][a-zA-Z0-9]*$/u.test(value))fail('INVALID');
+      return '$.'+value;
+    };
+    if(summarize!==undefined)shape(summarize,['distinct','latest'],[]);
+    const ordering=orderBy===undefined?undefined:field(orderBy);
+    const distinct=summarize?.distinct===undefined?undefined:field(summarize.distinct);
+    const latest=summarize?.latest===undefined?undefined:field(summarize.latest);
     const view=Object.freeze(JSON.parse(canonical(scope)));
     checkAuthority(authorize,view,signal,'read');
     const scopeKey=[view.actorId,view.workspaceId,view.extensionId,view.effect,view.resource];
+    const where='actor=? AND workspace=? AND extension=? AND kind=? AND resource=?';
+    const table='tori_worker_commit_v1';
+    // Cursor tokens are opaque record IDs resolved only under the exact same scope.
+    const sorted=ordering?"COALESCE(json_extract(payload,?), '')":'rowid';
+    const sortKey=orderBy===undefined?[]:[ordering];
     const boundary=afterCursor===undefined?undefined:this.#db.prepare(`
-      SELECT rowid FROM tori_worker_commit_v1 WHERE actor=? AND workspace=? AND extension=? AND kind=? AND resource=? AND record_id=?`
-    ).get(...scopeKey,afterCursor);
+      SELECT rowid,${sorted} AS sort_value FROM ${table} WHERE ${where} AND record_id=?`
+    ).get(...sortKey,...scopeKey,afterCursor);
     if(afterCursor!==undefined&&!boundary)fail('DENIED');
-    const rows=(boundary?this.#db.prepare(`
-      SELECT payload,receipt,record_id FROM tori_worker_commit_v1
-      WHERE actor=? AND workspace=? AND extension=? AND kind=? AND resource=? AND rowid<? ORDER BY rowid DESC LIMIT ?`
-    ).all(...scopeKey,boundary.rowid,limit+1):this.#db.prepare(`
-      SELECT payload,receipt,record_id FROM tori_worker_commit_v1
-      WHERE actor=? AND workspace=? AND extension=? AND kind=? AND resource=? ORDER BY rowid DESC LIMIT ?`
-    ).all(...scopeKey,limit+1));
+    const cursor=boundary?'WHERE (sort_value < ? OR (sort_value = ? AND rowid < ?))':'';
+    const cursorValues=boundary?[boundary.sort_value,boundary.sort_value,boundary.rowid]:[];
+    const rows=this.#db.prepare(`SELECT payload,receipt,record_id FROM (
+        SELECT rowid,payload,receipt,record_id,${sorted} AS sort_value FROM ${table} WHERE ${where}
+      ) ${cursor} ORDER BY sort_value DESC,rowid DESC LIMIT ?`).all(...sortKey,...scopeKey,...cursorValues,limit+1);
+    const summary={};
+    if(distinct)summary.distinctCount=this.#db.prepare(`
+      SELECT COUNT(DISTINCT json_extract(payload,?)) AS value FROM ${table} WHERE ${where}`
+    ).get(distinct,...scopeKey).value;
+    if(latest)summary.latest=this.#db.prepare(`
+      SELECT json_extract(payload,?) AS value FROM ${table} WHERE ${where}
+      AND json_type(payload,?)='text' ORDER BY ${sorted} DESC,rowid DESC LIMIT 1`
+    ).get(latest,...scopeKey,latest,...sortKey)?.value??null;
     checkAuthority(authorize,view,signal,'read');
     const more=rows.length>limit;if(more)rows.pop();
     return {rows:rows.map(row=>({payload:JSON.parse(row.payload),receipt:JSON.parse(row.receipt)})),
-      nextCursor:more?rows.at(-1).record_id:null};
+      nextCursor:more?rows.at(-1).record_id:null,...(summarize===undefined?{}:{summary})};
   }
 
   read({scope, recordId, authorize, signal}) {

@@ -7,7 +7,7 @@ import {loadExtensionPackage} from '../../extensions/index.ts';
 import {canonical,digest} from '../worker/program.mjs';
 import {hash,modulePath,treeDigest} from './author.mjs';
 
-const paths=['extension.yaml',modulePath,'program.json'];
+const paths=['extension.yaml',modulePath,'program.json','presentation.json'];
 const entry=fileURLToPath(new URL('./author-entry.mjs',import.meta.url));
 const bad=(code='BUILDER_STAGING_MISMATCH')=>{throw Object.assign(Error(code),{code});};
 
@@ -39,7 +39,8 @@ export async function runNativeAuthor(input,{signal,wallMs,messageBytes}){
 export function verifyPacket(packet){
   const {envelope,files}=packet;
   if(!files||Object.keys(files).length!==paths.length||paths.some(p=>typeof files[p]!=='string')||!envelope||
-    treeDigest(files)!==envelope.treeDigest||digest(JSON.parse(files['program.json']))!==envelope.programDigest)bad();
+    treeDigest(files)!==envelope.treeDigest||digest(JSON.parse(files['program.json']))!==envelope.programDigest||
+    canonical(packet.brief)!==files['presentation.json'])bad();
 }
 export class CandidateStaging {
   #db;

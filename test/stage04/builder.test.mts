@@ -24,10 +24,10 @@ const workerPolicy={unshare:bin('unshare'),bwrap:bin('bwrap'),prlimit:bin('prlim
 const packageSetDigest=JSON.parse(execFileSync(process.execPath,['scripts/verify-stage02-package-pins.mjs','vendor/stage02/manifest.json','package-lock.json'],{encoding:'utf8'})).packageSetDigest;
 const authorPolicy={wallMs:10000,messageBytes:512*1024};
 const brief={slug:'film-practice-log',title:'Film Practice Log',description:'Track fictional filmmaking practice and lessons.',
-  fields:[{name:'practicedDate',label:'Practice date',codec:'date',required:true},
+  fields:[{name:'practicedDate',label:'Practice date',codec:'date',required:true,role:'group-date'},
     {name:'practiced',label:'What I practiced',codec:'text',required:true},
     {name:'worked',label:'What worked and why',codec:'text',required:true},
-    {name:'nextExperiment',label:'Next experiment',codec:'text',required:true},
+    {name:'nextExperiment',label:'Next experiment',codec:'text',required:true,role:'next-step'},
     {name:'project',label:'Scene or project',codec:'text',required:false},
     {name:'sourceLink',label:'Source link',codec:'https',required:false}]};
 const prompt='Build a Film Practice Log. Let me record what I practiced, what worked and why, and my next experiment. Let me log from chat or a form and see my practice days.';
@@ -121,7 +121,7 @@ test('ordinary chat builds and seals an uninstalled extension; its exact detache
       // It does not add an owner release grant or select the serving Tori release.
       const simulatedPreviewGrant=n.action;
       const extension=createDeclarativeExtension({packet,materialized:definition,workerPolicy,
-        hasGrant:check=>check.grant===simulatedPreviewGrant,onRecord:r=>records.push(r)});
+        hasGrant:check=>check.grant===simulatedPreviewGrant,history:{pageSize:1,canRead:b=>b.extensionId===definition.snapshot.manifest.id&&b.resource===n.artifact},onRecord:r=>records.push(r)});
       detached=await startStage02Preview({directory:previewDir,assetsDir,vaultKey:new Uint8Array(32).fill(19),
         workspaceExtensions:[extension]});
       if(process.env.TORI_BUILDER_PROOF_CHROMIUM){
@@ -129,7 +129,7 @@ test('ordinary chat builds and seals an uninstalled extension; its exact detache
           const child=spawn('python',['test/stage04/builder-form.py'],{stdio:['pipe','inherit','inherit']});
           child.once('error',reject); child.once('exit',code=>code===0?finished():reject(Error('Detached Chromium form failed')));
           child.stdin.end(JSON.stringify({origin:detached!.server.origin,bootstrap:detached!.server.bootstrapUrl,id:definition.snapshot.manifest.id,
-            chromium:process.env.TORI_BUILDER_PROOF_CHROMIUM}));
+            chromium:process.env.TORI_BUILDER_PROOF_CHROMIUM,projection:process.env.TORI_BUILDER_PROJECTION_PROOF==='1'}));
         });
       }else{
         const preview=await apiPort(detached);
@@ -143,7 +143,7 @@ test('ordinary chat builds and seals an uninstalled extension; its exact detache
         await preview.send(path,{activation:a,command:{actionId:n.action,requestId:randomUUID(),input:{
           practicedDate:'2026-11-18',practiced:'Held a shot for eight beats.',worked:'Foreground hand stayed legible.',nextExperiment:'Try a one-beat lead.'}}});
       }
-      assert.equal(records.length,1);
+      assert.equal(records.length,process.env.TORI_BUILDER_PROJECTION_PROOF==='1'?2:1);
       assert.ok(records[0].runId&&records[0].recordId);
       assert.doesNotMatch(JSON.stringify(await api.send(settings)),/film-practice-log/i);
     }finally{await detached?.close();definition.remove();}
