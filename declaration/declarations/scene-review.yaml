@@ -1,0 +1,58 @@
+id: scene-review
+actions:
+  - id: tori.scene-review.start
+    revision: "1"
+    kind: capability
+    capabilityId: tori.scene-review.start.effect
+    capabilityRevision: "1"
+    inputContractId: tori.scene-review.start.input
+    inputContractRevision: "1"
+    outputContractId: tori.scene-review.result
+    outputContractRevision: "1"
+  - id: tori.scene-review.answer
+    revision: "1"
+    kind: capability
+    capabilityId: tori.scene-review.answer.effect
+    capabilityRevision: "1"
+    inputContractId: tori.scene-review.answer.input
+    inputContractRevision: "1"
+    outputContractId: tori.scene-review.result
+    outputContractRevision: "1"
+workflows:
+  - id: tori.scene-review.start.workflow
+    revision: "1"
+    actionId: tori.scene-review.start
+    graph:
+      id: tori.scene-review.start.workflow
+      entry: start
+      nodes:
+        - id: start
+          capability: tori.scene-review.start.effect
+      edges: []
+  - id: tori.scene-review.answer.workflow
+    revision: "1"
+    actionId: tori.scene-review.answer
+    graph:
+      id: tori.scene-review.answer.workflow
+      entry: answer
+      nodes:
+        - id: answer
+          capability: tori.scene-review.answer.effect
+      edges: []
+contractRefs:
+  - id: tori.scene-review.start.input
+    revision: "1"
+  - id: tori.scene-review.answer.input
+    revision: "1"
+  - id: tori.scene-review.result
+    revision: "1"
+capabilityRefs:
+  - id: tori.scene-review.start.effect
+    revision: "1"
+  - id: tori.scene-review.answer.effect
+    revision: "1"
+purposes:
+  action:tori.scene-review.start: Begin an authorized Scene Review in the selected work session.
+  action:tori.scene-review.answer: Continue the same Scene Review with an exact typed choice.
+  workflow:tori.scene-review.start.workflow@1: Settle the start run after recording its durable question.
+  workflow:tori.scene-review.answer.workflow@1: Link one committed answer to the original run and current work session.
