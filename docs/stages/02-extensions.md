@@ -14,6 +14,10 @@ There is no marketplace, independent scheduler authority, parallel AI runtime, p
 - A scoped trusted clock proposes ticks; it cannot grant or perform effects. Existing installed VICT requires epoch-aligned UTC intervals, so 08:30 MYT (00:30 UTC) fails for a daily period and cannot be offered until the native fix is proved. First qualify one declared fixed-time rule for Asia/Kuching through the native runner, durable occurrence claim and receipt. Treat pause, enabled-but-missed, and claim-with-no-known-result distinctly. Do not replay uncertain work simply because a receipt is absent. Duplicate occurrence or stale selection leads to no second effect.
 - UI sends typed intents via registered VICT controls; no feature-specific direct handler calls from browser or chat. Trace control or trigger → declared action → exact VICT graph/authorized capability → storage/result and receipt. Use read-only installed inspection for selected release, digest, contributions and actual supported links. Do not draw unobserved links.
 
+## Extension authoring handoff
+
+All subsequent extension builds use the [Tori-owned extension builder skill](../architecture/MASTER-SPEC.md#tori-owned-extension-builder-skill) together with pinned VICT Foundry. The skill must exist before the next extension build. Tori maintains it in this repo as its contracts, examples and tooling evolve. This documentation requirement does not claim that the skill shipped in the verified Stage 02 candidate or that new extensions are automatically installed.
+
 ## Ownership and stage gate
 1. Parallel foundation: VICT lane owns native composer, release/assembly, schedule admission and inspector gaps; Tori lane owns trusted package parsing and deterministic resolution. Lead owns shared contract, integrations and package pins. First prove a single Daily Brief on exact installed packages before expanding.
 2. Parallel example lanes after that proof: Daily Brief and Scheduled Job Check own their individual packages. Lead owns shared Settings/Activity and chat integration.
