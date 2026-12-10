@@ -51,7 +51,7 @@
   let scope = $derived(JSON.stringify([sessionId, release?.selectionOccurrence, release?.uiSourceDigest]));
   let question = $derived(selected?.projection.run?.state === 'waiting' ? selected.projection.question : undefined);
   let draft = $derived(!question ? selected?.projection.draft : undefined);
-  let mayDraft = $derived(draft?.canStart === true && (draft.status !== 'admitting' || !!draft.requestId));
+  let mayDraft = $derived(draft?.canStart === true && draft.status !== 'settling' && (draft.status !== 'admitting' || !!draft.requestId));
   let mayStopDraft = $derived(draft?.canStop === true && draft.status === 'running' && !!draft.turnId);
   let questionKey = $derived(question ? JSON.stringify([scope, question.id, question.revision]) : undefined);
   let choice = $state<{ key: string; id: string }>();
@@ -87,6 +87,7 @@
     admitting: 'Confirming the draft start.',
     running: 'Drafting the brief.',
     stopping: 'Stopping the draft.',
+    settling: 'Saving the brief…',
     completed: 'Draft complete.',
     cancelled: 'Draft stopped.',
     failed: 'The draft could not finish.',
