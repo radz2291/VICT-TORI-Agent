@@ -1,6 +1,6 @@
 # Project state
 
-**7 December 2026 (MYT) · Stage 00 accepted · Stage 01 authorized**
+**10 December 2026 (MYT) · Stage 00 accepted · Stage 01 closed**
 
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
@@ -16,13 +16,15 @@ The accepted Stage 00 architecture and original six amendments are recorded in [
 
 Owner authorized closure, push and merge without another review. The [final live and recovery proof](docs/evidence/01/owner-review-ordered-trace.md) and [combined revision evidence](docs/evidence/01/combined-live-review.md) cover the reviewed scope: provider settings, agent/chat management, message versions, private ordered Thinking, and interruption recovery. The App Map redesign, production deployment, and Stage 02 are out of scope.
 
+The exact-release Foundry rerun caught a missing stock transcript action outlet after the Stage 01 merge. The [repair and final review](docs/evidence/01/final-foundry-transcript-review.md) record the restored controls and clean-consumer acceptance. Stage 02 was not started.
+
 ## Earlier Stage 01 core qualification (historical)
 
 Exact Tori candidate 760dee1 on MyTingkap passed clean Windows and Linux x64 installation and full regression (98 Windows passes; 97 Linux passes plus one Windows-only skip). See the [current checklist](docs/evidence/01/stage01-checklist.md).
 
 The actual app passed live ChatGPT/GLM switching with history recovered after restart, simultaneous isolated conversations with selective Stop, and a live approved summary that updated twice and could be stopped while visible. Independent packed checks confirmed reasoning privacy and v1 compatibility with tracing off. Native Mastra remains responsible for routing and decoding; Tori does not duplicate it.
 
-The browser and independent rerun also verified Settings-selected mode and tool permissions with an isolated, no-network release. That proof does not grant any tools to live providers. The final candidate 63e4f35 passed a clean Windows build and 99/99 tests, and the independent exact-source retest passed 3/3. The [Stage 01 closure record](docs/stages/01-closure.md) documents the verified scope. No further owner sign-in is needed. Submit this exact candidate for owner review before merging or proceeding to Stage 02.
+The browser and independent rerun also verified Settings-selected mode and tool permissions with an isolated, no-network release. That proof does not grant any tools to live providers. The final candidate 63e4f35 passed a clean Windows build and 99/99 tests, and the independent exact-source retest passed 3/3. The [Stage 01 closure record](docs/stages/01-closure.md) documents the verified scope. No further owner sign-in is needed. That earlier submission instruction was superseded by the final release above.
 ### Earlier qualification checkpoints (historical, superseded above)
 
 The MyTingkap offline build now mounts the declared stock VICT Conversation in the ordinary browser workspace. In-app browser Send, exact Stop and changing the next-turn model in stock Environment passed using synthetic providers. A package-backed regression reopened the same conversation and model history after host restart. The authenticated inspection view matched the selected release; it does not certify actual browser or provider execution. The held App Map redesign is unchanged.
@@ -31,7 +33,7 @@ The browser live qualification produced replies from two models in one conversat
 
 The owner resumed Stage 01 after the evidence audit. Keep the new clean consumer/package, native Conversation and Environment, exact live model switching and overlap, live approved summaries and Stop, privacy and independent review as distinct proofs. Resolve the product limits audit under D11. Use the open UI proposal PR #2 as design input, not a merged or separately approved release. See the [current evidence](docs/evidence/01/implementation-checkpoint.md) and [execution variant note](docs/architecture/STAGE-01-EXECUTION-VARIANTS.md). Do not advance to Stage 02 while these items remain open. Nothing has been pushed or deployed from this working slice.
 
-## Open work and authority
+## Authority and earlier open work (historical)
 
 - **Current authority:** the owner authorized delivery from Stage 00 through Stage 06. Stage 01 begins from the accepted merge. Record and verify each stage, and resolve any failed or unproven gate before advancing.
 - **Open upstream work:** VICT turn and provider admission (A1/A2), the first two-profile composition slice (A7), the provider-approved reasoning projection (A9) and A10 limits integration. The full workflow and schedule composition proof belongs to Stage 02.

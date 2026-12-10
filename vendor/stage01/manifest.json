@@ -154,7 +154,7 @@
       "version": "0.4.0-rc.1",
       "archive": "vendor/stage01/victframework-ui-ai-svelte-0.4.0-rc.1.tgz",
       "baseIntegrity": "sha512-W83TRxvPM3Y3JJFT6NNF7H6JrHBhmdRynj+bvu/pz2EaO8C9TKplhR13U2cygO9LYAuB2Ia0LFbLCt8Ay0DHtg==",
-      "integrity": "sha512-OhKIG7syz0dOA9MBaFksKlyqkXNV+muo22+j+uP55FVsjTYO2s3iYkaboIxnbg8PNpzeH1t54p1rGdsTjTaeyQ==",
+      "integrity": "sha512-hVtjt8uq2mCHpKM4ISgethFKNhyxByAkbBOXKBfBo/N5RsDyls+mmLdTw1mPoajp9iqswcE7Pku3z6irBwMTcw==",
       "changes": [
         "src/Conversation.svelte",
         "src/authoring/Transcript.svelte"

@@ -1,0 +1,10 @@
+--- a/src/Conversation.svelte
++++ b/src/Conversation.svelte
+@@ -175,6 +175,7 @@
+                         action="copy" copied={copiedMessageId === message.id} onclick={() => void copy(message)}>
+                         {#if copiedMessageId === message.id}<CheckIcon aria-hidden="true"/>{:else}<CopyIcon aria-hidden="true"/>{/if}
+                       </MessageAction>
++                      {#if message.role==='user' && userMessage}{@render userMessage.actions(message)}{/if}
+                     </Message.Footer>
+                   {/if}
+                 </Message.Content>
