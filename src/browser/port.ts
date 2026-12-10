@@ -1,4 +1,4 @@
-import type { SceneReviewArtifactReference } from './scene-review-port';
+import type { WorkspaceExtensionReference, WorkspaceExtensionSurface } from '../extensions/ui-contract';
 import type { ArchivedDeletePort } from './archived-delete-port';
 import type { ChatMetadata, ChatMetadataMutation } from '../workspace/store';
 import type { ProviderConnectionsPort } from './provider-connections-port';
@@ -61,8 +61,8 @@ export interface ModelSelectionView {
 }
 
 export interface WorkspaceView {
-  /** Authorized reference from the currently projected session; never artifact content. */
-  readonly sceneReviewArtifact?: SceneReviewArtifactReference;
+  readonly extensionSurfaces?: readonly WorkspaceExtensionSurface[];
+  readonly extensionReferences?: readonly WorkspaceExtensionReference[];
   readonly stage02?:true;
   readonly stage02Epoch?:number;
   readonly archiveDeletionRecovered?:number;
