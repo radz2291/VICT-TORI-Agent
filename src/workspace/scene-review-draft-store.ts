@@ -74,7 +74,8 @@ export function openSceneReviewDraftStore(path:string){
     return byKey(draft.idempotencyKey)?.turnId===turnId;
   }
   function recordStop(draft:DraftBinding,stopKey:string){
-    db.prepare('UPDATE tori_scene_draft SET stopKey=COALESCE(stopKey,?) WHERE idempotencyKey=? AND turnId=? AND terminal IS NULL')
+    // Accepted native cancellation may reach terminal before the command acknowledgment.
+    db.prepare("UPDATE tori_scene_draft SET stopKey=COALESCE(stopKey,?) WHERE idempotencyKey=? AND turnId=? AND (terminal IS NULL OR terminal='cancelled')")
       .run(stopKey,draft.idempotencyKey,draft.turnId);
     return byKey(draft.idempotencyKey);
   }
