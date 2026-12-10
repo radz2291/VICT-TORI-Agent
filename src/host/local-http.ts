@@ -30,11 +30,14 @@ const TYPES: Record<string, string> = {
 };
 const nonce = () => randomBytes(32).toString('base64url');
 
+import {parseChatExtensionAnswer,type ChatExtensionAnswer} from './chat-extension-cards.ts';
+
 type Action = { action: 'select-session'; id: string } |
   {action:'select-agent';id:string;context?:{sessionId:string;responderRevision:number}}
   | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' }
   | { action: 'native-conversation'; request: NativeConversationRequest }
   | { action: 'inline-version';input:InlineVersionCommand }
+  | { action: 'chat-extension-answer'; sessionId:string;answer:ChatExtensionAnswer }
   | { action: 'create-conversation' }
   | { action:'manage-conversation';command:ChatMetadataMutation }
   | { action: 'select-model'; modelId:string;settingsRevision:number }
@@ -44,6 +47,11 @@ function actionFrom(input: unknown): Action | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const obj = input as Record<string, unknown>;
   const keys = Object.keys(obj);
+  if(obj.action==='chat-extension-answer'&&keys.length===3&&localId(obj.sessionId)){
+    const answer=parseChatExtensionAnswer(obj.answer);
+    if(answer)return {action:obj.action,sessionId:obj.sessionId,answer};
+    return;
+  }
   if(obj.action==='inline-version'&&localId(obj.sessionId)&&localId(obj.messageId)&&typeof obj.projectionRevision==='number'&&Number.isSafeInteger(obj.projectionRevision)&&obj.projectionRevision>=0){
     const {sessionId,messageId,projectionRevision,operation}=obj;
     const release=parseConversationRelease(obj.release);
@@ -589,6 +597,11 @@ export async function startLocalWorkspaceServer(options: {
             }
             if (action.action === 'send') await port.send(action.text, action.request);
             else await port.stop();
+            break;
+          case 'chat-extension-answer':
+            if(!port.chatExtensionAnswer||!await port.chatExtensionAnswer({sessionId:action.sessionId,answer:action.answer})){
+              respond(res,409,{error:'CHAT_EXTENSION_ANSWER_UNAVAILABLE'});return;
+            }
             break;
           case 'inline-version':
             if(!port.inlineVersion){respond(res,409,{error:'CONVERSATION_ACTION_UNAVAILABLE'});return;}

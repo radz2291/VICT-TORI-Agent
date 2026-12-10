@@ -10,7 +10,10 @@
   import ComposerOptions from './ComposerOptions.svelte';
   import TurnTraceThinking from './TurnTraceThinking.svelte';
   import type {ConversationEvent,ConversationActivity} from '@victframework/ui-ai-svelte';
-  import {presentTrace} from './turn-trace-view';
+  import { presentTrace } from './turn-trace-view';
+  import ChatExtensionCard from './ChatExtensionCard.svelte';
+  import { presentChatExtensionCards } from './chat-extension-view';
+  import type { ChatExtensionAnswer } from '../host/chat-extension-cards';
   import { presentReplyThinking, type ReplyThinking } from './reasoning-view';
   import { composerOptionsDescriptor } from '../host/composer-options-authoring';
   import { SvelteSet } from 'svelte/reactivity';
@@ -47,9 +50,12 @@
     readonly orderedRows?:ReadonlyMap<string,readonly ConversationEvent[]>;
     readonly replyThinking?: ReadonlyMap<string,ReplyThinking>;
     readonly onInlineVersion?: (input:InlineVersionCommand)=>Promise<void>;
+    readonly initialDraft?:string;
+    readonly onDraftChange?:(value:string)=>void;
+    readonly onChatExtensionAnswer?:(input:{sessionId:string;answer:ChatExtensionAnswer})=>Promise<boolean>;
   }
 
-  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, feedTail, orderedRows = new Map(), replyThinking = new Map() }: Props = $props();
+  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, initialDraft='', onDraftChange, onChatExtensionAnswer, feedTail, orderedRows = new Map(), replyThinking = new Map() }: Props = $props();
 
   const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1','tori.composer-options@1']);
   const descriptors = [...aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision)), composerOptionsDescriptor];
@@ -85,7 +91,21 @@
   // Scope pending state to this Conversation occurrence. A response from an old
   // scope cannot unlock the current composer.
   const pendingScopes = new SvelteSet<string>();
-  let draftText = '';
+  let draftText = $state<{sessionId:string;value:string}>();
+  let currentDraft = $derived(draftText && draftText.sessionId===projection?.sessionId?draftText.value:initialDraft);
+  let conversationRoot = $state<HTMLElement>();
+  const cards = $derived(projection?.chatExtensionCards??[]);
+  const cardById = $derived(new Map(cards.map(card=>['tori.extension-card:'+card.id,card])));
+  $effect.pre(()=>{
+    const session=projection?.sessionId;
+    const active=globalThis.document?.activeElement;
+    const focused=active?.closest<HTMLElement>('[data-chat-extension-card]')?.dataset.chatExtensionCard;
+    if(!session||!focused||!conversationRoot?.contains(active)||cardById.has('tori.extension-card:'+focused))return;
+    void tick().then(()=>{
+      if(projection?.sessionId!==session||active?.isConnected||globalThis.document.activeElement!==globalThis.document.body)return;
+      conversationRoot?.querySelector<HTMLElement>('textarea[aria-label="Message"], textarea, button:not(:disabled)')?.focus();
+    });
+  });
   let modelUnavailableAt = $state<string>();
   let oversizedAt = $state<string>();
   let resetSignal = $state<symbol>();
@@ -93,7 +113,10 @@
 
   function onStateChange(key: string, value: UiValue) {
     if (key === 'message' && typeof value === 'string') {
-      draftText = value;
+      if(projection?.sessionId&&value!==currentDraft){
+        draftText={sessionId:projection.sessionId,value};
+        onDraftChange?.(value);
+      }
       if(oversizedAt===scopeKey)oversizedAt=undefined;
     } else if (key === 'agentSelection' && typeof value === 'string' && value !== agentId &&
         !modelChanging && !selected?.projection.activeRunId && agents.some(item => item.id === value)) {
@@ -128,7 +151,8 @@
       : (modelChoice ? chosen?.id ?? 'Choose model again' : 'default'),
     modelVisible:!!(oneMessageModels?.models.length || modelChoice || unavailableConversationModel),
     modelEnabled:!!(onModelChoice && !selected?.projection.activeRunId && !modelChanging),
-    transcriptData: presentTrace(presentReplyThinking(selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',replyThinking),orderedRows),
+    transcriptData: presentChatExtensionCards(presentTrace(presentReplyThinking(selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',replyThinking),orderedRows),cards),
+    message:currentDraft,
     running: typeof selected?.projection.activeRunId === 'string' && selected.projection.activeRunId.length > 0,
     sendEnabled: !!(hostDispatch && agentId && selected?.projection.sessionId && !selected.projection.activeRunId &&
       (selected.projection.canSend || (modelChoice && selected.projection.canChooseModel)) && !pendingScopes.has(scopeKey)),
@@ -173,7 +197,9 @@
       }
       if (attempt !== undefined) {
         sendAttempts.delete(attempt);
-        if (intent.actionId === 'tori.conversation.send' && occurrence === scopeKey && intent.text === draftText.trim()) {
+        if (intent.actionId === 'tori.conversation.send' && occurrence === scopeKey && intent.text === currentDraft.trim()) {
+          draftText={sessionId:snapshot.sessionId,value:''};
+          onDraftChange?.('');
           resetSignal = Symbol('send-admitted');
         }
       }
@@ -191,7 +217,8 @@
   let editBusy=$state(false);
   const available=$derived(projection?.inlineVersions);
   function editActive(id:string){return editing?.id===id&&editing.sessionId===projection?.sessionId;}
-  setContext('vict.ai.transcript.activity-renderer@1',{get render(){return traceThinking;},accept:(activity:ConversationActivity)=>/:trace:\d+:thinking$/.test(activity.id)});
+  setContext('vict.ai.transcript.activity-renderer@1',{get render(){return activityBody;},
+    accept:(activity:ConversationActivity)=>cardById.has(activity.id)||/:trace:\d+:thinking$/.test(activity.id)});
   setContext('vict.ai.transcript.feed-tail@1',{get content(){return feedTail;}});
   setContext('vict.ai.transcript.user-message@1',{isEditing:editActive, get editor(){return userEditor;},get actions(){return userActions;}});
   async function changeVersion(messageId:string,operation:'save'|'previous'|'next'){
@@ -210,8 +237,16 @@
     // This leaf declares no navigation authority.
   }
 </script>
-{#snippet traceThinking(activity:ConversationActivity)}
-<TurnTraceThinking {activity} active={!!projection?.activeRunId && activity.id.startsWith(projection.activeRunId+':')}/>
+{#snippet activityBody(activity:ConversationActivity)}
+  {@const card=cardById.get(activity.id)}
+  {@const sessionId=projection?.sessionId}
+  {#if card&&sessionId}
+    {#key card.id}
+      <ChatExtensionCard {card} answer={onChatExtensionAnswer ? (answer)=>onChatExtensionAnswer!({sessionId,answer}) : undefined}/>
+    {/key}
+  {:else}
+    <TurnTraceThinking {activity} active={!!projection?.activeRunId && activity.id.startsWith(projection.activeRunId+':')}/>
+  {/if}
 {/snippet}
 
 {#if selected}
@@ -219,6 +254,7 @@
     {#if unavailableConversationModel}<p role="alert">The model saved for this chat is unavailable. Choose another model or use the workspace default. Your draft stays here.</p>{/if}
     {#if modelUnavailableAt===scopeKey}<p role="alert">That model is no longer available for this message. Your draft is still here. Choose a model again, or use your default.</p>{/if}
     {#if oversizedAt===scopeKey}<p role="alert">This message is too large to send. Your draft is unchanged. Split it into smaller messages.</p>{/if}
+    <div bind:this={conversationRoot} style="display:contents">
     <DocumentHost
       plan={selected.document.plan}
       localState={selected.document.localState}
@@ -232,6 +268,7 @@
       as="section"
       ariaLabel="Conversation"
     />
+    </div>
   {/key}
 {:else}
   <p role="status">Conversation is unavailable for the current release.</p>

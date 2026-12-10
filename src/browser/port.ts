@@ -20,6 +20,7 @@ export interface NativeConversationDocument {
 
 export interface NativeConversationProjection {
   readonly inlineVersions?:import('./inline-version-port').InlineVersionView;
+  readonly chatExtensionCards?:readonly import('../host/chat-extension-cards').ChatExtensionCardView[];
   readonly release: NativeConversationRelease;
   readonly sessionId: string;
   readonly revision: number;
@@ -98,6 +99,7 @@ export interface TurnSendRequest {
 export interface WorkspacePort {
   readonly stage02?:import('./stage02-port.ts').Stage02Port;
   inlineVersion?(input:import('./inline-version-port').InlineVersionCommand):Promise<void>;
+  chatExtensionAnswer?(request:{sessionId:string;answer:import('../host/chat-extension-cards').ChatExtensionAnswer}):Promise<boolean>;
   readonly archivedDeletion?:ArchivedDeletePort;
   readonly agentManagement?:import('./agent-management-port').AgentManagementPort;
   readonly instructions?: InstructionsPort;
