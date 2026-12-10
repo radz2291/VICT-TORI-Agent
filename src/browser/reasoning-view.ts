@@ -1,6 +1,6 @@
 import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts';
 
-export type ReplyThinking = {readonly displayKind:'reasoning'|'summary'; readonly text:string};
+export type ReplyThinking = {readonly displayKind:'reasoning'|'summary'; readonly text:string; readonly interrupted?:true};
 
 export type ReasoningView = {
   readonly turnId:string;
@@ -60,7 +60,7 @@ export function reconcileReasoning(
   if(!sameSession||!current||!run||current.turnId!==run.id)return;
   if(run.phase==='running')return current;
   const segment=current.segment;
-  if(run.phase==='completed'&&!current.unavailable&&segment?.text.trim()&&!segment.interrupted){
+  if(run.phase==='completed'&&!current.unavailable&&segment?.text.trim()&&(!segment.interrupted||segment.displayKind==='reasoning')){
     return {turnId:run.id,unavailable:false,segment:{...segment,running:false}};
   }
 }
@@ -78,7 +78,7 @@ export function presentReplyThinking(data:string, approved:ReadonlyMap<string,Re
       const id=message.id+':thinking';
       if(message.events?.some(event=>event.id===id))return message;
       changed=true;
-      return {...message,events:[{id,kind:'activity',activity:{id,title:detail.displayKind==='summary'?'Thinking summary':'Thinking',state:'completed',detail:detail.text}},
+      return {...message,events:[{id,kind:'activity',activity:{id,title:detail.displayKind==='summary'?'Thinking summary':detail.interrupted?'Thinking · partial':'Thinking',state:'completed',detail:detail.text}},
         ...(message.events??[{id:message.id+':answer',kind:'text',text:message.text}])]};
     });
     return changed?JSON.stringify({...value,messages}):data;

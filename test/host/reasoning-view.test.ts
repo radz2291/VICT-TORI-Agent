@@ -107,3 +107,17 @@ test('native Thinking stays attached after completion without widening Stop or f
   assert.equal(reconcileReasoning(state,true,{id:base.turnId,phase:'cancelled'}),undefined);
   assert.equal(reconcileReasoning(state,false,{id:base.turnId,phase:'completed'}),undefined);
 });
+test('an interrupted native segment remains visibly partial only if the answer completed',()=>{
+  const base={turnId:'turn',segmentId:'part'};
+  let state=acceptReasoning(undefined,base.turnId,{...base,kind:'start',displayKind:'reasoning'});
+  state=acceptReasoning(state,base.turnId,{...base,kind:'delta',text:'Already shown'});
+  state=acceptReasoning(state,base.turnId,{...base,kind:'end',outcome:'interrupted'});
+  const completed=reconcileReasoning(state,true,{id:base.turnId,phase:'completed'});
+  assert.equal(completed?.segment?.interrupted,true);
+  assert.equal(completed?.segment?.text,'Already shown');
+  const data=JSON.stringify({version:1,messages:[{id:'reply',role:'assistant',text:'Answer'}]});
+  const visible=JSON.parse(presentReplyThinking(data,new Map([['reply',completed!.segment!]])));
+  assert.equal(visible.messages[0].events[0].activity.title,'Thinking · partial');
+  for(const phase of ['failed','interrupted','cancelled'])
+    assert.equal(reconcileReasoning(state,true,{id:base.turnId,phase}),undefined);
+});

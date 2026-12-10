@@ -137,7 +137,7 @@
         if(replies.length===1){
           const id=replies[0]!.id;
           const existing=thinkingByChat.get(next.sessionId)??emptyThinking;
-          if(!existing.has(id))thinkingByChat=new Map(thinkingByChat).set(next.sessionId,new Map(existing).set(id,{displayKind:captured.segment.displayKind,text:captured.segment.text}));
+          if(!existing.has(id))thinkingByChat=new Map(thinkingByChat).set(next.sessionId,new Map(existing).set(id,{displayKind:captured.segment.displayKind,text:captured.segment.text,...(captured.segment.interrupted?{interrupted:true as const}:{})}));
         }
       }
       reasoning=next.run?.phase==='running'?captured:undefined;
