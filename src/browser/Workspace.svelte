@@ -23,7 +23,7 @@
   import { acceptReasoning, reconcileReasoning, replyThinkingOf, thinkingText, type ReasoningView, type ReplyThinking } from './reasoning-view';
   import type { NativeConversationDispatch, OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
 
-  let { port, sceneReview }: { port?: WorkspacePort; sceneReview?: Snippet<[sessionId: string]> } = $props();
+  let { port, sceneReview }: { port?: WorkspacePort; sceneReview?: Snippet<[sessionId: string, initialArtifactId?: string]> } = $props();
   let view = $state.raw<WorkspaceView>();
   let error = $state('');
   let nativeConversationRequired = $state(false);
@@ -135,7 +135,10 @@
   let openedEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
   let showActivity = $state(false);
   const sceneReviewHash = '#scene-review';
-  let showSceneReview = $state(typeof window !== 'undefined' && window.location.hash === sceneReviewHash);
+  const sceneBriefHash = '#scene-review-brief';
+  let wantSceneBrief = $state(typeof window !== 'undefined' && window.location.hash === sceneBriefHash);
+  let showSceneReview = $state(typeof window !== 'undefined' && [sceneReviewHash, sceneBriefHash].includes(window.location.hash));
+  let refreshSceneReference: (() => Promise<void>) | undefined;
   let sceneReviewSessionId = $derived(showSceneReview && sceneReview ? view?.sessionId : undefined);
   let stage02 = $derived(view?.stage02 ? port?.stage02 : undefined);
   let activityVisible = $derived(!!stage02 && showActivity);
@@ -143,19 +146,21 @@
   let workspaceHeading = $state<HTMLHeadingElement>();
   function leaveSceneReview() {
     showSceneReview = false;
-    if (window.location.hash === sceneReviewHash) {
+    wantSceneBrief = false;
+    if ([sceneReviewHash, sceneBriefHash].includes(window.location.hash)) {
       const url = new URL(window.location.href);
       url.hash = '';
       window.history.replaceState(window.history.state, '', url);
     }
   }
-  async function openSceneReview() {
-    if (!sceneReview || !view?.sessionId) return;
+  async function openSceneReview(brief = false) {
+    if (!sceneReview || !view?.sessionId || (brief && !view.sceneReviewArtifact)) return;
     showEnvironment = false;
     showActivity = false;
     showSceneReview = true;
+    wantSceneBrief = brief;
     const url = new URL(window.location.href);
-    url.hash = sceneReviewHash;
+    url.hash = brief ? sceneBriefHash : sceneReviewHash;
     window.history.replaceState(window.history.state, '', url);
     await tick();
     if (sceneReviewSessionId) workspaceHeading?.focus();
@@ -164,6 +169,7 @@
     backToChat();
     await tick();
     workspaceHeading?.focus();
+    await refreshSceneReference?.();
   }
   async function openActivity() {
     leaveSceneReview();
@@ -216,6 +222,19 @@
       if (next.nativeConversation !== undefined) nativeConversationRequired = true;
       view = next;
     };
+    refreshSceneReference = async () => {
+      const sessionId = view?.sessionId;
+      if (!sessionId) return;
+      try {
+        const next = await port.read();
+        if (!mounted || disconnected || !view || next.sessionId !== sessionId || view.sessionId !== sessionId) return;
+        if (next.revision === view.revision && (next.stage02Epoch ?? 0) === (view.stage02Epoch ?? 0)) {
+          // The workspace and brief revisions are independent. Copy only the
+          // freshly scoped reference when the workspace snapshot itself did not change.
+          view = { ...view, sceneReviewArtifact: next.sceneReviewArtifact };
+        } else accept(next);
+      } catch { /* Chat remains available through the existing subscribed projection. */ }
+    };
     const fail = () => { if (mounted && !disconnected && !view) error = 'Could not open your private workspace.'; };
     let unsubscribe: (() => void) | undefined;
     try {
@@ -232,7 +251,7 @@
       });
       void port.read().then(accept, fail);
     } catch { fail(); }
-    return () => { mounted = false; unsubscribe?.(); };
+    return () => { mounted = false; refreshSceneReference = undefined; unsubscribe?.(); };
   });
   async function request(action: () => Promise<void>, failure: string) {
     if (pending) return;
@@ -331,7 +350,7 @@
         </nav>
       {/if}
       <div class="sidebar-bottom">
-        {#if sceneReview && view?.sessionId}<Button.Root type="button" class="settings-link" aria-pressed={!!sceneReviewSessionId} onclick={openSceneReview}>Scene Review</Button.Root>{/if}
+        {#if sceneReview && view?.sessionId}<Button.Root type="button" class="settings-link" aria-pressed={!!sceneReviewSessionId} onclick={() => openSceneReview()}>Scene Review</Button.Root>{/if}
         {#if stage02}<Button.Root type="button" class="settings-link" aria-pressed={activityVisible} onclick={openActivity}><ActivityIcon size={16} aria-hidden="true" /> Activity</Button.Root>{/if}
         {#if hasSettings}<Button.Root type="button" class="settings-link" aria-pressed={showEnvironment} onclick={openEnvironment}><SettingsIcon size={16} aria-hidden="true" /> Settings</Button.Root>{/if}
         {#if view?.qualificationMode}<small>Local preview</small>{/if}
@@ -365,7 +384,7 @@
               <Button.Root type="button" class="top-settings only-mobile archived-chats" aria-label="Archived chats" title="Archived chats" onclick={openArchived}><ArchiveIcon size={16} aria-hidden="true" /></Button.Root>
             {/if}
             {#if sceneReview && view.sessionId && !sceneReviewSessionId}
-              <Button.Root type="button" class="top-settings only-mobile" onclick={openSceneReview}>Scene Review</Button.Root>
+              <Button.Root type="button" class="top-settings only-mobile" onclick={() => openSceneReview()}>Scene Review</Button.Root>
             {/if}
             {#if stage02 && !activityVisible && !sceneReviewSessionId}
               <Button.Root type="button" class="top-settings only-mobile" aria-label="Open activity" title="Activity" onclick={openActivity}><ActivityIcon size={16} aria-hidden="true" /></Button.Root>
@@ -402,9 +421,14 @@
           <div class="settings-page"><Stage02Activity port={stage02} /></div>
         {/if}
         {#if sceneReview && sceneReviewSessionId}
-          {@render sceneReview(sceneReviewSessionId)}
+          {@render sceneReview(sceneReviewSessionId, wantSceneBrief ? view.sceneReviewArtifact?.id : undefined)}
         {:else}
         <div class="chat-page" class:setup-required={setupRequired} class:chat-empty={!view.messages.length} hidden={showSecondary}>
+          {#if sceneReview && view.sceneReviewArtifact && !showSecondary}
+            <div class="chat-brief-link">
+              <Button.Root type="button" onclick={() => openSceneReview(true)}>Open revision brief</Button.Root>
+            </div>
+          {/if}
           {#if !nativeConversationRequired && (view.agents.length > 1 || agentUnavailable)}
             <div class="agent-controls">
               <Select.Root type="single" value={agent?.id ?? ''} onValueChange={(id) => select('agent', id)} disabled={pending || (view.responderRevision!==undefined && running)}>
@@ -556,6 +580,7 @@
 </ControlScope>
 
 <style>
+  .chat-brief-link { display: flex; padding: .45rem .9rem 0; }
   .archived-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.35rem}
   .conversation-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.2rem}
   .conversation-row :global(.chat-actions-trigger){margin-inline-end:.15rem}

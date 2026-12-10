@@ -157,6 +157,7 @@ function readJson(req: IncomingMessage, limit: number): Promise<JsonBody> {
 }
 
 export interface LocalWorkspacePort extends WorkspacePort {
+  currentSessionId?():string|null|Promise<string|null>;
   refreshAfterSettingsChange?():void;
   /** Presence makes native Send/Stop the only permitted HTTP turn path. */
   dispatchInstalledConversation?(request: NativeConversationRequest): Promise<boolean>;
@@ -283,14 +284,38 @@ export async function startLocalWorkspaceServer(options: {
     if (!session) { respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return; }
     const port = session.port;
     const advertiseStage02=(view:WorkspaceView):WorkspaceView=>options.stage02?{...view,stage02:true}:view;
-    if(raw===sceneReviewEndpoint){
+    if(raw===sceneReviewEndpoint||raw.startsWith(sceneReviewEndpoint+'/artifact?')||
+      raw.startsWith(sceneReviewEndpoint+'/artifact/changes?')){
+      const artifactRead=raw!==sceneReviewEndpoint;
       const scene=options.sceneReview;
       if(!scene){respond(res,404,{error:'NOT_FOUND'});return;}
-      if(req.method!=='GET'&&req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      if((artifactRead&&req.method!=='GET')||(!artifactRead&&req.method!=='GET'&&req.method!=='POST')){
+        res.setHeader('Allow',artifactRead?'GET':'GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;
+      }
       try {
         if(req.method==='GET'){
-          const view=await port.read();
-          const result=view.sessionId&&await scene.read(view.sessionId);
+          const selected=port.currentSessionId?await port.currentSessionId():(await port.read()).sessionId;
+          if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+          if(artifactRead){
+            if(!selected){respond(res,403,{ok:false,code:'ARTIFACT_DENIED'});return;}
+            const url=new URL(raw,origin);
+            const changes=url.pathname.endsWith('/changes');
+            const allowedKey=changes?'cursor':'revision';
+            const artifactId=url.searchParams.get('artifactId');
+            const rawNumber=url.searchParams.get(allowedKey);
+            const number=rawNumber===null?undefined:Number(rawNumber);
+            if(!localId(artifactId)||url.searchParams.size!==1+Number(rawNumber!==null)||
+              (changes&&rawNumber===null)||(rawNumber!==null&&(!/^[0-9]{1,16}$/.test(rawNumber)||
+                !Number.isSafeInteger(number)||(!changes&&number===0)))){
+              respond(res,400,{ok:false,code:'ARTIFACT_INVALID'});return;
+            }
+            const output=changes?await scene.readChanges(selected,artifactId,number!):
+              await scene.readArtifact(selected,artifactId,number);
+            respond(res,output.ok?200:{ARTIFACT_INVALID:400,ARTIFACT_DENIED:404,ARTIFACT_UNAVAILABLE:503,
+              ARTIFACT_CONFLICT:409,ARTIFACT_REQUEST_CONFLICT:409}[output.code],output);
+            return;
+          }
+          const result=selected&&await scene.read(selected);
           if(!result){respond(res,503,{error:'UNAVAILABLE'});return;}
           respond(res,200,result);return;
         }
@@ -302,13 +327,15 @@ export async function startLocalWorkspaceServer(options: {
         if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
         const command=parsed.kind==='valid'&&parseSceneReviewPreviewCommand(parsed.value);
         if(!command){respond(res,400,{ok:false,code:'INVALID_INPUT'});return;}
-        const {sessionId}=await port.read();
+        const sessionId=port.currentSessionId?await port.currentSessionId():(await port.read()).sessionId;
         if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
         if(!sessionId){respond(res,403,{ok:false,code:'DENIED'});return;}
         const result=await scene.dispatch(sessionId,command);
         if(result.ok){respond(res,200,result);return;}
         respond(res,{INVALID_INPUT:400,DENIED:403,UNAVAILABLE:503,BUSY:423,STALE_QUESTION:409,
-          EXPIRED:410,QUESTION_CLOSED:409,NOT_FOUND:404,REQUEST_CONFLICT:409,STALE_RELEASE:409}[result.code],result);
+          EXPIRED:410,QUESTION_CLOSED:409,NOT_FOUND:404,REQUEST_CONFLICT:409,STALE_RELEASE:409,NOT_ACTIVE:409,
+          ARTIFACT_INVALID:400,ARTIFACT_DENIED:404,ARTIFACT_UNAVAILABLE:503,
+          ARTIFACT_CONFLICT:409,ARTIFACT_REQUEST_CONFLICT:409}[result.code],result);
       } catch {respond(res,503,{error:'UNAVAILABLE'});}
       return;
     }

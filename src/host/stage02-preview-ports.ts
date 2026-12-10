@@ -44,6 +44,7 @@ export function createStage02PreviewPorts(){
       ):Promise<void>{await ensureCurrent();const outcome=call(target);if(!outcome)throw new Stage02Error('UNAVAILABLE');await outcome;}
       return {
         read,
+        async currentSessionId(){await ensureCurrent();return target.currentSessionId?target.currentSessionId():(await target.read()).sessionId;},
         subscribe(next){
           listener=next;
           subscriptions.add(session);

@@ -5,9 +5,9 @@
   let { port }: { port: WorkspacePort } = $props();
 </script>
 
-{#snippet sceneReview(sessionId: string)}
+{#snippet sceneReview(sessionId: string, initialArtifactId?: string)}
   {#key sessionId}
-    <SceneReviewConnection {sessionId} />
+    <SceneReviewConnection {sessionId} {initialArtifactId} />
   {/key}
 {/snippet}
 

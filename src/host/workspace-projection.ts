@@ -76,7 +76,9 @@ export interface WorkspaceModelSelection {
 }
 
 /** Bounded app projection over authoritative VICT run and conversation ports. */
-export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:WorkspaceView['qualificationMode'];installedConversation?:InstalledConversationBinding;modelSelection?:WorkspaceModelSelection}={}){
+export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:WorkspaceView['qualificationMode'];installedConversation?:InstalledConversationBinding;modelSelection?:WorkspaceModelSelection;
+  sceneReviewArtifact?:(sessionId:string)=>Promise<Readonly<{id:string;title:string;revision:number}>|undefined>;
+}={}){
   const runs=new Map<string,Run>();
   const starting=new Set<string>();
   const managing=new Set<string>();
@@ -91,6 +93,11 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
   runtime.orderedTrace?.subscribe(changed);
   function createPort(_browserSessionId:string):LocalWorkspacePort {
     let selected=runtime.sessions()[0]?.id??null;
+    function currentSessionId():string|null {
+      const sessions=runtime.sessions();
+      if(runtime.chatMetadata&&!sessions.some(session=>session.id===selected))selected=sessions[0]?.id??null;
+      return sessions.find(session=>session.id===selected)?.id??null;
+    }
     async function read():Promise<WorkspaceView>{
       const rev=revision;
       const modelSelection=opts.modelSelection?.view();
@@ -116,8 +123,10 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const messages=running?[...history,run.user,...draft]:history;
       const document=opts.installedConversation?.current();
       const inline=id!==null&&!busyChat(id)&&runtime.inlineVersions&&opts.installedConversation?.dispatchInline?await runtime.inlineVersions.project(id,history):undefined;
+      const sceneReviewArtifact=id!==null&&await opts.sceneReviewArtifact?.(id);
       return {
         revision:rev,
+        ...(sceneReviewArtifact&&currentSessionId()===id?{sceneReviewArtifact}:{}),
         ...(modelSelection?{modelSelection}:{}),
         ...(oneMessageModels?{oneMessageModels}:{}),
         ...(opts.installedConversation?{nativeConversation:{
@@ -226,7 +235,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         return run.turn.turnId;
       }
     return {
-      read,
+      read,currentSessionId,
       refreshAfterSettingsChange:changed,
       ...(runtime.inlineVersions&&opts.installedConversation?.dispatchInline?{async inlineVersion(input:InlineVersionCommand){
         const id=selected,binding=opts.installedConversation!;

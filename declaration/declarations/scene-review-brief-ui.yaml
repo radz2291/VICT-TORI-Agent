@@ -1,0 +1,218 @@
+id: scene-review-brief-ui
+routes:
+  - id: scene-review-brief
+    path: /scene-review/brief
+    screenId: scene-review-brief
+screens:
+  - id: scene-review-brief
+    title: Revision brief
+    uiDocument:
+      documentId: tori.scene-review.brief
+      revision: "1"
+viewFields:
+  toriBriefArtifactId: string
+  toriBriefBaseRevision: number
+  toriBriefVersionOptions: array
+  toriBriefSelectedContent: string
+  toriBriefSelectedHeading: string
+purposes:
+  screen:scene-review-brief: Inspect immutable versions, edit from a reviewed base, and opt in to committed update notices.
+documents:
+  - schema: vict.ui-document@1
+    id: tori.scene-review.brief
+    revision: "1"
+    root: brief-panel
+    nodes:
+      brief-panel:
+        id: brief-panel
+        kind: element
+        tag: div
+        classes: [tori-brief-layout]
+        children: [brief-edit, brief-history, brief-observe]
+      brief-edit:
+        id: brief-edit
+        kind: element
+        tag: form
+        classes: [tori-brief-edit]
+        attributes:
+          aria-label: Edit revision brief
+        interactions:
+          - on: submit
+            action: invokeAction
+            actionId: tori.scene-artifact.save
+            input:
+              artifactId:
+                type: ref
+                path: view.toriBriefArtifactId
+              baseRevision:
+                type: ref
+                path: view.toriBriefBaseRevision
+              content:
+                type: ref
+                path: state.draftContent
+        children: [brief-content-label, brief-content, brief-save]
+      brief-content-label:
+        id: brief-content-label
+        kind: element
+        tag: label
+        attributes:
+          for: tori-brief-content
+        children: [brief-content-label-text]
+      brief-content-label-text:
+        id: brief-content-label-text
+        kind: text
+        content:
+          type: literal
+          value: Brief text
+      brief-content:
+        id: brief-content
+        kind: element
+        tag: textarea
+        classes: [vict-textarea]
+        attributes:
+          id: tori-brief-content
+          name: content
+          rows: "7"
+          required:
+            type: literal
+            value: true
+          disabled:
+            type: ref
+            path: state.actionsDisabled
+          value:
+            type: ref
+            path: state.draftContent
+        interactions:
+          - on: change
+            action: setState
+            key: draftContent
+            value:
+              type: ref
+              path: state.draftContent
+        children: []
+      brief-save:
+        id: brief-save
+        kind: element
+        tag: button
+        classes: [vict-button]
+        attributes:
+          type: submit
+          disabled:
+            type: ref
+            path: state.saveDisabled
+        children: [brief-save-text]
+      brief-save-text:
+        id: brief-save-text
+        kind: text
+        content:
+          type: literal
+          value: Save revision
+      brief-history:
+        id: brief-history
+        kind: element
+        tag: section
+        classes: [tori-brief-history]
+        attributes:
+          aria-label: Revision history
+        children: [brief-versions, brief-version-heading, brief-version-content]
+      brief-versions:
+        id: brief-versions
+        kind: component
+        definitionId: vict.catalog.radio-group
+        revision: "1"
+        props:
+          label:
+            type: literal
+            value: Revision history
+          options:
+            type: ref
+            path: view.toriBriefVersionOptions
+          value:
+            type: ref
+            path: state.selectedVersion
+          disabled:
+            type: ref
+            path: state.actionsDisabled
+        outputs:
+          valueChange:
+            setState:
+              key: selectedVersion
+      brief-version-heading:
+        id: brief-version-heading
+        kind: element
+        tag: h3
+        children: [brief-version-heading-text]
+      brief-version-heading-text:
+        id: brief-version-heading-text
+        kind: text
+        content:
+          type: expression
+          expression:
+            type: ref
+            path: view.toriBriefSelectedHeading
+      brief-version-content:
+        id: brief-version-content
+        kind: element
+        tag: p
+        classes: [tori-brief-revision]
+        children: [brief-version-text]
+      brief-version-text:
+        id: brief-version-text
+        kind: text
+        content:
+          type: expression
+          expression:
+            type: ref
+            path: view.toriBriefSelectedContent
+      brief-observe:
+        id: brief-observe
+        kind: component
+        definitionId: vict.catalog.switch
+        revision: "1"
+        props:
+          label:
+            type: literal
+            value: Watch committed revisions
+          checked:
+            type: ref
+            path: state.observing
+          disabled:
+            type: ref
+            path: state.actionsDisabled
+        outputs:
+          checkedChange:
+            invokeAction:
+              actionId: tori.scene-artifact.observe
+              input:
+                artifactId:
+                  type: ref
+                  path: view.toriBriefArtifactId
+                enabled:
+                  type: ref
+                  path: $output
+    localState:
+      draftContent:
+        key: draftContent
+        type: string
+        initial: ""
+      selectedVersion:
+        key: selectedVersion
+        type: string
+        initial: ""
+      observing:
+        key: observing
+        type: boolean
+        initial: false
+      actionsDisabled:
+        key: actionsDisabled
+        type: boolean
+        initial: true
+      saveDisabled:
+        key: saveDisabled
+        type: boolean
+        initial: true
+    conditions: {}
+    componentDefinitions: {}
+    styleSources: {}
+    tokens: {}
+    assets: {}

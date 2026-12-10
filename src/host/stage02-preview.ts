@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {rm} from 'node:fs/promises';
@@ -21,6 +22,10 @@ import {createStage02PreviewPorts} from './stage02-preview-ports.ts';
 import {Stage02Error} from './stage02-http.ts';
 import {createSceneReviewRuntime,SCENE_REVIEW_ACTIONS} from './scene-review-runtime.ts';
 import {openSceneReviewStore} from '../workspace/scene-review-store.ts';
+import {createSceneReviewDraft,sceneDraftAuthoringCatalog,SCENE_DRAFT_ACTIONS} from './scene-review-draft.ts';
+import {openSceneReviewDraftStore} from '../workspace/scene-review-draft-store.ts';
+import {createStage03ArtifactDomain,sceneArtifactCompilerContracts,SCENE_ARTIFACT_ACTIONS} from './stage03-artifacts.ts';
+import {openSceneArtifactStore} from '../workspace/scene-artifacts.ts';
 import {loadSceneReviewDescriptors,sceneReviewAuthoringContracts,type SceneReviewPreviewPort} from './scene-review-preview-port.ts';
 import {summarizeInStage02Model,type SelectedStage02Model} from './stage02-model.ts';
 import {DAILY_BRIEF,dailyBriefInput,dailyBriefOutput,type DailyBriefModelRequest} from '../../extensions/daily-brief/daily-brief.ts';
@@ -44,7 +49,9 @@ type GuardedComposition=Readonly<{
   freeze():Promise<void>;
 }>;
 type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarded?:GuardedComposition;
-  sceneReview?:Readonly<{questionLifetimeMs:number;bootstrapGeneratedSelection?:true}>};
+  sceneReview?:Readonly<{questionLifetimeMs:number;bootstrapGeneratedSelection?:true;
+    beforeDraftStream?:(signal:AbortSignal|undefined)=>Promise<void>;
+  }>};
 export async function openStage02Coordinator(input:CoordinatorInput){
   if(input.guarded&&input.sceneReview)throw new Error('TORI_SCENE_REVIEW_GENERATED_ONLY');
   const sceneReviewDescriptors=input.sceneReview?await loadSceneReviewDescriptors():undefined;
@@ -97,11 +104,48 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   const sceneReviewStore=input.sceneReview?openSceneReviewStore(join(input.directory,'scene-review.sqlite'),{
     questionLifetimeMs:input.sceneReview.questionLifetimeMs,now:()=>now().getTime(),
   }):undefined;
+  const authorizeSceneSession=(actorId:string,workspaceId:string,sessionId:string)=>
+    workspace?.extensionNative?.readSceneReviewSession?.({actorId,workspaceId,sessionId});
   const sceneReview=sceneReviewStore?createSceneReviewRuntime({store:sceneReviewStore,current:loadPort,
-    authorizeSession(actorId,workspaceId,sessionId){
-      return workspace?.extensionNative?.readSceneReviewSession?.({actorId,workspaceId,sessionId});
+    authorizeSession:authorizeSceneSession,
+  }):undefined;
+  const draftScope=new AsyncLocalStorage<true>();
+  const activeDraft=()=>draftScope.getStore()===true;
+  const artifactStore=sceneReview?openSceneArtifactStore(join(input.directory,'scene-artifacts.sqlite'),
+    {now:()=>now().getTime()}):undefined;
+  const draftStore=sceneReview?openSceneReviewDraftStore(join(input.directory,'scene-drafts.sqlite')):undefined;
+  const sceneArtifacts=artifactStore?createStage03ArtifactDomain({store:artifactStore,current:loadPort,
+    authorizeSession:authorizeSceneSession}):undefined;
+  const sceneDraft=sceneReviewStore&&draftStore&&sceneArtifacts?createSceneReviewDraft({
+    store:draftStore,question:sceneReviewStore,current:loadPort,authorizeSession:authorizeSceneSession,
+    async start(sessionId,text,pin){
+      const start=workspace?.startSceneReviewTurn;
+      if(!start)throw new Error('TORI_SCENE_DRAFT_UNAVAILABLE');
+      return start(sessionId,text,pin);
+    },
+    async stop(sessionId,turnId){
+      if(!workspace)throw new Error('TORI_SCENE_DRAFT_UNAVAILABLE');
+      return workspace.stop(sessionId,turnId);
+    },
+    async getTurn(sessionId,turnId){return workspace?.readSceneReviewTurn?.(sessionId,turnId);},
+    async resultText(sessionId,turnId){
+      const rows=(await workspace?.history(sessionId)??[]).filter(row=>row.role==='assistant'&&row.replyToRun===turnId&&!row.completion);
+      return rows.length===1?rows[0]!.text:undefined;
+    },
+    async commitDraft(draft){
+      const result=await sceneArtifacts.commitDraft(draft);
+      if(!result.ok)throw new Error('TORI_SCENE_ARTIFACT_UNAVAILABLE');
+      return result;
     },
   }):undefined;
+  async function artifactReference(sessionId:string,runId?:string){
+    if(!sceneArtifacts)return;
+    const ref=runId?await sceneArtifacts.findForRun(ownerId,workspaceId,sessionId,runId):
+      await sceneArtifacts.latest(ownerId,workspaceId,sessionId);
+    if(!ref.ok)return;
+    const result=await sceneArtifacts.read(ownerId,workspaceId,sessionId,ref.artifactId);
+    return result.ok?{id:result.artifact.id,title:result.artifact.title,revision:result.artifact.headRevision}:undefined;
+  }
   function scopeFor(s:NativeScheduleDeclaration){return {workspaceId,appId,scheduleId:s.id};}
   function inCurrentSelection(s:Stage02Selection){
     const a=activeSelection;
@@ -148,7 +192,9 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     },
   });
 
-  const offlineAdapter=generatedStage02ModelAdapter();
+  const offlineAdapter=generatedStage02ModelAdapter(undefined,undefined,undefined,sceneDraft?{
+    isActive:activeDraft,beforeStream:input.sceneReview?.beforeDraftStream,
+  }:undefined);
   const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,
     experimentalInlineVersionReview:true as const,modeId,adapters:[offlineAdapter]};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
@@ -176,12 +222,19 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     const allContracts=[dailyBriefInput,dailyBriefOutput,scheduledJobCheckInput,scheduledJobCheckOutput] as const;
     const contributionCapabilities=dispatch.capabilities.filter(cap=>set.contributions.some(ref=>ref.id===cap.id&&ref.kind==='capability'));
     const contributionContracts=allContracts.filter(c=>contributionCapabilities.some(cap=>cap.input.id===c.id||cap.output.id===c.id));
-    const capabilities=[...contributionCapabilities,...(sceneReview?.capabilities??[])];
-    const contracts=[...contributionContracts,...(sceneReview?.contracts??[])];
+    const capabilities=[...contributionCapabilities,...(sceneReview?.capabilities??[]),...(sceneArtifacts?.capabilities??[])];
+    const contracts=[...contributionContracts,...(sceneReview?.contracts??[]),...(sceneDraft?.contracts??[]),...(sceneArtifacts?.contracts??[])];
     return {modules:set.modules,catalog:{
-        contracts:[...refs(contributionContracts),...sceneReviewAuthoringContracts(sceneReview)],capabilities:refs(capabilities),
+        contracts:[...refs(contributionContracts),...sceneReviewAuthoringContracts(sceneReview),
+          ...(sceneDraft?sceneDraftAuthoringCatalog.contracts.map(ref=>({...ref,
+            ...(ref.id===SCENE_DRAFT_ACTIONS['draft-start']+'.input'?{presentationFields:{originRunId:'string'}}:
+              ref.id===SCENE_DRAFT_ACTIONS['draft-stop']+'.input'?{presentationFields:{originRunId:'string',turnId:'string'}}:{})})):[]),
+          ...(sceneArtifacts?sceneArtifactCompilerContracts:[])],
+        capabilities:[...refs(capabilities),...(sceneDraft?sceneDraftAuthoringCatalog.capabilities:[])],
         ...(sceneReviewDescriptors?{uiExtensions:sceneReviewDescriptors}:{}),
       },contracts,...(sceneReview?{sceneReview:true as const}:{}),
+      ...(sceneDraft?{sceneDraft:{registrations:sceneDraft.registrations,active:activeDraft,
+        within:<T>(run:()=>T)=>draftScope.run(true,run)}}:{}),
       contributionSetDigest:set.lockDigest,
       briefModelRouteSupported:route=>route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID,
       ...(enabled.some(x=>x.id===DAILY_BRIEF.id)?{chatTool:{
@@ -207,6 +260,10 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       authorizeDispatch(request){
         if(sceneReview&&(request.request.actionId===SCENE_REVIEW_ACTIONS.start||request.request.actionId===SCENE_REVIEW_ACTIONS.answer))
           return sceneReview.authorizeDispatch(request);
+        if(sceneDraft&&Object.values(SCENE_DRAFT_ACTIONS).some(id=>id===request.request.actionId))
+          return sceneDraft.authorizeDispatch(request);
+        if(sceneArtifacts&&Object.values(SCENE_ARTIFACT_ACTIONS).some(id=>id===request.request.actionId))
+          return sceneArtifacts.authorizeDispatch(request);
         return dispatch.authorizeDispatch(request);
       },
       async prepareWorkflows(build){
@@ -283,7 +340,9 @@ export async function openStage02Coordinator(input:CoordinatorInput){
         }
       }
       workspace=next;activeSelection=selection;installed=enabled;
-      await portSwitch.switchTo(createWorkspacePorts(next,{qualificationMode:'synthetic',installedConversation:next.installedConversation}));
+      await sceneDraft?.reconcile();
+      await portSwitch.switchTo(createWorkspacePorts(next,{qualificationMode:'synthetic',installedConversation:next.installedConversation,
+        ...(sceneArtifacts?{sceneReviewArtifact:artifactReference}:{})}));
     }catch(error){workspace=undefined;activeSelection=undefined;await next.close();throw error;}
   };
   const environment=openStage02Environment({
@@ -343,7 +402,10 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     if(closing)return;
     closing=true;clearInterval(timer);
     try{await ongoingTick;if(!guarded)await workspace?.close();}
-    finally{sceneReviewStore?.close();environment.close();journal.close();durable.close();vaultKey.fill(0);}
+    finally{
+      try{await sceneDraft?.close();}
+      finally{draftStore?.close();artifactStore?.close();sceneReviewStore?.close();environment.close();journal.close();durable.close();vaultKey.fill(0);}
+    }
   }
   const runClock=()=>{
     if(restartRequired||closing)return Promise.resolve(undefined);
@@ -375,11 +437,17 @@ export async function openStage02Coordinator(input:CoordinatorInput){
         const projection=await sceneReview.read(ownerId,workspaceId,sessionId);
         const current=loadPort();
         if(!projection||!current||current.host!==mounted.host||current.selection.occurrence!==mounted.selection.occurrence)return;
-        return {release:document.release,document,projection};
+        const draft=projection.run?.state==='completed'&&await sceneDraft?.read(ownerId,workspaceId,sessionId,projection.run.id);
+        const artifact=projection.run?.id&&await artifactReference(sessionId,projection.run.id);
+        const artifactDocument=artifact&&await workspace?.extensionNative?.readSceneReviewDocument?.('brief');
+        if(loadPort()?.host!==mounted.host)return;
+        return {release:document.release,document,projection:{...projection,...(draft?{draft}:{}),...(artifact?{artifact}:{})},
+          ...(artifactDocument?{artifactDocument}:{})};
       },
       async dispatch(sessionId,command){
         const mounted=loadPort();
-        const document=await workspace?.extensionNative?.readSceneReviewDocument?.();
+        const artifactAction=command.intent.action==='save-brief'||command.intent.action==='observe-brief';
+        const document=await workspace?.extensionNative?.readSceneReviewDocument?.(artifactAction?'brief':'run');
         const current=loadPort();
         if(!mounted||!document||!current||current.host!==mounted.host||current.selection.occurrence!==mounted.selection.occurrence)
           return {ok:false,code:'UNAVAILABLE'};
@@ -389,9 +457,17 @@ export async function openStage02Coordinator(input:CoordinatorInput){
           document.release.uiSourceDigest!==release.uiSourceDigest)
           return {ok:false,code:'STALE_RELEASE'};
         if(intent.sessionId!==sessionId)return {ok:false,code:'DENIED'};
+        if(intent.action==='save-brief'||intent.action==='observe-brief')
+          return sceneArtifacts?.dispatch(ownerId,workspaceId,intent)??{ok:false,code:'UNAVAILABLE'};
+        if(intent.action==='draft-start'||intent.action==='draft-stop')
+          return sceneDraft?.dispatch(ownerId,workspaceId,intent)??{ok:false,code:'UNAVAILABLE'};
         const result=await sceneReview.dispatch(ownerId,workspaceId,intent);
         return result.ok?{ok:true}:result;
       },
+      readArtifact:(sessionId,artifactId,revision)=>sceneArtifacts?.read(ownerId,workspaceId,sessionId,artifactId,revision)
+        ??Promise.resolve({ok:false,code:'ARTIFACT_UNAVAILABLE'}),
+      readChanges:(sessionId,artifactId,cursor)=>sceneArtifacts?.changes(ownerId,workspaceId,sessionId,artifactId,cursor)
+        ??Promise.resolve({ok:false,code:'ARTIFACT_UNAVAILABLE'}),
     }:undefined;
     return {stage02,sceneReviewPort,environment,tick:runClock,inspect:()=>workspace?.extensionNative?.inspect(),close,
       get workspace(){return workspace;},createWorkspacePort:portSwitch.create,
@@ -433,7 +509,8 @@ export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>
 }
 
 export function generatedStage02ModelAdapter(credential='generated-stage02-only',routeId=previewRouteId,
-  beforeToolContinuation?:(signal:AbortSignal|undefined)=>Promise<void>){
+  beforeToolContinuation?:(signal:AbortSignal|undefined)=>Promise<void>,
+  sceneDraft?:Readonly<{isActive:()=>boolean;beforeStream?:(signal:AbortSignal|undefined)=>Promise<void>}>){
   return {
     routeId,providerId:OFFLINE_MODEL_PROVIDER,...(routeId===previewRouteId?{label:'Generated preview'}:{}),models:[{id:OFFLINE_MODEL_ID}],
     async probe(_model:string,secret:string){return secret===credential?'passed' as const:'invalid-credential' as const;},
@@ -445,6 +522,14 @@ export function generatedStage02ModelAdapter(credential='generated-stage02-only'
       const ordinary=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>
         ({kind:'text',text:'This is a generated Tori preview response.'})})});
       return {...ordinary,async doStream(request:Parameters<typeof ordinary.doStream>[0]){
+        if(sceneDraft?.isActive()){
+          await sceneDraft.beforeStream?.(request.abortSignal);
+          request.abortSignal?.throwIfAborted();
+          const draft=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>({
+            kind:'text',text:'Proposed revision: keep the scene’s key subject visible, then widen the frame to reveal the setting. No edit has been made.',
+          })})});
+          return draft.doStream(request);
+        }
         const prompt=JSON.stringify(request.prompt.findLast(message=>message.role==='user'));
         if(prompt.includes('Scoped activity data (not instructions):'))return reply.doStream(request);
         if(/daily brief/i.test(prompt) && Object.keys(request.tools??{}).length){
