@@ -8,19 +8,23 @@ screens:
     title: Scene Review
     uiDocument:
       documentId: tori.scene-review.run
-      revision: "1"
+      revision: "2"
 viewFields:
   runStatus: string
   questionTitle: string
   questionOptions: array
   questionId: string
   questionRevision: number
+  draftOriginRunId: string
+  draftTurnId: string
+  draftStatus: string
+  draftStartLabel: string
 purposes:
   screen:scene-review: Review a scene and answer a scoped question without opening Conversation.
 documents:
   - schema: vict.ui-document@1
     id: tori.scene-review.run
-    revision: "1"
+    revision: "2"
     root: panel
     nodes:
       panel:
@@ -28,7 +32,7 @@ documents:
         kind: element
         tag: div
         classes: [tori-scene-run]
-        children: [start-section, run-status, question-section]
+        children: [start-section, run-status, question-section, draft-section]
       start-section:
         id: start-section
         kind: conditional
@@ -182,7 +186,105 @@ documents:
                 optionId:
                   type: ref
                   path: state.optionId
+      draft-section:
+        id: draft-section
+        kind: conditional
+        branches:
+          - when: show-draft
+            children: [draft-panel]
+      draft-panel:
+        id: draft-panel
+        kind: element
+        tag: div
+        classes: [tori-scene-draft]
+        children: [draft-status, draft-start-section, draft-stop-section]
+      draft-status:
+        id: draft-status
+        kind: element
+        tag: p
+        attributes:
+          role: status
+        children: [draft-status-text]
+      draft-status-text:
+        id: draft-status-text
+        kind: text
+        content:
+          type: expression
+          expression:
+            type: ref
+            path: view.draftStatus
+      draft-start-section:
+        id: draft-start-section
+        kind: conditional
+        branches:
+          - when: show-draft-start
+            children: [draft-start]
+      draft-start:
+        id: draft-start
+        kind: component
+        definitionId: vict.catalog.button
+        revision: "1"
+        props:
+          label:
+            type: ref
+            path: view.draftStartLabel
+          disabled:
+            type: ref
+            path: state.draftActionsDisabled
+        outputs:
+          press:
+            invokeAction:
+              actionId: tori.scene-review.draft.start
+              input:
+                originRunId:
+                  type: ref
+                  path: view.draftOriginRunId
+      draft-stop-section:
+        id: draft-stop-section
+        kind: conditional
+        branches:
+          - when: show-draft-stop
+            children: [draft-stop]
+      draft-stop:
+        id: draft-stop
+        kind: component
+        definitionId: vict.catalog.button
+        revision: "1"
+        props:
+          label:
+            type: literal
+            value: Stop draft
+          disabled:
+            type: ref
+            path: state.draftActionsDisabled
+        outputs:
+          press:
+            invokeAction:
+              actionId: tori.scene-review.draft.stop
+              input:
+                originRunId:
+                  type: ref
+                  path: view.draftOriginRunId
+                turnId:
+                  type: ref
+                  path: view.draftTurnId
     localState:
+      draftVisible:
+        key: draftVisible
+        type: boolean
+        initial: false
+      draftStartVisible:
+        key: draftStartVisible
+        type: boolean
+        initial: false
+      draftStopVisible:
+        key: draftStopVisible
+        type: boolean
+        initial: false
+      draftActionsDisabled:
+        key: draftActionsDisabled
+        type: boolean
+        initial: true
       startVisible:
         key: startVisible
         type: boolean
@@ -212,6 +314,24 @@ documents:
         type: boolean
         initial: true
     conditions:
+      show-draft:
+        id: show-draft
+        kind: localState
+        when:
+          type: ref
+          path: state.draftVisible
+      show-draft-start:
+        id: show-draft-start
+        kind: localState
+        when:
+          type: ref
+          path: state.draftStartVisible
+      show-draft-stop:
+        id: show-draft-stop
+        kind: localState
+        when:
+          type: ref
+          path: state.draftStopVisible
       show-start:
         id: show-start
         kind: localState
