@@ -2,31 +2,54 @@ import type { BrowserReasoningFrame } from '../host/reasoning-browser-bridge.ts'
 
 export type ReplyThinking = {readonly displayKind:'reasoning'|'summary'; readonly text:string; readonly interrupted?:true};
 
+
+type ReasoningSegment = ReplyThinking & {readonly id:string;readonly title:string;readonly running:boolean};
+
 export type ReasoningView = {
   readonly turnId:string;
   readonly unavailable:boolean;
-  readonly segment?:ReplyThinking & {readonly id:string;readonly title:string;readonly running:boolean;
-    readonly interrupted?:true};
+  readonly prior?:readonly ReasoningSegment[];
+  readonly segment?:ReasoningSegment;
 };
+
+function ordered(view:ReasoningView|undefined):readonly ReasoningSegment[] {
+  return view?.segment?[...(view.prior??[]),view.segment]:[];
+}
+
+function withSegments(turnId:string,unavailable:boolean,segments:readonly ReasoningSegment[]):ReasoningView {
+  const segment=segments.at(-1);
+  return {turnId,unavailable,...(segment?{segment}:{}),...(segments.length>1?{prior:segments.slice(0,-1)}:{})};
+}
+
+export function thinkingText(view:ReasoningView|undefined):string {
+  return ordered(view).filter(part=>part.text.trim()).map(part=>part.text).join('\n\n');
+}
+
+export function replyThinkingOf(view:ReasoningView|undefined):ReplyThinking|undefined {
+  const text=thinkingText(view);
+  if(!view?.segment||view.unavailable||!text)return;
+  return {displayKind:view.segment.displayKind,text,
+    ...(ordered(view).some(part=>part.interrupted)?{interrupted:true as const}:{})};
+}
 
 export function acceptReasoning(current:ReasoningView|undefined, turnId:string, frame:BrowserReasoningFrame):ReasoningView|undefined {
   if(frame.turnId!==turnId) return current;
   const same=current?.turnId===turnId?current:undefined;
   const unavailable=same?.unavailable??false;
   if(frame.kind==='unavailable')return {turnId,unavailable:true};
+  const segments=ordered(same);
+  const index=segments.findIndex(part=>part.id===frame.segmentId);
   if(frame.kind==='start'){
-    if(same?.segment?.running)return same;
-    return {turnId,unavailable,segment:{id:frame.segmentId,displayKind:frame.displayKind,
-      title:frame.displayKind==='summary'?'Thinking summary':'Thinking',text:'',running:true}};
+    if(index!==-1|| (same?.segment&&same.segment.displayKind!==frame.displayKind))return same;
+    return withSegments(turnId,unavailable,[...segments,{id:frame.segmentId,displayKind:frame.displayKind,
+      title:frame.displayKind==='summary'?'Thinking summary':'Thinking',text:'',running:true}]);
   }
-  const segment=same?.segment;
-  if(!segment?.running||segment.id!==frame.segmentId)return same;
-  if(frame.kind==='end')return frame.outcome==='cancelled'?undefined:
-    {turnId,unavailable,segment:{...segment,running:false,
-      ...(frame.outcome==='interrupted'?{interrupted:true as const}:{})}};
-  // The authorized upstream producer already applies its explicit segment safety bound.
-  // Preserve all approved deltas exactly instead of clipping a second time in the browser.
-  return {turnId,unavailable,segment:{...segment,text:segment.text+frame.text}};
+  const part=segments[index];
+  if(!part?.running)return same;
+  if(frame.kind==='end'&&frame.outcome==='cancelled')return;
+  const changed=frame.kind==='end'?{...part,running:false,
+    ...(frame.outcome==='interrupted'?{interrupted:true as const}:{})}:{...part,text:part.text+frame.text};
+  return withSegments(turnId,unavailable,segments.map((original,i)=>i===index?changed:original));
 }
 
 /** Same-origin event parser. Do not cast arbitrary parsed JSON to a display frame. */
@@ -59,10 +82,13 @@ export function reconcileReasoning(
 ):ReasoningView|undefined {
   if(!sameSession||!current||!run||current.turnId!==run.id)return;
   if(run.phase==='running')return current;
-  const segment=current.segment;
-  if(run.phase==='completed'&&!current.unavailable&&segment?.text.trim()&&(!segment.interrupted||segment.displayKind==='reasoning')){
-    return {turnId:run.id,unavailable:false,segment:{...segment,running:false,
-      ...(segment.displayKind==='reasoning'&&segment.running?{interrupted:true as const}:{})}};
+
+  if(run.phase==='completed'&&!current.unavailable){
+    const visible=ordered(current)
+      .filter(part=>part.text.trim()&&(!part.interrupted||part.displayKind==='reasoning'))
+      .map(part=>({...part,running:false,
+        ...(part.displayKind==='reasoning'&&part.running?{interrupted:true as const}:{})}));
+    if(visible.length)return withSegments(run.id,false,visible);
   }
 }
 

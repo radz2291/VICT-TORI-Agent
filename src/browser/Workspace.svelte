@@ -17,7 +17,7 @@
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import NativeConversation from './NativeConversation.svelte';
   import Environment from './Environment.svelte';
-  import { acceptReasoning, reconcileReasoning, type ReasoningView, type ReplyThinking } from './reasoning-view';
+  import { acceptReasoning, reconcileReasoning, replyThinkingOf, thinkingText, type ReasoningView, type ReplyThinking } from './reasoning-view';
   import type { NativeConversationDispatch, OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
 
   let { port }: { port?: WorkspacePort } = $props();
@@ -132,12 +132,13 @@
       const releaseChanged=!!oldRelease&&(!newRelease||oldRelease.selectionOccurrence!==newRelease.selectionOccurrence);
       if(releaseChanged)thinkingByChat=new Map();
       const captured=reconcileReasoning(reasoning,sameSession&&!releaseChanged,next.run);
-      if(next.sessionId&&next.run?.phase==='completed'&&captured?.segment){
+      const finishedThinking=replyThinkingOf(captured);
+      if(next.sessionId&&next.run?.phase==='completed'&&captured&&finishedThinking){
         const replies=next.messages.filter(message=>message.role==='assistant'&&message.replyToRun===captured.turnId);
         if(replies.length===1){
           const id=replies[0]!.id;
           const existing=thinkingByChat.get(next.sessionId)??emptyThinking;
-          if(!existing.has(id))thinkingByChat=new Map(thinkingByChat).set(next.sessionId,new Map(existing).set(id,{displayKind:captured.segment.displayKind,text:captured.segment.text,...(captured.segment.interrupted?{interrupted:true as const}:{})}));
+          if(!existing.has(id))thinkingByChat=new Map(thinkingByChat).set(next.sessionId,new Map(existing).set(id,finishedThinking));
         }
       }
       reasoning=next.run?.phase==='running'?captured:undefined;
@@ -371,8 +372,8 @@
                 {#if reasoning.unavailable}<p role="status">Earlier reasoning isn't replayed after reconnecting.</p>{/if}
                 {#if reasoning.segment}
                   <!-- The active summary moves into the transcript on successful completion. -->
-                  {#key reasoning.segment.id}
-                    <section class="vict-ai" aria-label={reasoning.segment.title}><Reasoning text={reasoning.segment.text} title={reasoning.segment.title} running={reasoning.segment.running} open={true} markdown={false} /></section>
+                  {#key reasoning.turnId}
+                    <section class="vict-ai" aria-label={reasoning.segment.title}><Reasoning text={thinkingText(reasoning)} title={reasoning.segment.title} running={running} open={true} markdown={false} /></section>
                   {/key}
                   {#if reasoning.segment.interrupted}<p role="status">This reasoning was interrupted and is incomplete.</p>{/if}
                 {/if}

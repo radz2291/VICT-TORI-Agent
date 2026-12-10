@@ -1,6 +1,7 @@
+import type { BrowserReasoningFrame } from '../../src/host/reasoning-browser-bridge.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acceptReasoning,parseBrowserReasoning,reconcileReasoning,presentReplyThinking,type ReplyThinking } from '../../src/browser/reasoning-view.ts';
+import { acceptReasoning,parseBrowserReasoning,reconcileReasoning,presentReplyThinking,thinkingText,replyThinkingOf,type ReasoningView,type ReplyThinking } from '../../src/browser/reasoning-view.ts';
 
 test('approved content streams in its segment and is cleared on reconnect or Stop',()=>{
   const base={turnId:'turn',segmentId:'part'};
@@ -121,4 +122,30 @@ test('an interrupted native segment remains visibly partial only if the answer c
   assert.equal(visible.messages[0].events[0].activity.title,'Thinking · partial');
   for(const phase of ['failed','interrupted','cancelled'])
     assert.equal(reconcileReasoning(state,true,{id:base.turnId,phase}),undefined);
+});
+test('four ChatGPT summaries append in provider order, including interleaved deltas, and stay on their one reply',()=>{
+  const turnId='chatgpt-turn';
+  let state:ReasoningView|undefined;
+  const apply=(frame:BrowserReasoningFrame)=>{state=acceptReasoning(state,turnId,frame);};
+  for(const i of [0,1,2,3]){
+    const segmentId='part-'+i;
+    apply({turnId,segmentId,kind:'start',displayKind:'summary'});
+    apply({turnId,segmentId,kind:'delta',text:'Part '+i});
+    assert.equal(thinkingText(state),Array.from({length:i+1},(_,j)=>'Part '+j).join('\n\n'));
+    if(i!==0)apply({turnId,segmentId,kind:'end',outcome:'completed'});
+  }
+  apply({turnId,segmentId:'part-0',kind:'delta',text:' continued'});
+  apply({turnId,segmentId:'part-0',kind:'end',outcome:'completed'});
+  apply({turnId,segmentId:'part-0',kind:'delta',text:' ignore late'});
+  const expected='Part 0 continued\n\nPart 1\n\nPart 2\n\nPart 3';
+  assert.equal(thinkingText(state),expected);
+  const reply=replyThinkingOf(reconcileReasoning(state,true,{id:turnId,phase:'completed'}));
+  assert.deepEqual(reply,{displayKind:'summary',text:expected});
+  assert.equal(replyThinkingOf(reconcileReasoning(state,true,{id:turnId,phase:'cancelled'})),undefined);
+  assert.equal(replyThinkingOf(reconcileReasoning(state,false,{id:turnId,phase:'completed'})),undefined);
+  const raw=JSON.stringify({version:1,messages:[{id:'reply',role:'assistant',text:'Answer'},{id:'different',role:'assistant',text:'Another answer'}]});
+  const output=JSON.parse(presentReplyThinking(raw,new Map([['reply',reply!]])));
+  assert.equal(output.messages[0].events[0].activity.detail,expected);
+  assert.equal(output.messages[0].text,'Answer');
+  assert.equal(output.messages[1].events,undefined);
 });
