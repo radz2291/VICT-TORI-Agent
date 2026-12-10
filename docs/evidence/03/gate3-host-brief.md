@@ -10,3 +10,5 @@ Baseline Tori 9c3b62b; repo skill fb77461; VICT CF03 4bfac026 plus exact Stage 0
 | Render a second fixture | Same trusted manifest/type/lookup and exact VICT composition path | No Scene Review identity checks in shell or policy host; refuse unknown contribution/invalid payload. |
 
 No arbitrary package execution, credential access, owner data, deployment or live claims. The reproducible local qualification deliberately uses synthetic model traffic; the separate live chat gate must run on an independently approved route.
+
+Draft provenance includes the policy epoch that admitted the original exact turn. A mount reopened at a different epoch cannot finalize an unfinished prior draft, even under the same VICT release occurrence; an already committed brief remains inspectable. Missing epochs on legacy unfinished rows fail closed. A new draft requires a fresh explicit start, never restart replay.

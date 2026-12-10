@@ -49,7 +49,7 @@ def run(args):
             def send(message):
                 expect(composer).to_be_visible()
                 composer.fill(message)
-                page.get_by_role("button", name="Send message", exact=True).click()
+                page.get_by_role("button", name="Send", exact=True).click()
 
             def toggle(on):
                 settings(page, "Scene Review")

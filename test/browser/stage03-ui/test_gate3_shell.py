@@ -109,7 +109,8 @@ def main():
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium)
-        page = browser.new_page(viewport={"width": 1200, "height": 820})
+        context = browser.new_context(viewport={"width": 1200, "height": 820})
+        page = context.new_page()
         verify(page, args.url, args.title)
         browser.close()
 

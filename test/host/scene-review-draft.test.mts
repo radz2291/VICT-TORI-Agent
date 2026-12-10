@@ -31,6 +31,8 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
   const receiptText='Retain the harbor framing. Hold for the lamp reflection.';
   const lateText='This stopped draft must never become an artifact.';
   let mount:SceneReviewMount|undefined;
+  let activationEpoch=1;
+  let withholdCompletedReply=false;
   const timeline=Promise.withResolvers<void>(),abortSeen=Promise.withResolvers<void>();
   const turnRuns=new Map<string,AgentTurnStartResult>();
   const writes=new Map<string,{artifactId:string;revision:number;text:string}>();
@@ -116,7 +118,7 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
   const {candidate,plan}=checked(directory,sceneDraftAuthoringCatalog);
 
   async function mountBridge(){
-    const bridge=createSceneReviewDraft({store:draftStore,question:questions,current:()=>mount,
+    const bridge=createSceneReviewDraft({store:draftStore,question:questions,current:()=>mount,activationEpoch:()=>activationEpoch,
       authorizeSession(a,w,s){return a===actorId&&w===workspaceId&&s===sessionId?{id:s,workspaceId:w,threadId}:undefined;},
       async start(s,text,pin){
         assert.equal(s,sessionId);assert.equal(pin.requireNoTools,true);
@@ -145,6 +147,7 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
       async getTurn(s,turnId){assert.equal(s,sessionId);return service.getTurn(actor!,turnId);},
       async resultText(s,turnId){
         assert.equal(s,sessionId);
+        if(withholdCompletedReply)return;
         const exported=await history.exportConversationThread(conversationIdForThreadId(threadId)!);
         return exported?.messages.find(m=>m.role==='assistant'&&m.sharedConversation?.turnId===turnId&&!m.completion)?.text;
       },
@@ -247,6 +250,35 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
     assert.equal((await turnRuns.get(next.turnId)!.outcomePromise).status,'completed');
     await mounted.bridge.reconcile();
     assert.equal(writes.size,2);
+
+    // Record a genuine completed provider turn without a projected artifact.
+    // Restart under a later owner policy epoch but the exact same VICT release.
+    answered('review-epoch','A third fictional harbor shot.');
+    withholdCompletedReply=true;
+    const old=await mounted.bridge.dispatch(actorId,workspaceId,{...first,requestId:'draft-stale-epoch',originRunId:'review-epoch'});
+    assert.ok(old.ok);
+    assert.equal((await turnRuns.get(old.turnId)!.outcomePromise).status,'completed');
+    await mounted.bridge.reconcile();
+    assert.equal(writes.has(old.turnId),false);
+    assert.ok(draftStore.linked().some(link=>link.turnId===old.turnId&&link.activationEpoch===1));
+    const pinned=mount!.selection;
+    await mounted.bridge.close();draftStore.close();
+    withholdCompletedReply=false;
+    activationEpoch=3;
+    draftStore=openSceneReviewDraftStore(join(directory,'drafts.sqlite'));
+    mounted=await mountBridge();
+    assert.deepEqual(mount!.selection,pinned);
+    await mounted.bridge.reconcile();
+    assert.equal(writes.has(old.turnId),false);
+    assert.equal((await mounted.bridge.read(actorId,workspaceId,sessionId,'review-one'))?.status,'completed');
+    assert.equal((await mounted.bridge.read(actorId,workspaceId,sessionId,'review-epoch'))?.status,'ready');
+    const newJob=await mounted.bridge.dispatch(actorId,workspaceId,{...first,requestId:'draft-fresh-epoch',originRunId:'review-epoch'});
+    assert.ok(newJob.ok);
+    assert.notEqual(newJob.turnId,old.turnId);
+    assert.equal((await turnRuns.get(newJob.turnId)!.outcomePromise).status,'completed');
+    await mounted.bridge.reconcile();
+    assert.equal(writes.has(old.turnId),false);
+    assert.equal(writes.has(newJob.turnId),true);
   }finally{
     await mounted.bridge.close();
     draftStore.close();questions.close();await memory.close();

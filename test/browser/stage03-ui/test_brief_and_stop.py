@@ -3,6 +3,7 @@ import argparse
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
+from test_gate3_shell import settings
 
 
 def origin(url):
@@ -14,7 +15,8 @@ def origin(url):
 def choose_review(page, url):
     origin(url)
     page.goto(url.split("#", 1)[0])
-    page.get_by_role("navigation", name="Workspace extensions").get_by_role("button", name="Scene Review", exact=True).press("Enter")
+    page.get_by_role("button", name="Open extension workspace", exact=True).click()
+    page.get_by_role("option", name="Scene Review", exact=True).click()
     expect(page.locator(".chat-page")).to_have_count(0)
     page.get_by_role("textbox", name="Scene note").fill("Fictional scene: a lantern marks an empty harbor.")
     page.get_by_role("button", name="Review scene", exact=True).press("Enter")
@@ -86,8 +88,22 @@ def prove_brief(context, url):
         first.set_viewport_size({"width": width, "height": 820})
         expect(draft).to_have_value(unsaved)
         assert first.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    first.close()
     second.close()
+    first.set_viewport_size({"width": 1200, "height": 820})
+    settings(first, "Scene Review")
+    first.get_by_role("button", name="Disable Scene Review", exact=True).press("Enter")
+    expect(first.locator(".chat-page")).to_have_count(1)
+    assert first.request.get(scene).status == 404
+    settings(first, "Scene Review")
+    first.get_by_role("button", name="Enable Scene Review", exact=True).press("Enter")
+    expect(first.get_by_role("button", name="Disable Scene Review", exact=True)).to_be_visible()
+    assert first.request.get(scene).status == 409
+    first.get_by_role("button", name="Back to chat", exact=True).press("Enter")
+    first.get_by_role("button", name="Open revision brief", exact=True).press("Enter")
+    expect(draft).to_have_value(unsaved)
+    expect(first.get_by_text("Unsaved draft restored. Nothing was saved.", exact=True)).to_be_visible()
+    expect(first.get_by_role("heading", name="Revision 2", exact=True)).to_be_visible()
+    first.close()
 
 
 def prove_stop(browser, url):

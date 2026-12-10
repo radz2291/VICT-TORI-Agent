@@ -28,11 +28,12 @@ export type SceneDraftProjection = Readonly<{
   turnId?:string;
   artifact?:Artifact;
 }>;
-type Context={readonly mount:SceneReviewMount;readonly scope:SceneReviewScope;readonly intent:SceneDraftIntent;failure?:Code};
+type Context={readonly mount:SceneReviewMount;readonly scope:SceneReviewScope;readonly intent:SceneDraftIntent;readonly activationEpoch:number;failure?:Code};
 type Options={
   store:ReturnType<typeof openSceneReviewDraftStore>;
   question:Pick<ReturnType<typeof openSceneReviewStore>,'readAnswered'>;
   current():SceneReviewMount|undefined;
+  activationEpoch():number|undefined;
   authorizeSession(actorId:string,workspaceId:string,sessionId:string):PromiseOr<Session|undefined>;
   start(sessionId:string,text:string,pin:{
     idempotencyKey:string;applicationReleaseVersion:string;expectedReleaseSelectionRevision:number;requireNoTools:true;
@@ -41,7 +42,7 @@ type Options={
   getTurn(sessionId:string,turnId:string):Promise<AgentTurnRecord|undefined>;
   resultText(sessionId:string,turnId:string):Promise<string|undefined>;
   commitDraft(input:{
-    actorId:string;workspaceId:string;sessionId:string;originRunId:string;agentTurnId:string;receiptId:string;text:string;
+    actorId:string;workspaceId:string;sessionId:string;originRunId:string;agentTurnId:string;receiptId:string;text:string;activationEpoch:number;
   }):PromiseOr<Artifact>;
 };
 
@@ -118,12 +119,13 @@ export function createSceneReviewDraft(options:Options){
     const s=await scoped(scope.actorId,scope.workspaceId,scope.sessionId,mount);
     return !!s&&s.threadId===scope.threadId&&s.applicationId===scope.applicationId&&s.releaseVersion===scope.releaseVersion&&s.occurrence===scope.occurrence;
   }
+  const sameEpoch=(epoch:number|null)=>epoch!==null&&options.activationEpoch()===epoch;
   async function settle(bound:DraftBinding,turn:AgentTurnRecord|undefined,mount:SceneReviewMount):Promise<void>{
-    if(!bound.turnId||!matchesTurn(bound.scope,turn,bound.turnId)||active(turn.status))return;
+    if(!sameEpoch(bound.activationEpoch)||!bound.turnId||!matchesTurn(bound.scope,turn,bound.turnId)||active(turn.status))return;
     const prior=finalizing.get(bound.idempotencyKey);
     if(prior)return prior;
     const next=(async()=>{
-      if(!await allowed(bound.scope,mount)||!open||!sameMount(mount,options.current()))return;
+      if(!await allowed(bound.scope,mount)||!open||!sameMount(mount,options.current())||!sameEpoch(bound.activationEpoch))return;
       if(options.store.byKey(bound.idempotencyKey)?.terminal)return;
       if(turn.status==='cancelled'){options.store.mark(bound,'cancelled');return;}
       if(turn.status!=='completed'){
@@ -132,10 +134,10 @@ export function createSceneReviewDraft(options:Options){
       // No artifact for partial, cancelled or failed turns; trusted result port
       // reads exactly the authoritative completed turn's settled assistant reply.
       const text=await options.resultText(bound.scope.sessionId,turn.turnId);
-      if(!text?.trim()||!await allowed(bound.scope,mount)||!open||!sameMount(mount,options.current()))return;
+      if(!text?.trim()||!await allowed(bound.scope,mount)||!open||!sameMount(mount,options.current())||!sameEpoch(bound.activationEpoch))return;
       const artifact=await options.commitDraft({actorId:bound.scope.actorId,workspaceId:bound.scope.workspaceId,
-        sessionId:bound.scope.sessionId,originRunId:bound.originRunId,agentTurnId:turn.turnId,receiptId:turn.turnId,text});
-      if(open&&sameMount(mount,options.current()))options.store.mark(bound,'completed',artifact);
+        sessionId:bound.scope.sessionId,originRunId:bound.originRunId,agentTurnId:turn.turnId,receiptId:turn.turnId,text,activationEpoch:bound.activationEpoch!});
+      if(open&&sameMount(mount,options.current())&&sameEpoch(bound.activationEpoch))options.store.mark(bound,'completed',artifact);
     })();
     finalizing.set(bound.idempotencyKey,next);
     try{await next;}finally{finalizing.delete(bound.idempotencyKey);}
@@ -147,7 +149,7 @@ export function createSceneReviewDraft(options:Options){
     const ctx=contexts.getStore();
     if(!ctx||ctx!==context||!authorized.has(ctx)||request.actionId!==SCENE_DRAFT_ACTIONS[ctx.intent.action]
       ||request.generation!==ctx.mount.generation||selectionRevision!==ctx.scope.occurrence||releaseVersion!==ctx.scope.releaseVersion
-      ||!sameIntent(request.input,ctx.intent)||!await allowed(ctx.scope,ctx.mount))return;
+      ||!sameIntent(request.input,ctx.intent)||!await allowed(ctx.scope,ctx.mount)||!sameEpoch(ctx.activationEpoch))return;
     return {actor:ctx.scope.actorId,permissions:[permission(ctx.intent.action)]};
   }
 
@@ -155,13 +157,13 @@ export function createSceneReviewDraft(options:Options){
     const ctx=contexts.getStore();
     if(!ctx||!authorized.has(ctx)||ctx.intent.action!==action||!sameIntent(value,ctx.intent)
       ||ctx.scope.actorId!==c.actorId||ctx.scope.releaseVersion!==c.releaseVersion||!c.permissions.includes(permission(action))
-      ||!await allowed(ctx.scope,ctx.mount)||!sameMount(ctx.mount,options.current()))throw Error('Scene draft dispatch denied.');
+      ||!await allowed(ctx.scope,ctx.mount)||!sameMount(ctx.mount,options.current())||!sameEpoch(ctx.activationEpoch))throw Error('Scene draft dispatch denied.');
     const {intent,scope,mount}=ctx;
     function refuse(code:Code):never{ctx!.failure=code;throw Error('Scene draft action refused.');}
     const scene=options.question.readAnswered(scope,intent.originRunId);
     if(!scene)return refuse('NOT_FOUND');
     if(intent.action==='draft-start'){
-      const job=options.store.reserve(scope,intent.originRunId,intent.requestId);
+      const job=options.store.reserve(scope,intent.originRunId,intent.requestId,ctx.activationEpoch);
       if(typeof job==='string')return refuse(job);
       if(job.turnId)return {turnId:job.turnId,value:{accepted:true}};
       if(opening.has(job.idempotencyKey))return refuse('BUSY');
@@ -171,7 +173,7 @@ export function createSceneReviewDraft(options:Options){
           idempotencyKey:job.idempotencyKey,applicationReleaseVersion:scope.releaseVersion,
           expectedReleaseSelectionRevision:scope.occurrence,requireNoTools:true,
         });
-        if(!matchesTurn(scope,started.turn)||!open||!options.store.link(job,started.turn.turnId))
+        if(!matchesTurn(scope,started.turn)||!open||!sameEpoch(ctx.activationEpoch)||!options.store.link(job,started.turn.turnId))
           return refuse('UNAVAILABLE');
         const bound=options.store.byKey(job.idempotencyKey)!;
         observing.add(bound.idempotencyKey);
@@ -181,13 +183,13 @@ export function createSceneReviewDraft(options:Options){
         return {turnId:started.turn.turnId,value:{accepted:true}};
       }finally{opening.delete(job.idempotencyKey);}
     }
-    const job=options.store.latest(scope,intent.originRunId);
-    if(!job?.turnId||job.turnId!==intent.turnId)return refuse('NOT_FOUND');
+    const job=options.store.latest(scope,intent.originRunId,ctx.activationEpoch);
+    if(!job?.turnId||job.activationEpoch!==ctx.activationEpoch||job.turnId!==intent.turnId)return refuse('NOT_FOUND');
     if(job.stopKey===intent.requestId)return {turnId:intent.turnId,value:{accepted:true}};
     if(job.stopKey||job.terminal)return refuse('NOT_ACTIVE');
     const turn=await options.getTurn(scope.sessionId,intent.turnId);
     if(!matchesTurn(scope,turn,intent.turnId)||!active(turn.status)||!await allowed(scope,mount)
-      ||!sameMount(mount,options.current()))return refuse('NOT_ACTIVE');
+      ||!sameMount(mount,options.current())||!sameEpoch(ctx.activationEpoch))return refuse('NOT_ACTIVE');
     const stopped=await options.stop(scope.sessionId,intent.turnId);
     if(!matchesTurn(scope,stopped.turn,intent.turnId)||(!stopped.accepted&&!stopped.duplicate))return refuse('NOT_ACTIVE');
     if(open)options.store.recordStop(job,intent.requestId);
@@ -204,10 +206,11 @@ export function createSceneReviewDraft(options:Options){
       const intent=parseSceneDraftIntent(input);
       if(!intent)return deny('INVALID_INPUT');
       const mount=options.current();
-      if(!mount)return deny('UNAVAILABLE');
+      const activationEpoch=options.activationEpoch();
+      if(!mount||activationEpoch===undefined)return deny('UNAVAILABLE');
       const scope=await scoped(actorId,workspaceId,intent.sessionId,mount);
-      if(!scope)return deny('DENIED');
-      const ctx:Context={mount,scope,intent};
+      if(!scope||!sameEpoch(activationEpoch))return deny('DENIED');
+      const ctx:Context={mount,scope,intent,activationEpoch};
       authorized.add(ctx);
       try{
         return await contexts.run(ctx,async()=>{
@@ -224,17 +227,18 @@ export function createSceneReviewDraft(options:Options){
     },
     async read(actorId:string,workspaceId:string,sessionId:string,originRunId:string):Promise<SceneDraftProjection|undefined>{
       const mount=options.current();
-      if(!mount||!id(sessionId)||!id(originRunId))return;
+      const activationEpoch=options.activationEpoch();
+      if(!mount||activationEpoch===undefined||!id(sessionId)||!id(originRunId))return;
       const scope=await scoped(actorId,workspaceId,sessionId,mount);
-      if(!scope||!options.question.readAnswered(scope,originRunId))return;
-      const job=options.store.latest(scope,originRunId);
+      if(!scope||!sameEpoch(activationEpoch)||!options.question.readAnswered(scope,originRunId))return;
+      const job=options.store.latest(scope,originRunId,activationEpoch);
       const base={originRunId,canStart:false,canStop:false};
       if(!job)return {...base,status:'ready',canStart:true};
       if(job.terminal)return {...base,status:job.terminal,canStart:job.terminal!=='completed',
         ...(job.turnId?{turnId:job.turnId}:{}),...(job.artifactId&&job.artifactRevision?{artifact:{artifactId:job.artifactId,revision:job.artifactRevision}}:{})};
       if(!job.turnId)return {...base,status:'admitting',requestId:job.requestId};
       const turn=await options.getTurn(sessionId,job.turnId);
-      if(!open||!sameMount(mount,options.current()))return;
+      if(!open||!sameMount(mount,options.current())||!sameEpoch(activationEpoch))return;
       if(!matchesTurn(scope,turn,job.turnId))return {...base,status:'unavailable'};
       if(turn.status==='cancelled')return {...base,status:'cancelled',turnId:job.turnId};
       if(turn.status==='failed'||turn.status==='blocked')return {...base,status:turn.errorCode==='VICT_TURN_INTERRUPTED'?'interrupted':'failed',turnId:job.turnId};
@@ -250,7 +254,7 @@ export function createSceneReviewDraft(options:Options){
       const mount=options.current();
       if(!open||!mount)return;
       for(const job of options.store.linked()){
-        if(!job.turnId||!await allowed(job.scope,mount))continue;
+        if(!job.turnId||!sameEpoch(job.activationEpoch)||!await allowed(job.scope,mount))continue;
         try{await settle(job,await options.getTurn(job.scope.sessionId,job.turnId),mount);}catch{/* Retain unfinished durable link for next reconciliation. */}
       }
     },

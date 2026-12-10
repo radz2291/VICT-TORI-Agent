@@ -36,11 +36,16 @@ const bindings = [
       'tori.scene-review.artifact.observe': { requestId: 'string', sessionId: 'string', artifactId: 'string', enabled: 'boolean' },
     },
   },
+  {
+    file: 'scene-review-card.yaml', documentId: 'tori.scene-review.card', revision: '1',
+    controls: ['vict.catalog.button@1','vict.catalog.radio-group@1'],
+    actionInputs: { 'tori.scene-review.card.answer': { optionId: 'string' } },
+  },
 ];
 
 for (const binding of bindings) {
   test(binding.documentId + ' compiles against pinned stock catalog and typed fields', async () => {
-    const source = parse(await readFile(new URL('../../../declaration/declarations/' + binding.file, import.meta.url), 'utf8'));
+    const source = parse(await readFile(new URL('../../../extensions/scene-review/declaration/' + binding.file, import.meta.url), 'utf8'));
     const result = compileUiDocument(source.documents[0], defaultSemanticElementCatalog(), b1CatalogDescriptors, {
       actionIds: Object.keys(binding.actionInputs),
       viewFields: source.viewFields,
@@ -55,9 +60,10 @@ for (const binding of bindings) {
 }
 
 test('replacement shell, adapters and panels compile without warnings', async () => {
-  for (const filename of ['Workspace.svelte', 'SceneReview.svelte', 'SceneReviewConnection.svelte',
-    'SceneBriefPanel.svelte', 'ToriSceneReviewHost.svelte']) {
-    const source = await readFile(new URL('../../../src/browser/' + filename, import.meta.url), 'utf8');
+  for (const filename of ['src/browser/Workspace.svelte', 'src/browser/ExtensionWorkspace.svelte', 'src/browser/ChatExtensionCard.svelte',
+    'extensions/scene-review/browser/SceneReview.svelte', 'extensions/scene-review/browser/SceneReviewConnection.svelte',
+    'extensions/scene-review/browser/SceneBriefPanel.svelte']) {
+    const source = await readFile(new URL('../../../' + filename, import.meta.url), 'utf8');
     assert.deepEqual(compile(source, { filename, generate: 'client', dev: true }).warnings, []);
   }
 });

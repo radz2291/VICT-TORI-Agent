@@ -64,7 +64,8 @@ def run(args):
             process, metadata = boot()
             page = browser.new_page(viewport={"width": 390, "height": 820})
             page.goto(metadata["bootstrap"])
-            page.get_by_role("navigation", name="Workspace extensions").get_by_role("button", name="Scene Review", exact=True).click()
+            page.get_by_role("button", name="Open extension workspace", exact=True).click()
+            page.get_by_role("option", name="Scene Review", exact=True).click()
             fragment = urlsplit(page.url).fragment
             server = origin(page.url)
             SCENE = scene_route(page, server)
