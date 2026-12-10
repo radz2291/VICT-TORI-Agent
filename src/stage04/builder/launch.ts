@@ -45,8 +45,8 @@ export async function startStage04BuilderWorkspace(options:Options){
       if(packet?.envelope.treeDigest===candidate.treeDigest)return packet;
     }finally{stage.close();}
   };
-  const trials=options.interactivePreviewValidityMs===undefined?undefined:createInteractivePreviews({
-    validityMs:options.interactivePreviewValidityMs,
+  const trials=createInteractivePreviews({
+    validityMs:options.interactivePreviewValidityMs??options.reviewValidityMs,
     async open(candidate,scope,signal){
       const packet=getPacket(candidate,scope);
       if(!packet)throw Error('BUILDER_PREVIEW_STALE');
@@ -55,13 +55,13 @@ export async function startStage04BuilderWorkspace(options:Options){
   });
   async function close(){
     if(closing)return;closing=true;
-    try{await trials?.close();await app?.close();}
+    try{await trials.close();await app?.close();}
     finally{rmSync(directory,{recursive:true,force:true,maxRetries:5,retryDelay:50});}
   }
   try{
     const builder=openBuilder({workerPolicy:options.workerPolicy,authorPolicy:options.authorPolicy,
       packageSetDigest:options.packageSetDigest,allowedRoute:route,
-      ...(trials?{previewForm:(candidate,scope,cmd,authorizes)=>trials.handle(scope,candidate,cmd,authorizes)}:{}),
+      previewForm:(candidate,scope,cmd,authorizes)=>trials.handle(scope,candidate,cmd,authorizes),
       async prepareOwnerReview(candidate,scope,signal){
         const packet=getPacket(candidate,scope);
         if(!packet||!app?.stage04||closing)return;
