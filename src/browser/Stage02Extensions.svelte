@@ -4,6 +4,7 @@
   import Puzzle from '@lucide/svelte/icons/puzzle';
   import { tick } from 'svelte';
   import { Button } from '@victframework/ui-svelte/catalog/button';
+  import Stage04OwnerReview from './Stage04OwnerReview.svelte';
   import type { Stage02Intent, Stage02Port, Stage02View } from './stage02-port';
 
   type Entry = Stage02View['entries'][number];
@@ -11,6 +12,7 @@
   let { port, active, onActivation }: { port: Stage02Port; active: boolean; onActivation?: () => void } = $props();
   let view = $state.raw<Stage02View>();
   let loading = $state(false);
+  let ownerReviewRefresh = $state(0);
   let busy = $state(false);
   let togglePending = $state<{ id: string; kind: 'disable' | 'reenable' }>();
   let error = $state('');
@@ -137,8 +139,11 @@
   {:else}
     <header>
       <div><h2 id="extension-title" tabindex="-1" bind:this={listHeading}>Workspace extensions</h2><p>Choose what can run in this workspace and review its access before enabling it.</p></div>
-      <Button.Root type="button" variant="outline" disabled={busy || loading} onclick={() => void refresh()}>Refresh</Button.Root>
+      <Button.Root type="button" variant="outline" disabled={busy || loading} onclick={() => { ownerReviewRefresh += 1; void refresh(); }}>Refresh</Button.Root>
     </header>
+  {/if}
+  {#if !selectedId}
+    <Stage04OwnerReview {active} refreshKey={ownerReviewRefresh} onActivation={() => { onActivation?.(); void refresh(); }} />
   {/if}
   {#if view?.restartRequired}<p role="status">Restart Tori to continue, then check the selected release. Changes are paused until restart.</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
