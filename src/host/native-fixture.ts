@@ -180,7 +180,7 @@ export interface NativeWorkspaceChatTool {
 }
 function registeredChatTools(extensions:NativeWorkspaceExtensions|undefined){
   const tools=[...(extensions?.chatTool?[extensions.chatTool]:[]),...(extensions?.chatTools??[])];
-  if(new Set(tools.map(tool=>tool.actionId)).size!==tools.length||tools.some(tool=>!/^tori\.[a-z][a-z0-9.-]{2,122}$/u.test(tool.actionId)||!tool.description.trim()))
+  if(new Set(tools.map(tool=>tool.actionId)).size!==tools.length||tools.some(tool=>tool.actionId.length>128||!/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/u.test(tool.actionId)||!tool.description.trim()))
     throw Error('TORI_EXTENSION_CHAT_TOOL_INVALID');
   return tools;
 }
@@ -892,19 +892,26 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           if(stamp!==binding!.policyRevision)return;
           return eligible.find(item=>item.tool===selected.tool);
         }
+        // A UI offer may become unavailable mid-turn. It yields inert model
+        // text, never an interactive card or an effect, after revocation.
+        const unavailable=()=>selected.tool.acceptResult?{offered:false}:denyTool();
         const admitted=await pin();
-        if(!admitted||trusted.signal?.aborted)return denyTool();
+        if(!admitted||trusted.signal?.aborted)return unavailable();
         const subject={
           actorId:actor.actorId,workspaceId:session.workspaceId,profileId:session.profileId,
           releaseVersion:native.selection.releaseVersion,selectionRevision:native.selectionRevision,
           sessionId:session.id,threadId:turn.threadId,turnId:turn.turnId,
           ...(admitted.epoch===undefined?{}:{epoch:admitted.epoch}),...(trusted.signal?{signal:trusted.signal}:{}),
         };
-        const result=await track(Promise.resolve(selected.tool.invoke(subject,parsed.value)));
-        if(trusted.signal?.aborted||!await native.stillAuthorized()||!(await pin()))return denyTool();
+        let result:NativeActionResult;
+        try{result=await track(Promise.resolve(selected.tool.invoke(subject,parsed.value)));}
+        catch{return unavailable();}
+        if(trusted.signal?.aborted||!await native.stillAuthorized()||!(await pin()))return unavailable();
         if(!result.ok||result.receipt?.actionId!==selected.tool.actionId||result.receipt.releaseVersion!==native.selection.releaseVersion||
-           result.receipt.generation!==native.selection.generation||result.receipt.runStatus!=='completed')return denyTool();
-        return selected.tool.acceptResult?await selected.tool.acceptResult(subject,result):result.value;
+           result.receipt.generation!==native.selection.generation||result.receipt.runStatus!=='completed')return unavailable();
+        if(!selected.tool.acceptResult)return result.value;
+        try{return await selected.tool.acceptResult(subject,result);}
+        catch{return unavailable();}
       },
       recordInvocationIntent:args=>service.recordToolInvocationIntent(args),
       claimInvocationRun:args=>stores.invocations.claimInvocationRun(args),
