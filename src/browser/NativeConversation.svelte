@@ -8,6 +8,9 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { InlineVersionCommand } from './inline-version-port';
   import ComposerOptions from './ComposerOptions.svelte';
+  import TurnTraceThinking from './TurnTraceThinking.svelte';
+  import type {ConversationEvent,ConversationActivity} from '@victframework/ui-ai-svelte';
+  import {presentTrace} from './turn-trace-view';
   import { presentReplyThinking, type ReplyThinking } from './reasoning-view';
   import { composerOptionsDescriptor } from '../host/composer-options-authoring';
   import { SvelteSet } from 'svelte/reactivity';
@@ -41,11 +44,12 @@
     readonly onModelUsed?: (choice:OneMessageModelChoice)=>void;
     readonly hostDispatch?: NativeConversationDispatch;
     readonly feedTail?: Snippet;
+    readonly orderedRows?:ReadonlyMap<string,readonly ConversationEvent[]>;
     readonly replyThinking?: ReadonlyMap<string,ReplyThinking>;
     readonly onInlineVersion?: (input:InlineVersionCommand)=>Promise<void>;
   }
 
-  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, feedTail, replyThinking = new Map() }: Props = $props();
+  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, feedTail, orderedRows = new Map(), replyThinking = new Map() }: Props = $props();
 
   const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1','tori.composer-options@1']);
   const descriptors = [...aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision)), composerOptionsDescriptor];
@@ -124,7 +128,7 @@
       : (modelChoice ? chosen?.id ?? 'Choose model again' : 'default'),
     modelVisible:!!(oneMessageModels?.models.length || modelChoice || unavailableConversationModel),
     modelEnabled:!!(onModelChoice && !selected?.projection.activeRunId && !modelChanging),
-    transcriptData: presentReplyThinking(selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',replyThinking),
+    transcriptData: presentTrace(presentReplyThinking(selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',replyThinking),orderedRows),
     running: typeof selected?.projection.activeRunId === 'string' && selected.projection.activeRunId.length > 0,
     sendEnabled: !!(hostDispatch && agentId && selected?.projection.sessionId && !selected.projection.activeRunId &&
       (selected.projection.canSend || (modelChoice && selected.projection.canChooseModel)) && !pendingScopes.has(scopeKey)),
@@ -187,6 +191,7 @@
   let editBusy=$state(false);
   const available=$derived(projection?.inlineVersions);
   function editActive(id:string){return editing?.id===id&&editing.sessionId===projection?.sessionId;}
+  setContext('vict.ai.transcript.activity-renderer@1',{get render(){return traceThinking;},accept:(activity:ConversationActivity)=>/:trace:\d+:thinking$/.test(activity.id)});
   setContext('vict.ai.transcript.feed-tail@1',{get content(){return feedTail;}});
   setContext('vict.ai.transcript.user-message@1',{isEditing:editActive, get editor(){return userEditor;},get actions(){return userActions;}});
   async function changeVersion(messageId:string,operation:'save'|'previous'|'next'){
@@ -205,6 +210,9 @@
     // This leaf declares no navigation authority.
   }
 </script>
+{#snippet traceThinking(activity:ConversationActivity)}
+<TurnTraceThinking {activity} active={!!projection?.activeRunId && activity.id.startsWith(projection.activeRunId+':')}/>
+{/snippet}
 
 {#if selected}
   {#key documentKey}

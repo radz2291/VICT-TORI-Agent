@@ -31,6 +31,7 @@ export interface WorkspaceRuntime {
   history(sessionId:string):Promise<readonly Message[]>;
   readThinking?(id:string,history:readonly Message[]):WorkspaceView['savedThinking'];
   settleThinking?(id:string,turn:AgentTurnRecord):Promise<void>;
+  readonly orderedTrace?:ReturnType<typeof import('./ordered-turn-trace.ts').createOrderedTurnTrace>;
   oneMessageModels?(): Promise<NonNullable<WorkspaceView['oneMessageModels']>>;
   start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string;selectionId?:string}):Promise<AgentTurnStartResult>;
   stop(sessionId:string,turnId:string):Promise<unknown>;
@@ -87,6 +88,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
     for(const notify of listeners){try{notify();}catch{/* Consumer exceptions cannot alter run state. */}}
   }
 
+  runtime.orderedTrace?.subscribe(changed);
   function createPort(_browserSessionId:string):LocalWorkspacePort {
     let selected=runtime.sessions()[0]?.id??null;
     async function read():Promise<WorkspaceView>{
@@ -102,7 +104,14 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const running=run?.phase==='running';
       const history=id===null?[]:running?run.baseline:await runtime.history(id);
       const author=running?(run.author??(id===null?undefined:runtime.readTurnAuthor?.(id,run.turn))):undefined;
-      const draft = running && run.answer !== '' ? [{id:run.turn.turnId+':assistant',role:'assistant' as const,text:run.answer,...(author?{author}:{})}] : [];
+      const liveParts=running?runtime.orderedTrace?.live(run.turn):undefined;
+      const liveReplyId=running?run.turn.turnId+':assistant':undefined;
+      const savedThinking=id!==null?runtime.readThinking?.(id,history):undefined;
+      const stableIds=new Map(savedThinking?.filter(r=>r.ordered?.length).map(r=>{
+        const reply=history.find(message=>message.id===r.replyId);
+        return [r.replyId,reply?.replyToRun?reply.replyToRun+':assistant':r.replyId];
+      }));
+      const draft = running && (run.answer !== '' || liveParts?.length) ? [{id:liveReplyId!,role:'assistant' as const,text:run.answer,...(author?{author}:{})}] : [];
       const turnAvailable=id!==null&&(!runtime.turnAvailable||await runtime.turnAvailable(id));
       const messages=running?[...history,run.user,...draft]:history;
       const document=opts.installedConversation?.current();
@@ -116,7 +125,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           ...(document&&id!==null?{release:document.release,document,projection:{
             release:document.release,sessionId:id,revision:rev,activeRunId:running?run.turn.turnId:null,
             transcriptData:JSON.stringify({version:1,messages:messages.map(({id,role,text,author,completion})=>({
-              id,role,text,author,
+              id:stableIds.get(id)??id,role,text,author,
               ...(role==='assistant'&&(completion==='provider-output-limit'||completion==='provider-stream-dropped')?{events:[
                 {id:id+':partial',kind:'text',text},
                 {id:id+':cutoff',kind:'summary',text:completion==='provider-stream-dropped'?'Partial reply · Provider connection interrupted':'Partial reply · Provider output limit'},
@@ -133,7 +142,8 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         sessionId:id,agentId:session?.profileId??null,responderRevision:session?.responderRevision,
         ...(session?.modelPreferenceId===undefined?{}:{conversationModel:{id:session.modelPreferenceId}}),
         messages,
-        ...(id!==null&&runtime.readThinking?{savedThinking:runtime.readThinking(id,history)}:{}),
+        ...(savedThinking?{savedThinking}:{}),
+        ...(liveParts&&liveReplyId?{liveTrace:{id:liveReplyId,parts:liveParts}}:{}),
         run:run?{id:run.turn.turnId,phase:run.phase,activity:[
           {id:run.turn.turnId+':admitted',label:'Admitted by VICT'},
           ...(running?[]:[{id:run.turn.turnId+':closed',label:'Run '+run.phase}]),
@@ -167,6 +177,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
             ...(settingsRevision===undefined?{}:{expectedSettingsRevision:String(settingsRevision)}),
           }:undefined);
           if(turn.status==='completed'||turn.status==='failed'||turn.status==='cancelled'||turn.status==='blocked'){
+            await runtime.settleThinking?.(id,turn).catch(()=>undefined);
             // The durable retry was already settled. Do not replace a newer visible run.
             changed();
             return turn.turnId;
@@ -176,6 +187,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
             ...(request&&digest?{request:{id:request.requestId,digest}}:{})};
           runs.set(id,run);changed();
           async function settle(settled:AgentTurnRecord|undefined){
+            if(!settled||runs.get(id)!==run)runtime.orderedTrace?.take(turn,false);
             if(runs.get(id)!==run)return;
             if(settled&&runtime.settleThinking){
               try{await runtime.settleThinking(id,settled);}catch{/* Chat settlement remains authoritative if diagnostics are unavailable. */}

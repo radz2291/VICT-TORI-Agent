@@ -11,7 +11,11 @@ The owner accepted the architecture subject to five amendments and added native 
 - The [reasoning baseline](docs/evidence/00/README.md#reasoning-stream-baseline) confirmed incrementally emitted reasoning events in pinned Mastra using a synthetic fixture, their exclusion from VICT v1, and the existing Reasoning UI. Live display eligibility depends on the exact provider route.
 - Framework baseline is [VICT CF03 at 4bfac02691539cb9f02aef3b7753a1030e99b2cf](https://github.com/radz2291/vict-02/commit/4bfac02691539cb9f02aef3b7753a1030e99b2cf). Exact pack integrity and reproduction commands live in the [evidence record](docs/evidence/00/README.md).
 
-## Stage 01 qualification verified; owner review next
+## Stage 01 owner review follow-up (10 December 2026 MYT)
+
+The [ordered trace candidate](docs/evidence/01/owner-review-ordered-trace.md) corrected Thinking placement and passed the owner diagnostic lifecycle proof. The original Stage 01 baseline below remains recorded; the amended candidate is not closed while fresh ChatGPT verification and owner review remain. Stage 02 is held.
+
+## Earlier Stage 01 qualification
 
 Exact Tori candidate 760dee1 on MyTingkap passed clean Windows and Linux x64 installation and full regression (98 Windows passes; 97 Linux passes plus one Windows-only skip). See the [current checklist](docs/evidence/01/stage01-checklist.md).
 

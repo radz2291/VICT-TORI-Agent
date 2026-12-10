@@ -14,6 +14,7 @@ export function createPlanSummaryPort(options:{
   readonly route:MastraProviderSummaryBinding['route'];
   readonly resolveWorkspaceId:ResolveWorkspace;
   readonly diagnosticKind?:'reasoning'|'summary';
+  readonly observeReasoning?:(event:import('@victframework/contracts').AgentReasoningEvent)=>void;
 }){
   const {source,route,resolveWorkspaceId}=options;
   const live=new AgentReasoningLiveHub<AgentReasoningScope>({authorize:same});
@@ -55,6 +56,7 @@ export function createPlanSummaryPort(options:{
       const parsed=parseAgentReasoningEvent(input);
       if(!parsed.ok||!same(scope,parsed.event))return true;
       const event=parsed.event;
+      options.observeReasoning?.(event);
       if(event.kind==='reasoning.started'&&event.displayKind===allowed)
         segments.set(event.segmentId,{parts:[],done:false});
       else if(event.kind==='reasoning.delta'){
@@ -80,9 +82,9 @@ export function createPlanSummaryPort(options:{
   }}};
   return {binding,takeSettled(turn:AgentTurnRecord){
     const item=completed.get(turn.streamId);
-    if(!item||!same(item.scope,{...turn,workspaceId:resolveWorkspaceId(turn)??''}))return;
+    if(!item||!same(item.scope,{...turn,workspaceId:item.scope.workspaceId}))return;
     completed.delete(turn.streamId);
-    if(turn.status==='completed')return {displayKind:item.displayKind,text:item.text};
+    if(turn.status==='completed'&&resolveWorkspaceId(turn)===item.scope.workspaceId)return {displayKind:item.displayKind,text:item.text};
   },async subscribe(turn:AgentTurnRecord,signal:AbortSignal){
     if(signal.aborted||turn.admission?.providerId!==route.provider||turn.admission?.modelId!==route.model)return;
     const workspaceId=resolveWorkspaceId(turn);

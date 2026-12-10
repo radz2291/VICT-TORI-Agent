@@ -75,7 +75,8 @@ export interface WorkspaceView {
   /** Presence enables per-conversation model choice; null follows workspace default. */
   readonly conversationModel?:Readonly<{id:string|null}>;
   /** Owner-only diagnostic presentation, excluded from message text, exports and model context. */
-  readonly savedThinking?:readonly {replyId:string;displayKind:'reasoning'|'summary';text:string}[];
+  readonly savedThinking?:readonly ({replyId:string}&import('../workspace/thinking-diagnostics.ts').ThinkingDiagnostic)[];
+  readonly liveTrace?:{readonly id:string;readonly parts:readonly import('../host/ordered-turn-trace.ts').TracePart[]};
   messages: readonly { id: string; role: 'user' | 'assistant'; text: string; author?: string; replyToRun?: string; completion?: 'provider-output-limit' | 'provider-stream-dropped' }[];
   run: {
     id: string;

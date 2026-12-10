@@ -38,6 +38,7 @@ import { conversationCompilerCatalog, conversationContracts, prepareInstalledCon
 import { parse, stringify } from 'yaml';
 import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-selection.ts';
 import type { WorkspaceModelSelection } from './workspace-projection.ts';
+import {createOrderedTurnTrace} from './ordered-turn-trace.ts';
 import { createPlanSummaryPort } from './plan-summary-port.ts';
 import type { UiLocalStateDecl } from '@victframework/ui';
 import type { AgentMutation } from '../settings/agent-management.ts';
@@ -606,10 +607,11 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           return session.workspaceId;
       }catch{/* No foreign thread details are surfaced. */}
     };
+    const orderedTrace=(ownerLocal||glmReview)&&versions?createOrderedTurnTrace():undefined;
     const planSummary=(liveSelection||ownerConfig)&&summary?
-      createPlanSummaryPort({...summary,resolveWorkspaceId:resolveThinkingWorkspace,...(ownerLocal||glmReview?{diagnosticKind:'summary' as const}:{})}):undefined;
+      createPlanSummaryPort({...summary,resolveWorkspaceId:resolveThinkingWorkspace,observeReasoning:orderedTrace?.reason,...(ownerLocal||glmReview?{diagnosticKind:'summary' as const}:{})}):undefined;
     const nativeThinkingPort=ownerConfig&&nativeThinking?
-      createPlanSummaryPort({...nativeThinking,resolveWorkspaceId:resolveThinkingWorkspace,...(ownerLocal||glmReview?{diagnosticKind:'reasoning' as const}:{})}):undefined;
+      createPlanSummaryPort({...nativeThinking,resolveWorkspaceId:resolveThinkingWorkspace,observeReasoning:orderedTrace?.reason,...(ownerLocal||glmReview?{diagnosticKind:'reasoning' as const}:{})}):undefined;
     const portFor=(binding:{readonly providerId:string;readonly modelId:string;readonly allowedTools:readonly unknown[]})=>
       [planSummary,...(binding.allowedTools.length?[]:[nativeThinkingPort])].find(port=>
         port?.binding.route.provider===binding.providerId&&port.binding.route.model===binding.modelId);
@@ -634,10 +636,19 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       reconcileAbandonedRun:denyTool,requestApproval:denyTool,consumeApproval:denyTool,updateInvocationStatus:denyTool,
     };
     const hub=new AgentStreamHub({ledger:stores.streamLedger});
+    if(orderedTrace){
+      const publish=hub.publish.bind(hub);
+      hub.publish=async raw=>{
+        const settle=orderedTrace.reserve(raw);
+        try{const accepted=await publish(raw);settle?.(true);return accepted;}
+        catch(error){settle?.(false);throw error;}
+      };
+    }
     function observeExecution(prepared:PreparedMastraTurnExecutor,temporary=false,recordAttribution?:()=>void){
       const executor=prepared.executor;
       return {...executor,executeTurn(...args:Parameters<typeof executor.executeTurn>){
         recordAttribution?.();
+        orderedTrace?.begin(args[0]);
         const operation=track(executor.executeTurn(...args));
         if(temporary)track(operation.finally(()=>prepared.productAgent.flush()));
         return operation;
@@ -998,14 +1009,20 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         return turn.admission?portFor(turn.admission)?.subscribe(turn,signal):undefined;
       }}:{}),
       ...((ownerLocal||glmReview)&&versions?{
+        orderedTrace,
         settleThinking(sessionId:string,turn:import('@victframework/runtime').AgentTurnRecord){
           return track((async()=>{
             const value=turn.admission?portFor(turn.admission)?.takeSettled(turn):undefined;
-            if(!value)return;
-            const session=requireSession(sessionId);
-            if(session.threadId!==turn.threadId||turn.actorId!==actor.actorId)return;
-            const replies=(await settledTranscript(sessionId)).filter(row=>row.role==='assistant'&&row.replyToRun===turn.turnId);
-            if(replies.length===1)owner.saveThinking(sessionId,{id:replies[0]!.id,turnId:turn.turnId},value);
+            const captured=orderedTrace?.take(turn,turn.status==='completed');
+            if(!value&&!captured?.length)return;
+            const physicalPath=conversationIdForThreadId(turn.threadId);
+            if(!physicalPath||paths?.sessionFor(physicalPath)!==sessionId||turn.actorId!==actor.actorId)return;
+            const replies=(await settledTranscript(sessionId,physicalPath)).filter(row=>row.role==='assistant'&&row.replyToRun===turn.turnId);
+            if(replies.length!==1)return;
+            const row=replies[0]!;
+            const observedText=captured?.filter(x=>x.kind==='text').map(x=>x.text).join('');
+            const ordered=captured?.some(x=>x.kind!=='text')&&observedText===row.text?captured:undefined;
+            if(value||ordered)owner.saveThinking(sessionId,{id:row.id,turnId:turn.turnId},{...(value??{displayKind:'trace' as const,text:''}),...(ordered?{ordered}:{})});
           })());
         },
         readThinking(sessionId:string,history:readonly FixtureMessage[]){

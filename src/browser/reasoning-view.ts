@@ -21,8 +21,8 @@ function withSegments(turnId:string,unavailable:boolean,segments:readonly Reason
   return {turnId,unavailable,...(segment?{segment}:{}),...(segments.length>1?{prior:segments.slice(0,-1)}:{})};
 }
 
-export function thinkingText(view:ReasoningView|undefined):string {
-  return ordered(view).filter(part=>part.text.trim()).map(part=>part.text).join('\n\n');
+export function thinkingText(view:ReasoningView|undefined,ids?:readonly string[]):string {
+  return ordered(view).filter(part=>part.text.trim()&&(!ids||ids.includes(part.id))).map(part=>part.text).join('\n\n');
 }
 
 export function replyThinkingOf(view:ReasoningView|undefined):ReplyThinking|undefined {

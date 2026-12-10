@@ -1,7 +1,8 @@
 import {createCipheriv,createDecipheriv,hkdfSync,randomBytes} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 
-export type ThinkingDiagnostic=Readonly<{displayKind:'summary'|'reasoning';text:string}>;
+import type {TracePart} from '../host/ordered-turn-trace.ts';
+export type ThinkingDiagnostic=Readonly<{displayKind:'summary'|'reasoning'|'trace';text:string;ordered?:readonly TracePart[]}>;
 export type ThinkingReply=Readonly<{id:string;turnId:string}>;
 type SqlSession=Readonly<{id:string;workspaceId:string}>;
 
@@ -17,7 +18,7 @@ export function createThinkingDiagnostics(db:DatabaseSync, ownerId:string, vault
   function aad(session:SqlSession,reply:ThinkingReply){return Buffer.from(JSON.stringify([ownerId,session.workspaceId,session.id,reply.id,reply.turnId]));}
   return {
     save(session:SqlSession,reply:ThinkingReply,input:ThinkingDiagnostic){
-      if(!input.text.trim()||(input.displayKind!=='reasoning'&&input.displayKind!=='summary'))return;
+      if(!input.text.trim()&&!input.ordered?.length)return;
       const nonce=randomBytes(12);
       const cipher=createCipheriv('aes-256-gcm',key,nonce);
       cipher.setAAD(aad(session,reply));
@@ -36,8 +37,8 @@ export function createThinkingDiagnostics(db:DatabaseSync, ownerId:string, vault
           plain.setAAD(aad(session,reply));
           plain.setAuthTag(row.tag as Uint8Array);
           const value=JSON.parse(Buffer.concat([plain.update(row.ciphertext as Uint8Array),plain.final()]).toString('utf8'));
-          if ((value.displayKind==='summary'||value.displayKind==='reasoning')&&typeof value.text==='string'&&value.text.trim())
-            result.push({replyId:reply.id,displayKind:value.displayKind,text:value.text});
+          if ((value.displayKind==='summary'||value.displayKind==='reasoning'||value.displayKind==='trace')&&typeof value.text==='string'&&(value.text.trim()||Array.isArray(value.ordered)))
+            result.push({replyId:reply.id,displayKind:value.displayKind,text:value.text,...(Array.isArray(value.ordered)?{ordered:value.ordered}:{} )});
         }catch{/* An invalid or unreadable record must not leak or interrupt chat. */}
       }
       return result;

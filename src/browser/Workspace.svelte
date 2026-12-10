@@ -16,6 +16,7 @@
   import { Select } from '@victframework/ui-svelte/catalog/select';
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import NativeConversation from './NativeConversation.svelte';
+  import {traceEvents} from './turn-trace-view';
   import Environment from './Environment.svelte';
   import { acceptReasoning, reconcileReasoning, replyThinkingOf, thinkingText, type ReasoningView, type ReplyThinking } from './reasoning-view';
   import type { NativeConversationDispatch, OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
@@ -110,8 +111,21 @@
     const ephemeral=view?.sessionId?thinkingByChat.get(view.sessionId):undefined;
     if(!view?.savedThinking?.length)return ephemeral??emptyThinking;
     const combined=new Map(ephemeral);
-    for(const {replyId,displayKind,text} of view.savedThinking)combined.set(replyId,{displayKind,text});
+    for(const {replyId,displayKind,text,ordered} of view.savedThinking)
+      if(displayKind!=='trace'&&!ordered?.length)combined.set(replyId,{displayKind,text});
     return combined;
+  });
+  let orderedRows=$derived.by(()=>{
+    const rows=new Map<string,ReturnType<typeof traceEvents>>();
+    for(const item of view?.savedThinking??[]){
+      const turn=view?.messages.find(row=>row.id===item.replyId)?.replyToRun;
+      if(turn&&item.ordered?.length)rows.set(turn+':assistant',traceEvents(item.ordered));
+    }
+    if(view?.liveTrace){
+      const current=reasoning?.turnId===view.run?.id?reasoning:undefined;
+      rows.set(view.liveTrace.id,traceEvents(view.liveTrace.parts,ids=>current?.unavailable?'Earlier Thinking is unavailable while this reply is still streaming.':thinkingText(current,ids)));
+    }
+    return rows;
   });
   let stoppedReasoningTurn: string|undefined;
   let pendingSend: {sessionId:string;requestId:string;text:string}|undefined;
@@ -350,7 +364,7 @@
             {@const phase = view.run.phase}
             <div class="response-status" aria-label="Latest response">
               <p class:quiet-complete={phase==='completed'} role="status">{({running:'Responding',completed:'Response complete',cancelled:'Response stopped',failed:'Response failed',interrupted:'Response interrupted'})[phase]}</p>
-              {#if running && reasoning?.turnId === view.run.id}
+              {#if running && !view.liveTrace && reasoning?.turnId === view.run.id}
                 {#if reasoning.unavailable}<p role="status">Earlier reasoning isn't replayed after reconnecting.</p>{/if}
                 {#if reasoning.segment}
                   <!-- The active summary moves into the transcript on successful completion. -->
@@ -360,7 +374,7 @@
                   {#if reasoning.segment.interrupted}<p role="status">This reasoning was interrupted and is incomplete.</p>{/if}
                 {/if}
               {/if}
-              {#if view.run.activity.length || view.run.tools.length}
+              {#if !view.liveTrace && !view.savedThinking?.some(r=>r.ordered?.length&&view.messages.some(m=>m.id===r.replyId&&m.replyToRun===view?.run?.id)) && (view.run.activity.length || view.run.tools.length)}
                 <details class="response-details">
                   <summary>Response details</summary>
                   {#if view.run.activity.length}<ul>{#each view.run.activity as item (item.id)}<li>{item.label}</li>{/each}</ul>{/if}
@@ -381,7 +395,7 @@
                 native.projection.activeRunId === (running ? view.run?.id : null)
                 ? native.projection : undefined}
               <NativeConversation feedTail={responseTail} onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
-                replyThinking={visibleThinking} agents={view.agents} onAgentChoice={id=>select('agent',id)}
+                replyThinking={visibleThinking} {orderedRows} agents={view.agents} onAgentChoice={id=>select('agent',id)}
                 agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
                 oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
                 conversationModel={view.conversationModel} modelChanging={pending}
