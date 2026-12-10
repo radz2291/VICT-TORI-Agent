@@ -95,6 +95,30 @@ export class Stage04WorkerBroker {
     }
   }
 
+  list({scope, afterCursor, limit, authorize, signal}) {
+    shape(scope, ['actorId','workspaceId','extensionId','effect','resource']);
+    if(!Number.isSafeInteger(limit)||limit<1||limit>=Number.MAX_SAFE_INTEGER||
+        (afterCursor!==undefined&&(typeof afterCursor!=='string'||!afterCursor)))fail('INVALID');
+    const view=Object.freeze(JSON.parse(canonical(scope)));
+    checkAuthority(authorize,view,signal,'read');
+    const scopeKey=[view.actorId,view.workspaceId,view.extensionId,view.effect,view.resource];
+    const boundary=afterCursor===undefined?undefined:this.#db.prepare(`
+      SELECT rowid FROM tori_worker_commit_v1 WHERE actor=? AND workspace=? AND extension=? AND kind=? AND resource=? AND record_id=?`
+    ).get(...scopeKey,afterCursor);
+    if(afterCursor!==undefined&&!boundary)fail('DENIED');
+    const rows=(boundary?this.#db.prepare(`
+      SELECT payload,receipt,record_id FROM tori_worker_commit_v1
+      WHERE actor=? AND workspace=? AND extension=? AND kind=? AND resource=? AND rowid<? ORDER BY rowid DESC LIMIT ?`
+    ).all(...scopeKey,boundary.rowid,limit+1):this.#db.prepare(`
+      SELECT payload,receipt,record_id FROM tori_worker_commit_v1
+      WHERE actor=? AND workspace=? AND extension=? AND kind=? AND resource=? ORDER BY rowid DESC LIMIT ?`
+    ).all(...scopeKey,limit+1));
+    checkAuthority(authorize,view,signal,'read');
+    const more=rows.length>limit;if(more)rows.pop();
+    return {rows:rows.map(row=>({payload:JSON.parse(row.payload),receipt:JSON.parse(row.receipt)})),
+      nextCursor:more?rows.at(-1).record_id:null};
+  }
+
   read({scope, recordId, authorize, signal}) {
     shape(scope, ['actorId','workspaceId','extensionId','effect','resource']);
     const view = Object.freeze(JSON.parse(canonical(scope)));

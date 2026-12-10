@@ -90,11 +90,19 @@ export function openBuilder(options:Readonly<{
             const result=await runStage04Worker({program,inputs,policy:options.workerPolicy,signal:s.signal});
             if(!await allowed(scope))throw Error('BUILDER_REVOKED');
             const current=()=>!s.signal?.aborted&&host.lifecycle.isCurrent(scope.activation)?'allow':'stale';
-            const prepared=broker.commitStage04Intent({invocation:{...principal,extensionId,actionId,actionRevision:revision,
+            const invocation={...principal,extensionId,actionId,actionRevision:revision,
               selection:{release:s.releaseVersion,occurrence:String(s.selectionRevision)},activationId:d.workflowActivationVersion,
               operationId:d.idempotencyKey,nativeRunId:ctx.runId,programDigest:digest(program),inputDigest:digest(inputs),
-              effect:'candidate.prepare',resource:program.effect.resource,originSessionId:s.sessionId,proposalId:candidateId,candidateRevision:revision},
-              result,authorize:current,signal:s.signal});
+              effect:'candidate.prepare',resource:program.effect.resource,originSessionId:s.sessionId,proposalId:candidateId,candidateRevision:revision};
+            // Only an exact trusted qualification host may add this fence. Default native
+            // approval must still pass allowed(scope); the extension never manufactures a permit.
+            const bound=(d as typeof d & {bindQualificationBroker?(runId:string):
+              (binding:typeof invocation,verb:string)=>'allow'|'denied'}).bindQualificationBroker?.(ctx.runId);
+            const commitCheck=(binding:typeof invocation)=>{
+              const state=current();
+              return state!=='allow'?state:!bound||bound(binding,'commit')==='allow'?'allow':'denied';
+            };
+            const prepared=broker.commitStage04Intent({invocation,result,authorize:commitCheck,signal:s.signal});
             const stored=broker.read({scope:{...principal,extensionId,effect:'candidate.prepare',resource:program.effect.resource},
               recordId:prepared.recordId,authorize:current,signal:s.signal});
             if(!stored||typeof stored.payload.brief!=='string')throw Error('BUILDER_PREPARATION_UNAVAILABLE');
@@ -102,7 +110,7 @@ export function openBuilder(options:Readonly<{
               base:{release:s.releaseVersion,occurrence:s.selectionRevision},packageSetDigest:options.packageSetDigest},
               {...options.authorPolicy,signal:s.signal});
             if(!await allowed(scope))throw Error('BUILDER_REVOKED');
-            return stages.put(principal,packet,current,s.signal);
+            return stages.put(principal,packet,()=>commitCheck(invocation),s.signal);
           }}],
         async authorizeDispatch(args){
           const scope=scopes.getStore(),mount=host.current();
