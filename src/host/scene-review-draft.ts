@@ -22,7 +22,7 @@ type Code='INVALID_INPUT'|'DENIED'|'UNAVAILABLE'|'NOT_FOUND'|'BUSY'|'REQUEST_CON
 type Decision={ok:true;turnId:string}|{ok:false;code:Code};
 export type SceneDraftProjection = Readonly<{
   originRunId:string;
-  status:'ready'|'admitting'|'running'|'stopping'|'completed'|'cancelled'|'failed'|'interrupted'|'unavailable';
+  status:'ready'|'admitting'|'running'|'stopping'|'settling'|'completed'|'cancelled'|'failed'|'interrupted'|'unavailable';
   canStart:boolean;canStop:boolean;
   requestId?:string;
   turnId?:string;
@@ -104,6 +104,7 @@ export function createSceneReviewDraft(options:Options){
   const contexts=new AsyncLocalStorage<Context>();
   const authorized=new WeakSet<Context>();
   const opening=new Set<string>();
+  const observing=new Set<string>();
   const finalizing=new Map<string,Promise<void>>();
   let open=true;
   async function scoped(actorId:string,workspaceId:string,sessionId:string,mount:SceneReviewMount){
@@ -173,7 +174,10 @@ export function createSceneReviewDraft(options:Options){
         if(!matchesTurn(scope,started.turn)||!open||!options.store.link(job,started.turn.turnId))
           return refuse('UNAVAILABLE');
         const bound=options.store.byKey(job.idempotencyKey)!;
-        void started.outcomePromise.then(turn=>settle(bound,turn,mount)).catch(()=>{/* Recovery is explicit; no second provider launch. */});
+        observing.add(bound.idempotencyKey);
+        void started.outcomePromise.then(turn=>settle(bound,turn,mount))
+          .catch(()=>{/* Recovery is explicit; no second provider launch. */})
+          .finally(()=>observing.delete(bound.idempotencyKey));
         return {turnId:started.turn.turnId,value:{accepted:true}};
       }finally{opening.delete(job.idempotencyKey);}
     }
@@ -234,7 +238,12 @@ export function createSceneReviewDraft(options:Options){
       if(!matchesTurn(scope,turn,job.turnId))return {...base,status:'unavailable'};
       if(turn.status==='cancelled')return {...base,status:'cancelled',turnId:job.turnId};
       if(turn.status==='failed'||turn.status==='blocked')return {...base,status:turn.errorCode==='VICT_TURN_INTERRUPTED'?'interrupted':'failed',turnId:job.turnId};
-      if(turn.status==='completed')return {...base,status:'unavailable',turnId:job.turnId};
+      if(turn.status==='completed'){
+        const state=options.store.byKey(job.idempotencyKey);
+        if(state?.terminal==='completed'&&state.artifactId&&state.artifactRevision)return {...base,status:'completed',turnId:job.turnId,
+          artifact:{artifactId:state.artifactId,revision:state.artifactRevision}};
+        return {...base,status:observing.has(job.idempotencyKey)||finalizing.has(job.idempotencyKey)?'settling':'unavailable',turnId:job.turnId};
+      }
       return {...base,status:job.stopKey?'stopping':'running',turnId:job.turnId,canStop:!job.stopKey&&turn.status==='running'};
     },
     async reconcile(){
