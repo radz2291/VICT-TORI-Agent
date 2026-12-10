@@ -3,7 +3,7 @@
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import { stage04OwnerReviewEndpoint, type Stage04OwnerReviewView } from '../stage04/operator/owner-port';
 
-  let { active, refreshKey, onActivation }: { active: boolean; refreshKey: number; onActivation?: () => void } = $props();
+  let { active, refreshKey, onActivation, ownerReviewId }: { active: boolean; refreshKey: number; onActivation?: () => void; ownerReviewId?:string } = $props();
   let review = $state.raw<Stage04OwnerReviewView>();
   let unavailable = $state(false);
   let busy = $state(false);
@@ -22,14 +22,14 @@
   async function refresh(signal?: AbortSignal) {
     readError = false;
     try {
-      const response = await fetch(stage04OwnerReviewEndpoint, { cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal });
+      const response = await fetch(stage04OwnerReviewEndpoint+(ownerReviewId?'?'+new URLSearchParams({id:ownerReviewId}):''), { cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal });
       if (signal?.aborted) return;
       if (response.status === 404) { unavailable = true; review = undefined; return; }
       if (!response.ok) throw new Error('Could not load review');
       const body = await response.json() as {review?: Stage04OwnerReviewView | null};
       if (signal?.aborted) return;
       unavailable = false;
-      review = body.review ?? undefined;
+      review = body.review && (!ownerReviewId || ownerReviewId===body.review.id) ? body.review : undefined;
     } catch {
       if (!signal?.aborted) { readError = true; review = undefined; }
     }
@@ -38,6 +38,7 @@
   $effect(() => {
     if (!active) return;
     void refreshKey;
+    void ownerReviewId;
     const request = new AbortController();
     void refresh(request.signal);
     return () => request.abort();
@@ -89,7 +90,7 @@
   }
 </script>
 
-{#if outcome || (!unavailable && (review || readError))}
+{#if outcome || (!unavailable && (review || readError || ownerReviewId))}
   <section class="candidate" aria-labelledby="stage04-review-title" aria-busy={busy}>
     <h3 id="stage04-review-title">Built extension review</h3>
     {#if outcome}<p role="status" tabindex="-1" bind:this={feedback}>{outcome}</p>{/if}
@@ -97,6 +98,7 @@
       <p role="alert">Could not load the extension review.</p>
       <Button.Root type="button" variant="outline" disabled={busy} onclick={() => void refresh()}>Refresh review</Button.Root>
     {/if}
+    {#if ownerReviewId && !review && !readError}<p role="status">That exact installation review is unavailable.</p>{/if}
     {#if review && !excluded}
       <p>Review this exact candidate before {review.kind === 'install' ? 'installing it' : 'restoring the previous release'}.</p>
       <dl>

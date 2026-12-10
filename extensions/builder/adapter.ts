@@ -7,6 +7,7 @@ import {defineContract} from '@victframework/sdk';
 import type {NativeWorkspaceChatTool} from '../../src/host/native-fixture.ts';
 import type {ExtensionActivation,TrustedWorkspaceExtension} from '../../src/extensions/ui-contract.ts';
 import {parseBrief} from '../../src/stage04/builder/author.mjs';
+import {builderReviewView,builderSurface,isBuilderCandidate,openBuilderHandoffs,validCandidateId,type BuilderCandidate} from '../../src/stage04/builder/handoff.ts';
 import {runNativeAuthor,CandidateStaging} from '../../src/stage04/builder/staging.mjs';
 import {Stage04WorkerBroker} from '../../src/stage04/worker/broker.mjs';
 import {canonical,digest} from '../../src/stage04/worker/program.mjs';
@@ -40,9 +41,12 @@ const epoch=(a:ExtensionActivation)=>JSON.stringify([a.releaseVersion,a.selectio
 export function openBuilder(options:Readonly<{
   workerPolicy:Parameters<typeof runStage04Worker>[0]['policy'];authorPolicy:{wallMs:number;messageBytes:number};
   packageSetDigest:string;allowedRoute:NativeWorkspaceChatTool['modelRouteSupported'];onReceipt?:(receipt:unknown)=>void;
+  /** Trusted integration; must verify detached evidence and prepare a native proposal only. */
+  prepareOwnerReview?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},signal:AbortSignal)=>
+    Promise<Readonly<{id:string;candidateId:string;revision:string;kind:'install'|'rollback'}>|undefined>;
 }>):TrustedWorkspaceExtension {
   const files=[import.meta.url,new URL('../../src/stage04/builder/author.mjs',import.meta.url),
-    new URL('../../src/stage04/builder/author-entry.mjs',import.meta.url),new URL('../../src/stage04/builder/staging.mjs',import.meta.url)];
+    new URL('../../src/stage04/builder/author-entry.mjs',import.meta.url),new URL('../../src/stage04/builder/staging.mjs',import.meta.url),new URL('../../src/stage04/builder/handoff.ts',import.meta.url)];
   const implementationDigest=digest(files.map(file=>'sha256:'+createHash('sha256').update(readFileSync(new URL(file))).digest('hex')));
   return {
     directory:fileURLToPath(new URL('./',import.meta.url)), implementationDigest,title:'Extension Builder',
@@ -50,7 +54,18 @@ export function openBuilder(options:Readonly<{
     open(host){
       const broker=new Stage04WorkerBroker(join(host.directory,'stage04-worker.sqlite'));
       const stages=new CandidateStaging(join(host.directory,'stage04-staging.sqlite'));
+      const handoffs=openBuilderHandoffs(join(host.directory,'stage04-builder-handoff.sqlite'));
       const scopes=new AsyncLocalStorage<Scope>(),capture=()=>host.lifecycle.capture(extensionId);
+      const principal=(sessionId:string)=>({actorId:host.ownerActorId,workspaceId:host.workspaceId,sessionId});
+      async function readPreview(sessionId:string,candidateId?:string){
+        const a=capture(),scope=principal(sessionId);
+        if(!a||!await host.lifecycle.authorizes(a)||!await host.authorizeSession(scope.actorId,scope.workspaceId,sessionId))return;
+        const current=()=>host.lifecycle.isCurrent(a), row=handoffs.read(scope,candidateId,current);
+        if(!row)return;
+        const packet=stages.read(scope,row.candidateId,row.revision,()=>current()?'allow':'stale');
+        const shown=packet&&builderReviewView(packet,row);
+        return current()?shown:undefined;
+      }
       async function allowed(scope:Scope){
         const s=scope.subject;
         if(scopes.getStore()!==scope||!s.write||!s.signal||s.signal.aborted||
@@ -73,12 +88,38 @@ export function openBuilder(options:Readonly<{
           const scope=Object.freeze({subject,activation,input:parsed.value});
           return scopes.run(scope,async()=>{
             const result=await mount.host.dispatch({actionId,generation:mount.generation,input:parsed.value},scope);
-            if(result.ok&&result.receipt)options.onReceipt?.(result.receipt);
+            if(result.ok&&result.receipt?.runStatus==='completed'&&result.receipt.actionId===actionId&&
+              result.receipt.activationVersion===subject.write?.workflowActivationVersion&&
+              result.receipt.releaseVersion===subject.releaseVersion&&result.receipt.generation===mount.generation&&
+              isBuilderCandidate(result.value)&&subject.signal&&!subject.signal.aborted&&host.lifecycle.isCurrent(activation)){
+              const scope=principal(subject.sessionId),candidate=result.value;
+              const allowed=()=>!subject.signal?.aborted&&host.lifecycle.isCurrent(activation);
+              const record={...candidate,runId:result.receipt.runId};
+              handoffs.publish(scope,record,allowed);
+              try{
+                const review=await options.prepareOwnerReview?.(candidate,scope,subject.signal);
+                if(review?.candidateId===candidate.candidateId&&review.revision===candidate.revision&&review.kind==='install'&&allowed())
+                  handoffs.publish(scope,{...record,reviewId:review.id},allowed);
+              }catch{/* Show the verified preview without an installation link. */}
+              options.onReceipt?.(result.receipt);
+            }
             return result;
           });
         },
       };
-      return {documents:[],surfaces:[],chatTools:[tool],contracts:[briefContract,output],
+      return {documents:[],surfaces:[{id:builderSurface,revision,title:'Extension Builder',async handle(request){
+          if(request.method!=='GET'||request.tail||[...request.query.keys()].some(k=>k!=='candidate')||
+            request.query.getAll('candidate').length>1)return {status:404,body:{code:'UNAVAILABLE'}};
+          const candidate=request.query.get('candidate');
+          if(candidate!==null&&!validCandidateId(candidate))return {status:404,body:{code:'UNAVAILABLE'}};
+          const review=await readPreview(request.sessionId,candidate??undefined);
+          return candidate&&!review?{status:404,body:{code:'UNAVAILABLE'}}:{status:200,body:{review:review??null}};
+        }}],
+        async artifactReference(sessionId){
+          const review=await readPreview(sessionId);
+          if(review)return {surfaceId:builderSurface,artifactId:review.candidateId,label:'Preview '+review.title};
+        },
+        chatTools:[tool],contracts:[briefContract,output],
         compilerContracts:[briefContract,output].map(({id,revision})=>({id,revision})),
         capabilities:[{id:capabilityId,revision,input:briefContract,output,effect:'write',permissions:[actionId],idempotency:'keyed',
           async invoke(value,ctx){
@@ -119,7 +160,7 @@ export function openBuilder(options:Readonly<{
             canonical(args.request.input)!==canonical(scope.input)||!await allowed(scope))return;
           return {actor:scope.subject.actorId,permissions:[actionId]};
         },
-        close(){stages.close();broker.close();},
+        close(){try{handoffs.close();}finally{stages.close();broker.close();}},
       };
     },
   };
