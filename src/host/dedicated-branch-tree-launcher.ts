@@ -12,7 +12,7 @@ import { createWorkspacePorts } from './workspace-projection.ts';
 import { startLocalWorkspaceServer } from './local-http.ts';
 import { createMastraApiCatalogAdapters } from './mastra-api-catalog.ts';
 import { createCustomProviderAdapter } from './custom-provider.ts';
-import { createChatGptPlanProvider } from './chatgpt-plan-provider.ts';
+import { createQualifiedPlanSummaryProvider } from './qualified-plan-summary.ts';
 import { createEnvironmentPlanSignIn } from './environment-plan-sign-in.ts';
 import { bindArchivedDeletePort } from './archived-delete.ts';
 import { openWorkspaceStore } from '../workspace/store.ts';
@@ -156,7 +156,8 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
       const keyPath=join(root,keyName(review.mode)),keyFile=lstatSync(keyPath);
       if(!keyFile.isFile()||keyFile.isSymbolicLink()||keyFile.size!==32)throw unavailable();
       const key=readFileSync(keyPath);
-      const plan=ownerLocal?createChatGptPlanProvider():undefined;
+      const qualifiedPlan=ownerLocal?createQualifiedPlanSummaryProvider():undefined;
+      const plan=qualifiedPlan?.provider;
       const adapters=plan?[createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),plan.adapter]:
         live?createMastraApiCatalogAdapters().flatMap(adapter=>{
         if(adapter.routeId!==developmentRoute)return [];
@@ -172,6 +173,7 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
         dedicatedDeletionStartup:permit,guardedTreeDelete:{binding,mode:prior?'reopen-existing':'initialize-fresh',...(ownerLocal?{ownerLocalSettings:true as const}:live?{developmentGlm:true as const}:{})},
         experimentalInlineVersionReview:ownerLocal?'guarded-owner-local-settings':live?'approved-development-glm':true,
         modeId:'chat-only',sharedConversation:true,adapters,
+        ...(qualifiedPlan?{providerApprovedSummary:qualifiedPlan.providerApprovedSummary}:{}),
       }).finally(()=>key.fill(0));
       try{
         const inspected=await runtime.inspectNative?.();
