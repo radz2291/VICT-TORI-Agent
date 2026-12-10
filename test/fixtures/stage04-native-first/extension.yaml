@@ -1,0 +1,10 @@
+format: tori.extension@1
+id: tori.native-first
+version: 1.0.0
+requires: {extensionApi: "^1.0", vict: "0.4.0-rc.1", renderer: "0.4.0-rc.1"}
+modules: [declarations/native-first.yaml]
+contributions:
+  - {kind: action, id: tori.native-first.record, revision: "1", contract: "tori.native-first.record.input@1", implementation: "tori.native-first.native@1", effect: read, scope: workspace, module: declarations/native-first.yaml}
+  - {kind: capability, id: tori.native-first.record.effect, revision: "1", contract: "tori.native-first.record.input@1", implementation: "tori.native-first.native@1", effect: read, scope: workspace, module: declarations/native-first.yaml}
+grants: [artifact.native-first.read]
+secretSlots: []
