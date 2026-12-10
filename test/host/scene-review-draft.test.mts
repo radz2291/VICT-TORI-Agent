@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {copyFileSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
 import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -95,7 +95,9 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
     agentConfig:{store:memory.store,threadCoordinator,modelFactory:()=>model,tracing:{sampling:{type:'never'}},
       sharedConversation:{participantId:profile.id,async readPublicMessages(){return [];}}},
     capabilityBridge:capBridge});
-  service=new AgentTurnService({stores,resolveAdmission(request){
+  service=new AgentTurnService({stores,
+    ids:{turnId:randomUUID,streamId:randomUUID,invocationId:randomUUID,approvalId:randomUUID,idempotencyKey:randomUUID,cancelId:randomUUID},
+    resolveAdmission(request){
     if(!mount||request.actor.actorId!==actorId||request.threadId!==threadId)return;
     const binding:AgentTurnAdmissionBinding={
       schema:'vict.agent-turn-admission@1',applicationId:appId,applicationReleaseVersion:mount.selection.releaseVersion,
