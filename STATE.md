@@ -1,6 +1,6 @@
 # Project state
 
-**10 December 2026 (MYT) · Stage 00 accepted · Stage 01 closed · Stage 02 candidate under verification**
+**10 December 2026 (MYT) · Stage 00 accepted · Stage 01 closed · Stage 02 closed for reviewed scope**
 
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
@@ -18,9 +18,9 @@ Owner authorized closure, push and merge without another review. The [final live
 
 The exact-release Foundry rerun caught a missing stock transcript action outlet after the Stage 01 merge. The [repair and final review](docs/evidence/01/final-foundry-transcript-review.md) record the restored controls and clean-consumer acceptance. Stage 02 work began separately from this closed release.
 
-## Stage 02 · Extension lifecycle candidate (10 December 2026 MYT)
+## Stage 02 · Owner accepted and closed (10 December 2026 MYT)
 
-Work is tracked on TORIS2-001 through TORIS2-009 under the shared VICT Foundry standard. The [Stage 02 technical brief](docs/stages/02-extensions.md) pins Stage 01 merge `15db3545` as its base. The [installed evidence](docs/evidence/02/installed-stage02-candidate.md) records a clean generated Tori candidate, exact framework pins, real VICT approval/runtime, browser behavior, and regression results. Independent review passed the packaged upgrade. Builder verification also passed the same guarded workspace with the original Stage 01 chat and provider, Settings approval, exact cold reopen, and retained pause and Activity. The guarded proof uses only a disposable Stage 01 workspace and generated data. No live-provider or actual owner workspace transition is claimed. The example packages and reviewed branch are not deployed, and Stage 03 is not started.
+The owner accepted the installed extension lifecycle and the Agents-style Tori controls after independent VICT Foundry review. See the [Stage 02 closure](docs/stages/02-extensions.md#owner-accepted-closure--10-december-2026-myt) and [control evidence](docs/evidence/02/tori-extension-controls.md). TORIS2-001 and TORIS2-010 capture the handoff. The reviewed branch is not merged or deployed. No live-provider cutover or owner workspace change is claimed. Stage 03 has not started.
 
 ## Earlier Stage 01 core qualification (historical)
 
