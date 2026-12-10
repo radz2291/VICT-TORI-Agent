@@ -35,6 +35,8 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
   const turnRuns=new Map<string,AgentTurnStartResult>();
   const writes=new Map<string,{artifactId:string;revision:number;text:string}>();
   let modelCalls=0,lateDraft=false;
+  let startFault:string|undefined;
+  let nativeOutcome:unknown;
   let draftStore=openSceneReviewDraftStore(join(directory,'drafts.sqlite'));
   const questions=openSceneReviewStore(join(directory,'questions.sqlite'),{questionLifetimeMs:60_000});
   const memory=await createDedicatedMastraStore({dataDir:directory,retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week}});
@@ -116,10 +118,15 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
       authorizeSession(a,w,s){return a===actorId&&w===workspaceId&&s===sessionId?{id:s,workspaceId:w,threadId}:undefined;},
       async start(s,text,pin){
         assert.equal(s,sessionId);assert.equal(pin.requireNoTools,true);
-        const started=await service.startTurn(actor!,{threadId,input:text,idempotencyKey:pin.idempotencyKey,
-          applicationReleaseVersion:pin.applicationReleaseVersion,expectedReleaseSelectionRevision:pin.expectedReleaseSelectionRevision});
-        turnRuns.set(started.turn.turnId,started);
-        return started;
+        try {
+          const started=await service.startTurn(actor!,{threadId,input:text,idempotencyKey:pin.idempotencyKey,
+            applicationReleaseVersion:pin.applicationReleaseVersion,expectedReleaseSelectionRevision:pin.expectedReleaseSelectionRevision});
+          turnRuns.set(started.turn.turnId,started);
+          return started;
+        }catch(error){
+          startFault=error&&typeof error==='object'&&'code' in error?String(error.code):error instanceof Error?error.name:'unknown';
+          throw error;
+        }
       },
       async stop(s,turnId){
         assert.equal(s,sessionId);
@@ -170,7 +177,12 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
     });
     const selected=await host.publish(compiled,null);
     mount={appId,workspaceId,generation:selected.generation,selection:{releaseVersion:selected.releaseVersion,occurrence:1},
-      host:{dispatch(request,context){return host.dispatch(request,{request,context});}}};
+      host:{async dispatch(request,context){
+        const result=await host.dispatch(request,{request,context});
+        nativeOutcome={ok:result.ok,...(!result.ok?{code:result.code}:{}),effect:result.receipt?.effect,
+          operation:result.receipt?.agentTurnOperation,hasTurn:!!result.receipt?.agentTurnId};
+        return result;
+      }}};
     return {bridge,host};
   }
   function answered(originRunId:string,note:string){
@@ -187,7 +199,7 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
     answered('review-one','A fictional harbor lamp.');
     const first={action:'draft-start',requestId:'draft-one',sessionId,originRunId:'review-one'};
     const ok=await mounted.bridge.dispatch(actorId,workspaceId,first);
-    assert.ok(ok.ok,JSON.stringify(ok));
+    assert.ok(ok.ok,JSON.stringify({outcome:ok,nativeOutcome,startFault,admittedCount:turnRuns.size,modelCalls}));
     assert.equal((await turnRuns.get(ok.turnId)!.outcomePromise).status,'completed');
     await mounted.bridge.reconcile();
     assert.equal((await mounted.bridge.read(actorId,workspaceId,sessionId,'review-one'))?.artifact?.revision,1);
