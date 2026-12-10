@@ -9,7 +9,7 @@
 
   type Entry = Stage02View['entries'][number];
   type Intent = Stage02Intent extends infer T ? T extends { expectedRevision: number } ? Omit<T, 'expectedRevision'> : never : never;
-  let { port, active, onActivation }: { port: Stage02Port; active: boolean; onActivation?: () => void } = $props();
+  let { port, active, onActivation, ownerReviewId }: { port: Stage02Port; active: boolean; onActivation?: () => void; ownerReviewId?:string } = $props();
   let view = $state.raw<Stage02View>();
   let loading = $state(false);
   let ownerReviewRefresh = $state(0);
@@ -143,7 +143,7 @@
     </header>
   {/if}
   {#if !selectedId}
-    <Stage04OwnerReview {active} refreshKey={ownerReviewRefresh} onActivation={() => { onActivation?.(); void refresh(); }} />
+    <Stage04OwnerReview {active} {ownerReviewId} refreshKey={ownerReviewRefresh} onActivation={() => { onActivation?.(); void refresh(); }} />
   {/if}
   {#if view?.restartRequired}<p role="status">Restart Tori to continue, then check the selected release. Changes are paused until restart.</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}

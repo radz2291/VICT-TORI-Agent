@@ -20,6 +20,7 @@
   import ActivityIcon from '@lucide/svelte/icons/activity';
   import Stage02Activity from './Stage02Activity.svelte';
   import Environment from './Environment.svelte';
+  import { parseStage04ReviewId, stage04ReviewFragment } from '../stage04/operator/owner-port';
   import { acceptReasoning, reconcileReasoning, replyThinkingOf, thinkingText, type ReasoningView, type ReplyThinking } from './reasoning-view';
   import { sameExtensionActivation, type WorkspaceExtensionSurface } from '../extensions/ui-contract';
   import type { NativeConversationDispatch, OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
@@ -140,8 +141,15 @@
   });
   let stoppedReasoningTurn: string|undefined;
   let pendingSend: {sessionId:string;requestId:string;text:string}|undefined;
-  let showEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
-  let openedEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
+  function reviewIdFromHash(){
+    const hash=typeof window==='undefined'?'':window.location.hash;
+    const id=hash.startsWith(stage04ReviewFragment)?hash.slice(stage04ReviewFragment.length):undefined;
+    return parseStage04ReviewId(id)?id:undefined;
+  }
+  let ownerReviewId=$state(reviewIdFromHash());
+  const opensEnvironment=()=>typeof window!=='undefined'&&(window.location.hash==='#environment'||!!reviewIdFromHash());
+  let showEnvironment=$state(opensEnvironment());
+  let openedEnvironment=$state(opensEnvironment());
   let showActivity = $state(false);
   type ExtensionSelection = {
     surface: WorkspaceExtensionSurface;
@@ -236,6 +244,7 @@
     showActivity = false;
   }
   async function closeEnvironment() {
+    if(ownerReviewId){ownerReviewId=undefined;setExtensionFragment('');}
     showEnvironment = false;
     await tick();
     workspaceHeading?.focus();
@@ -254,6 +263,16 @@
   onMount(() => {
     if (!port) return;
     let mounted = true;
+    const openLinkedReview=()=>{
+      const exact=reviewIdFromHash();
+      if(exact){
+        // Review has a separate owner context. Retaining the old extension
+        // activation would dismiss Settings during the deliberate selection change.
+        extensionSelection=undefined;
+        ownerReviewId=exact;openEnvironment();void tick().then(()=>workspaceHeading?.focus());
+      }
+    };
+    window.addEventListener('hashchange',openLinkedReview);
     let checkedRoute = false;
     const accept = (next: WorkspaceView) => {
       const beforeEpoch=view?.stage02Epoch??0, nextEpoch=next.stage02Epoch??0;
@@ -319,7 +338,7 @@
       });
       void port.read().then(accept, fail);
     } catch { fail(); }
-    return () => { mounted = false; refreshExtensionReferences = undefined; activationSettled = undefined; nativeDrafts.clear(); unsubscribe?.(); };
+    return () => { mounted = false; refreshExtensionReferences = undefined; activationSettled = undefined; nativeDrafts.clear(); unsubscribe?.(); window.removeEventListener('hashchange',openLinkedReview); };
   });
   async function request(action: () => Promise<void>, failure: string) {
     if (pending) return;
@@ -489,7 +508,7 @@
       {:else if view}
         {#if hasSettings && openedEnvironment}
           <div class="settings-page" hidden={!showEnvironment}>
-            <Environment {stage02} active={showEnvironment} onExtensionActivation={() => activationSettled?.()} providerConnections={port.providerConnections} port={port.instructions}
+            <Environment {stage02} {ownerReviewId} active={showEnvironment} onExtensionActivation={() => activationSettled?.()} providerConnections={port.providerConnections} port={port.instructions}
               agentProfiles={view.responderRevision===undefined?undefined:view.agents}
               agentInstructions={view.responderRevision===undefined?undefined:port.agentInstructions}
               agentManagement={view.responderRevision===undefined?undefined:port.agentManagement}

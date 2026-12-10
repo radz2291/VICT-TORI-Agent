@@ -1,4 +1,4 @@
-import {parseStage04OwnerApproval,stage04OwnerReviewEndpoint,type Stage04OwnerReviewPort} from '../stage04/operator/owner-port.ts';
+import {parseStage04OwnerApproval,parseStage04ReviewId,stage04OwnerReviewEndpoint,type Stage04OwnerReviewPort} from '../stage04/operator/owner-port.ts';
 import {extensionSurfacePrefix,parseExtensionActivation,validExtensionKey} from '../extensions/ui-contract.ts';
 import type {openWorkspaceExtensions} from './workspace-extensions.ts';
 import {stage02Endpoint} from '../browser/stage02-port.ts';
@@ -335,10 +335,14 @@ export async function startLocalWorkspaceServer(options: {
       } catch {respond(res,503,{error:'UNAVAILABLE'});}
       return;
     }
-    if(raw===stage04OwnerReviewEndpoint){
+    if(raw===stage04OwnerReviewEndpoint||req.method==='GET'&&raw.startsWith(stage04OwnerReviewEndpoint+'?')){
       const approval=options.stage04OwnerReview;
       if(!approval){respond(res,404,{error:'NOT_FOUND'});return;}
-      if(req.method==='GET'){respond(res,200,{review:await approval.read()??null});return;}
+      if(req.method==='GET'){
+        const values=new URL(raw,origin).searchParams, id=values.get('id');
+        if(values.size!==0&&(values.size!==1||!parseStage04ReviewId(id))){respond(res,404,{error:'NOT_FOUND'});return;}
+        respond(res,200,{review:await approval.read(id??undefined)??null});return;
+      }
       if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
       if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
       if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
