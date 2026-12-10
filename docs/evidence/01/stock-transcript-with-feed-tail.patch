@@ -1,0 +1,72 @@
+diff --git a/src/Conversation.svelte b/src/Conversation.svelte
+index 631665d..6766117 100644
+--- a/src/Conversation.svelte
++++ b/src/Conversation.svelte
+@@ -16,7 +16,7 @@
+ 
+   let { messages, busy = false, onSend, onStop, emptyMessage = 'How can I help?',
+     inputLabel = 'Message', inputPlaceholder = 'Write a message…', footer,
+-    title, description, onReset, composer, presentation,
++    title, description, onReset, composer, presentation, userMessage, feedTail,
+   }: {
+     messages: readonly ConversationMessage[];
+     busy?: boolean;
+@@ -26,6 +26,8 @@
+     inputLabel?: string;
+     inputPlaceholder?: string;
+     footer?: Snippet;
++    feedTail?: Snippet;
++    userMessage?: {isEditing(id:string):boolean;editor:Snippet<[ConversationMessage]>;actions:Snippet<[ConversationMessage]>};
+     /** Optional app-authored controlled composer; transport stays with its host. */
+     composer?: Snippet;
+     /** Optional canonical parts and popup scope for authored transcripts. */
+@@ -126,7 +128,9 @@
+                 <Message.Content {...presentation?.target('message-content')} class={`gap-2 ${presentation?.target('message-content').class ?? ''}`}>
+                   <span class="vict-ai-sr">{message.author ?? (message.role === 'user' ? 'You' : 'Assistant')}</span>
+                   {#if message.role === 'user'}
++                    {#if userMessage?.isEditing(message.id)}{@render userMessage.editor(message)}{:else}
+                     <Bubble.Root align="end" variant="muted"><Bubble.Content><span {...presentation?.target('message-text')} class={`vict-ai-user-text ${presentation?.target('message-text').class ?? ''}`}>{message.text}</span></Bubble.Content></Bubble.Root>
++                      {/if}
+                   {:else}
+                     {#if message.events}
+                       {#if message.hostTurn}
+@@ -164,7 +168,7 @@
+                     <div {...presentation?.target('message-text')} class={`vict-ai-markdown ${presentation?.target('message-text').class ?? ''}`}><Markdown content={message.text}/></div>
+                     {/if}
+                   {/if}
+-                  {#if message.text && !(busy && message === messages.at(-1))}
++                  {#if message.text && !(busy && message === messages.at(-1)) && !(message.role==='user' && userMessage?.isEditing(message.id))}
+                     <Message.Footer class={message.role === 'user' ? undefined : 'px-0'}>
+                       <MessageAction {presentation} part="copy" label="Copy message" hint={copiedMessageId === message.id ? 'Copied' : 'Copy message'}
+                         action="copy" copied={copiedMessageId === message.id} onclick={() => void copy(message)}>
+@@ -176,6 +180,7 @@
+               </Message.Root>
+             </MessageScroller.Item>
+           {/each}
++          {#if feedTail}{@render feedTail()}{/if}
+         </MessageScroller.Content>
+       </MessageScroller.Viewport>
+       <MessageScroller.Button aria-label="Scroll to latest message" />
+diff --git a/src/authoring/Transcript.svelte b/src/authoring/Transcript.svelte
+index 7718e94..8f5a4d0 100644
+--- a/src/authoring/Transcript.svelte
++++ b/src/authoring/Transcript.svelte
+@@ -1,6 +1,9 @@
+ <script lang="ts">
+   import type { UiSvelteComponentProps } from '@victframework/ui-svelte';
+   import Conversation from '../Conversation.svelte';
++  import { getContext } from 'svelte';
++  const feedTail=getContext<{ readonly content?: import('svelte').Snippet }>('vict.ai.transcript.feed-tail@1');
++  const userMessage=getContext<import('svelte').ComponentProps<typeof Conversation>['userMessage']>('vict.ai.transcript.user-message@1');
+   import { parseTranscriptData, readChatData } from './chat-extension-data.js';
+   let { props, io, presentation }: UiSvelteComponentProps = $props();
+   const target = $derived(presentation?.target('root'));
+@@ -8,7 +11,7 @@
+ </script>
+ <div {...target} class={`${target?.class ?? ''} vict-ai`}>
+   {#if parsed.error}<p role="alert">Invalid transcript data: {parsed.error}</p>{:else}
+-    <Conversation {presentation} messages={parsed.value ?? []} busy={props.busy === true}
++    <Conversation feedTail={feedTail?.content} {userMessage} {presentation} messages={parsed.value ?? []} busy={props.busy === true}
+       title={String(props.title ?? '')} description={String(props.description ?? '')}
+       emptyMessage={String(props.emptyMessage ?? 'How can I help?')}
+       inputLabel={String(props.inputLabel ?? 'Message')}

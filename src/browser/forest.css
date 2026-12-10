@@ -1,0 +1,116 @@
+/* GoodUI Forest light preset, mapped onto the two installed VICT style layers.
+   Root variables also reach the VICT menus and dialogs rendered in portals. */
+@font-face {
+  font-family: Manrope;
+  src: url('./fonts/manrope.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Fraunces;
+  src: url('./fonts/fraunces.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./fonts/jetbrains-mono.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --tori-canvas: oklch(.995 .003 150);
+  --tori-surface: var(--tori-canvas);
+  --tori-sidebar: oklch(.985 .006 150);
+  --tori-ink: oklch(.145 .016 150);
+  --tori-muted-ink: oklch(.50 .02 150);
+  --tori-primary: oklch(.47 .11 155);
+  --tori-on-primary: oklch(.985 .009 155);
+  --tori-muted: oklch(.962 .01 150);
+  --tori-secondary: oklch(.962 .012 150);
+  --tori-selected: oklch(.955 .025 155);
+  --tori-selected-ink: oklch(.25 .05 155);
+  --tori-border: oklch(.915 .01 150);
+  --tori-field-border: oklch(.65 .025 150);
+  --tori-focus: oklch(.59 .083 155);
+  --tori-danger: oklch(.577 .245 27.325);
+  --tori-danger-ink: oklch(.43 .145 27.325);
+  --tori-danger-bg: oklch(.97 .018 27.325);
+  --tori-warning: oklch(.45 .09 63);
+  --tori-radius: .5rem;
+  --tori-shadow: 0 2px 5px oklch(.2 .03 150 / .04), 0 8px 24px oklch(.2 .03 150 / .055);
+  --tori-font-heading: Fraunces, Georgia, serif;
+  --tori-font-body: Manrope, 'Segoe UI', system-ui, sans-serif;
+  --tori-font-code: 'JetBrains Mono', ui-monospace, monospace;
+
+  --vict-font-family: var(--tori-font-body);
+  --vict-font-sizeBase: .875rem;
+  --vict-radius-base: var(--tori-radius);
+  --vict-color-bg: var(--tori-canvas);
+  --vict-color-surface: var(--tori-surface);
+  --vict-color-text: var(--tori-ink);
+  --vict-color-textMuted: var(--tori-muted-ink);
+  --vict-color-accent: var(--tori-primary);
+  --vict-color-accentContrast: var(--tori-on-primary);
+  --vict-color-border: var(--tori-border);
+  --vict-color-danger: var(--tori-danger-ink);
+  --vict-color-warning: var(--tori-warning);
+  --vict-color-success: var(--tori-primary);
+  --vict-color-focusRing: var(--tori-focus);
+  --vict-elevation-low: var(--tori-shadow);
+  --vict-elevation-high: 0 16px 36px oklch(.2 .03 150 / .16);
+}
+
+body {
+  margin: 0;
+  background: var(--tori-canvas);
+  color: var(--tori-ink);
+  font-family: var(--tori-font-body);
+}
+
+/* Display type is reserved for the single page title. Section and dialog
+   headings use the same body family as the controls they describe. */
+
+.tori-shell .vict-ai {
+  --radius: var(--tori-radius);
+  --background: var(--tori-surface);
+  --foreground: var(--tori-ink);
+  --primary: var(--tori-primary);
+  --primary-foreground: var(--tori-on-primary);
+  --secondary: var(--tori-secondary);
+  --secondary-foreground: var(--tori-ink);
+  --muted: var(--tori-muted);
+  --muted-foreground: var(--tori-muted-ink);
+  --accent: var(--tori-selected);
+  --accent-foreground: var(--tori-selected-ink);
+  --destructive: var(--tori-danger-ink);
+  --border: var(--tori-border);
+  --input: var(--tori-field-border);
+  --ring: var(--tori-focus);
+  --vict-ai-font: var(--tori-font-body);
+  --font-sans: var(--tori-font-body);
+  --font-mono: var(--tori-font-code);
+}
+
+.vict-controls:is([data-dialog-overlay], [data-alert-dialog-overlay]),
+.vict-controls :is([data-dialog-overlay], [data-alert-dialog-overlay]) {
+  background: oklch(.24 .035 150 / .36);
+}
+
+.tori-shell :where(code, pre, kbd) {
+  font-family: var(--tori-font-code);
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 701px) {
+  :root {
+    --vict-control-height: 36px;
+    --vict-spacing-unit: 7px;
+  }
+}

@@ -1,0 +1,112 @@
+id: agent-draft
+screens:
+  - id: agent-draft-settings
+    title: Agent instruction draft
+    uiDocument:
+      documentId: tori.agent-draft
+      revision: "1"
+actions:
+  - id: tori.agent-draft.save
+    revision: "1"
+    kind: mutation
+    resourceId: tori.agent-draft
+    resourceRevision: "1"
+    op: save-draft
+    inputContractId: tori.agent-draft.save-input
+    inputContractRevision: "1"
+    outputContractId: tori.agent-draft.save-result
+    outputContractRevision: "1"
+resources:
+  - schema: vict.resource@1
+    id: tori.agent-draft
+    revision: "1"
+    identity:
+      key: agentId
+    fields:
+      - name: agentId
+        type: string
+        required: true
+      - name: revision
+        type: number
+        required: true
+      - name: instructions
+        type: string
+        required: true
+    mutations:
+      - op: save-draft
+        effect: write
+        inputContractId: tori.agent-draft.save-input
+        outputContractId: tori.agent-draft.save-result
+        permissions:
+          - agent.instructions.draft.write
+contractRefs:
+  - id: tori.agent-draft.save-input
+    revision: "1"
+  - id: tori.agent-draft.save-result
+    revision: "1"
+documents:
+  - schema: vict.ui-document@1
+    id: tori.agent-draft
+    revision: "1"
+    root: save
+    nodes:
+      save:
+        id: save
+        kind: component
+        definitionId: vict.catalog.button
+        revision: "1"
+        classes:
+          - instruction-primary
+        props:
+          label:
+            type: ref
+            path: state.label
+          disabled:
+            type: ref
+            path: state.disabled
+        outputs:
+          press:
+            invokeAction:
+              actionId: tori.agent-draft.save
+              input:
+                agentId:
+                  type: ref
+                  path: state.agentId
+                revision:
+                  type: ref
+                  path: state.revision
+                instructions:
+                  type: ref
+                  path: state.instructions
+    localState:
+      agentId:
+        key: agentId
+        type: string
+        initial: ""
+      revision:
+        key: revision
+        type: number
+        initial: 0
+      instructions:
+        key: instructions
+        type: string
+        initial: ""
+      disabled:
+        key: disabled
+        type: boolean
+        initial: true
+      label:
+        key: label
+        type: string
+        initial: Save draft
+    componentDefinitions: {}
+    styleSources: {}
+    tokens: {}
+    conditions: {}
+purposes:
+  action:tori.agent-draft.save: Save an owner-authored agent instruction draft at
+    its expected revision without applying it.
+  resource:tori.agent-draft@1: Scope the draft-write operation to one agent and the current owner workspace.
+  screen:agent-draft-settings: The Tori shell mounts this fragment inside managed
+    Agent Settings, not as a public route.
+  document:tori.agent-draft@1: Render the native Save draft control for managed agent settings.

@@ -1,0 +1,9 @@
+format: vict-composite@1
+app:
+  id: tori.stage01-fixture
+  name: Tori local qualification fixture
+  revision: "1"
+  composition: {}
+modules:
+  - declarations/tori.yaml
+  - declarations/reviewer.yaml

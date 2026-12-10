@@ -1,0 +1,28 @@
+diff --git a/src/Conversation.svelte b/src/Conversation.svelte
+index 631665d..24e7e61 100644
+--- a/src/Conversation.svelte
++++ b/src/Conversation.svelte
+@@ -19 +19 @@
+-    title, description, onReset, composer, presentation,
++    title, description, onReset, composer, presentation, userMessage,
+@@ -30,0 +31 @@
++    userMessage?: {isEditing(id:string):boolean;editor:Snippet<[ConversationMessage]>;actions:Snippet<[ConversationMessage]>};
+@@ -128,0 +130 @@
++                    {#if userMessage?.isEditing(message.id)}{@render userMessage.editor(message)}{:else}
+@@ -129,0 +132 @@
++                    {/if}
+@@ -167 +170 @@
+-                  {#if message.text && !(busy && message === messages.at(-1))}
++                  {#if message.text && !(busy && message === messages.at(-1)) && !(message.role==='user' && userMessage?.isEditing(message.id))}
+@@ -172,0 +176 @@
++                      {#if message.role==='user' && userMessage}{@render userMessage.actions(message)}{/if}
+diff --git a/src/authoring/Transcript.svelte b/src/authoring/Transcript.svelte
+index 7718e94..9be6122 100644
+--- a/src/authoring/Transcript.svelte
++++ b/src/authoring/Transcript.svelte
+@@ -3,0 +4,2 @@
++  import { getContext } from 'svelte';
++  const userMessage=getContext<import('svelte').ComponentProps<typeof Conversation>['userMessage']>('vict.ai.transcript.user-message@1');
+@@ -11 +13 @@
+-    <Conversation {presentation} messages={parsed.value ?? []} busy={props.busy === true}
++    <Conversation {userMessage} {presentation} messages={parsed.value ?? []} busy={props.busy === true}

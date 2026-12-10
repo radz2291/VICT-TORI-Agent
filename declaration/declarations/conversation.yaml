@@ -1,0 +1,226 @@
+id: conversation
+routes:
+  - id: conversation
+    path: /conversation
+    screenId: conversation
+screens:
+  - id: conversation
+    title: Conversation
+    uiDocument:
+      documentId: tori.conversation
+      revision: "1"
+actions:
+  - id: tori.conversation.send
+    revision: "1"
+    kind: capability
+    capabilityId: tori.conversation.send-turn
+    capabilityRevision: "1"
+    inputContractId: tori.conversation.send-input
+    inputContractRevision: "1"
+    outputContractId: tori.conversation.action-receipt
+    outputContractRevision: "1"
+  - id: tori.conversation.stop
+    revision: "1"
+    kind: capability
+    capabilityId: tori.conversation.stop-turn
+    capabilityRevision: "1"
+    inputContractId: tori.conversation.stop-input
+    inputContractRevision: "1"
+    outputContractId: tori.conversation.action-receipt
+    outputContractRevision: "1"
+contractRefs:
+  - id: tori.conversation.send-input
+    revision: "1"
+  - id: tori.conversation.stop-input
+    revision: "1"
+  - id: tori.conversation.action-receipt
+    revision: "1"
+capabilityRefs:
+  - id: tori.conversation.send-turn
+    revision: "1"
+  - id: tori.conversation.stop-turn
+    revision: "1"
+documents:
+  - schema: vict.ui-document@1
+    id: tori.conversation
+    revision: "1"
+    root: transcript
+    nodes:
+      transcript:
+        id: transcript
+        kind: component
+        definitionId: vict.ai.transcript
+        revision: "1"
+        props:
+          data:
+            type: ref
+            path: state.transcriptData
+          busy:
+            type: ref
+            path: state.running
+        slots:
+          composer:
+            name: composer
+            children: [composer]
+      composer:
+        id: composer
+        kind: component
+        definitionId: vict.ai.prompt-input
+        revision: "3"
+        props:
+          placeholder:
+            type: ref
+            path: state.composerPlaceholder
+          value:
+            type: ref
+            path: state.message
+          busy:
+            type: ref
+            path: state.running
+          sendEnabled:
+            type: ref
+            path: state.sendEnabled
+          stopEnabled:
+            type: ref
+            path: state.stopEnabled
+        outputs:
+          valueChange:
+            setState:
+              key: message
+          send:
+            invokeAction:
+              actionId: tori.conversation.send
+              input:
+                text:
+                  type: ref
+                  path: $output
+          stop:
+            invokeAction:
+              actionId: tori.conversation.stop
+        slots:
+          footer:
+            name: footer
+            children: [chat-options]
+      chat-options:
+        id: chat-options
+        kind: component
+        definitionId: tori.composer-options
+        revision: "1"
+        props:
+          agentData:
+            type: ref
+            path: state.agentData
+          agentId:
+            type: ref
+            path: state.agentSelection
+          agentEnabled:
+            type: ref
+            path: state.agentEnabled
+          modelVisible:
+            type: ref
+            path: state.modelVisible
+        outputs:
+          agentChange:
+            setState:
+              key: agentSelection
+        slots:
+          model:
+            name: model
+            children: [model-control]
+      model-control:
+        id: model-control
+        kind: conditional
+        branches:
+          - when: model-available
+            children: [model-selector]
+      model-selector:
+        id: model-selector
+        kind: component
+        definitionId: vict.ai.model-selector
+        revision: "1"
+        classes: [tori-inline-model]
+        props:
+          data:
+            type: ref
+            path: state.modelOptions
+          model:
+            type: ref
+            path: state.modelSelection
+          allowActions:
+            type: ref
+            path: state.modelEnabled
+          inline:
+            type: literal
+            value: true
+        outputs:
+          modelChange:
+            setState:
+              key: modelSelection
+    localState:
+      agentData:
+        key: agentData
+        type: string
+        initial: "[]"
+      agentSelection:
+        key: agentSelection
+        type: string
+        initial: ""
+      agentEnabled:
+        key: agentEnabled
+        type: boolean
+        initial: false
+      composerPlaceholder:
+        key: composerPlaceholder
+        type: string
+        initial: Write a message.
+      message:
+        key: message
+        type: string
+        initial: ""
+      transcriptData:
+        key: transcriptData
+        type: string
+        initial: '{"version":1,"messages":[]}'
+      running:
+        key: running
+        type: boolean
+        initial: false
+      sendEnabled:
+        key: sendEnabled
+        type: boolean
+        initial: false
+      stopEnabled:
+        key: stopEnabled
+        type: boolean
+        initial: false
+      modelOptions:
+        key: modelOptions
+        type: string
+        initial: '{"version":1,"models":[]}'
+      modelSelection:
+        key: modelSelection
+        type: string
+        initial: default
+      modelVisible:
+        key: modelVisible
+        type: boolean
+        initial: false
+      modelEnabled:
+        key: modelEnabled
+        type: boolean
+        initial: false
+    componentDefinitions: {}
+    styleSources: {}
+    tokens: {}
+    conditions:
+      model-available:
+        id: model-available
+        kind: localState
+        when:
+          type: ref
+          path: state.modelVisible
+    assets: {}
+purposes:
+  screen:conversation: Review the current conversation and compose a message using stock VICT controls.
+  action:tori.conversation.send: Request a governed turn with the message provided by the stock composer.
+  action:tori.conversation.stop: Request to stop the active turn. The host must resolve the actor, workspace and exact run.

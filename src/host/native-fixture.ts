@@ -1,0 +1,1230 @@
+import { TREE_DELETE_ACTION,treeDeleteAuthoringContracts,treeDeleteContracts,type ArchivedTreeSelection,type createTreeDeleteBinding } from './branch-tree-owner-action.ts';
+import { verifyDedicatedBranchTreeReview } from './dedicated-deletion-startup.ts';
+import type { DedicatedDeletionStartupPermit } from './dedicated-deletion-startup.ts';
+import { createHash, randomUUID } from 'node:crypto';
+import { cpSync, lstatSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  createInMemoryApplicationData, createNativeApplicationHost, prepareNativeAgentApplicationAssembly,
+  type ApplicationRenderer, type NativeApplicationMount, type ApplicationDataAdapter,
+} from '@victframework/application';
+import { defineContract } from '@victframework/contracts';
+import { AgentTurnService } from '@victframework/control';
+import {
+  conversationIdForThreadId, mastraThreadIdForConversation, mastraResourceIdForActor, createMastraConversationBranchPort, createDedicatedMastraStore, createDeterministicOfflineModel,
+  createGovernedMemoryDeletionPort, MastraConversationExportPort, MASTRA_ADAPTER_COMPATIBILITY,
+  OFFLINE_MODEL_ID, OFFLINE_MODEL_PROVIDER, prepareMastraTurnExecutor, sanitizeCapabilityToolName,
+  type MastraProductAgentConfig, type MastraTurnExecutorDeps, type PreparedMastraTurnExecutor,
+} from '@victframework/mastra';
+import { AgentProfileRegistry, AgentStreamHub, authenticatedActorContext } from '@victframework/runtime';
+import { checked, scaffold } from '@victframework/scaffolder/composite';
+import { AGENT_PROFILE_SCHEMA, APPLICATION_RELEASE_SCHEMA, defineCapability } from '@victframework/sdk';
+import { createSqliteAgentControlStores } from '@victframework/store-sqlite';
+import { createToriAdmissionResolver, type ToriAdmissionInputs } from './admission.ts';
+import { agentDraftButtonDescriptor } from './agent-draft-authoring.ts';
+import { draftResource,makeNativeDraftAdapter,nativeDraftContracts,nativeDraftCompilerContracts } from './native-draft-save.ts';
+import { composerOptionsDescriptor } from './composer-options-authoring.ts';
+import { modelSelectorAuthoringDescriptor } from './model-selector-authoring.ts';
+import { prepareExecutionVariant } from './execution-variant.ts';
+import { openInlinePaths } from './inline-path-review.ts';
+import { projectInlineVersions } from './inline-version-projection.ts';
+import { createInlineVersionAdapter,VERSION_RESOURCE,VERSION_PERMISSION,versionAuthoringContracts,versionContracts } from './inline-version-actions.ts';
+import { inspectNativeQualification } from './native-inspection.ts';
+import { openToriProductState } from './product-state.ts';
+import { createProviderConnectionsPort } from './provider-connections.ts';
+import { CHAT_RESOURCE, chatAuthoringContracts, chatContracts, CHAT_PERMISSION, createChatManagementAdapter } from './chat-management.ts';
+import { conversationCompilerCatalog, conversationContracts, prepareInstalledConversation } from './installed-conversation.ts';
+import { parse, stringify } from 'yaml';
+import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-selection.ts';
+import type { WorkspaceModelSelection } from './workspace-projection.ts';
+import {createOrderedTurnTrace} from './ordered-turn-trace.ts';
+import { createPlanSummaryPort } from './plan-summary-port.ts';
+import type { UiLocalStateDecl } from '@victframework/ui';
+import type { AgentMutation } from '../settings/agent-management.ts';
+import type { CredentialCheck, SettingsCatalog } from '../settings/owner-settings.ts';
+
+const OFFLINE_AGENTS = Object.freeze([
+  Object.freeze({ id:'tori', title:'Tori' }),
+  Object.freeze({ id:'tori.reviewer', title:'Reviewer' }),
+]);
+const common = {
+  instructions:{id:'tori.fixture.instructions',revision:'1'},
+  memoryPolicy:{id:'tori.fixture.memory',revision:'1'},
+};
+
+type NativeModelFactory = MastraProductAgentConfig['modelFactory'];
+type ModelPin = Parameters<NativeModelFactory>[0];
+type Route = {
+  readonly provider: string;
+  readonly modelId: string;
+  readonly connectionId: string;
+  readonly createModel?: NativeModelFactory;
+};
+
+const offlineDeclarationDirectory = fileURLToPath(new URL('../../declaration/', import.meta.url));
+
+function offlineSourceCapture(evidence:ReturnType<typeof checked>['sourceEvidence'],directory=offlineDeclarationDirectory){
+  const root=realpathSync(directory);
+  const permitted=new Set(evidence.files.map(source=>source.file));
+  return {
+    state:'saved' as const,evidence,
+    readFile(file:string){
+      if(!permitted.has(file)) return;
+      const path=join(root,file);
+      if(realpathSync(path)!==path) return;
+      const stat=lstatSync(path);
+      if(!stat.isFile() || stat.isSymbolicLink() || stat.size>512*1024) return;
+      return readFileSync(path,'utf8');
+    },
+  };
+}
+
+/**
+ * The temporary ChatGPT-plan probe is not the checked-in offline release.
+ * Its exact route can only be known after the launcher verifies model consent.
+ * Give the probe its own application identity and compile a separate declaration.
+ */
+function compilePlanQualification(directory:string, context:{appId:string; route:Route}) {
+  const {appId,route}=context;
+  const module='declarations/qualification.yaml';
+  scaffold(directory,{
+    app:{format:'vict-composite@1',app:{id:appId,name:'Tori ChatGPT plan qualification',revision:'1',composition:{}},modules:[module]},
+    fragments:[[module,{
+      id:'qualification',
+      routes:[{id:'home',path:'/',screenId:'fixture'}],
+      screens:[{id:'fixture',title:'Tori qualification fixture',layout:[]}],
+      agents:[{schema:AGENT_PROFILE_SCHEMA,id:'tori',revision:'1',...common,
+        modelProfile:{id:'qualification-model',revision:'1',provider:route.provider,routerModel:route.provider+'/'+route.modelId},
+        generation:{},turnPolicy:{maxSteps:1,maxToolCalls:0,onLimit:'fail-closed'},adapter:MASTRA_ADAPTER_COMPATIBILITY}],
+    }]],
+  },{});
+  return checked(directory,{});
+}
+
+const switchModels = Object.freeze(['switch-a','switch-b'] as const);
+const switchRouteId = 'offline-switch-catalog';
+const switchMode = 'offline-switch-no-tools';
+const offlineInstructions = 'Synthetic qualification only. No live provider or external tools.';
+const reviewerInstructions = 'Review the user-visible conversation. Identify gaps and suggest improvements.';
+
+function createFixtureRegistry(instructions:string,toolQualification=false,sharedConversation=false){
+  const registry=new AgentProfileRegistry(toolQualification?{
+    resolveCapabilityRevision:(id,revision)=>fixtureTools.some(tool=>tool.id===id&&tool.revision===revision),
+  }:undefined);
+  registry.installArtifacts([
+    {kind:'instructions',...common.instructions,text:instructions},
+    {kind:'instructions',id:'tori.reviewer.instructions',revision:'1',text:reviewerInstructions},
+    {kind:'memory-policy',...common.memoryPolicy,
+      config:{lastMessages:sharedConversation?false:4,workingMemory:{enabled:false},semanticRecall:false}},
+  ]);
+  return registry;
+}
+
+const toolQualificationAppId='tori.stage01-governed-tool';
+const toolInput=defineContract<unknown>({id:'tori.qualification.lookup-input',revision:'1',
+  descriptiveJsonSchema:{type:'object',properties:{key:{type:'string'}},required:['key'],additionalProperties:false},
+  parse(value){
+    if(typeof value==='object'&&value!==null&&Object.keys(value).length===1&&'key' in value&&value.key==='test-record')
+      return {ok:true,value:{key:value.key}};
+    return {ok:false,issues:[{code:'invalid_value',path:'key',message:'Unknown synthetic fixture.'}]};
+  },
+});
+const fixtureTool=defineCapability({id:'tori.qualification.lookup',revision:'1',effect:'read',input:toolInput,
+  invoke:()=>({found:true}),
+});
+const withheldTool=defineCapability({id:'tori.qualification.withheld-lookup',revision:'1',effect:'read',input:toolInput,invoke:()=>({found:false})});
+const fixtureTools=Object.freeze([fixtureTool,withheldTool]);
+const toolGrant=Object.freeze(fixtureTools.map(tool=>Object.freeze({capabilityId:tool.id,capabilityRevision:tool.revision})));
+const toolMode='synthetic-governed-read';
+const chatMode='synthetic-chat-only';
+const toolPrompt='Look up the synthetic record.';
+const withheldPrompt='Try the withheld synthetic lookup.';
+const toolAnswer='The synthetic record was found.';
+const candidateAppId='tori.stage01-native-conversation';
+const planCandidateAppId='tori.stage01-native-plan';
+const planInstructions='You are Tori. Respond concisely to the owner. No external tools are enabled.';
+const planScope:PlanSelectionScope=Object.freeze({ownerActorId:'tori.qualification.owner',profileId:'tori',behaviorMode:'qualification-no-tools'});
+type PlanSelection=ReturnType<typeof createPlanModelSelection>;
+type PlanSummary=Omit<Parameters<typeof createPlanSummaryPort>[0],'resolveWorkspaceId'>;
+type CompileInput=Parameters<typeof checked>[1];
+
+async function compileNativeConversation(directory:string,authorizedPlan?:Route,toolQualification=false,shared=false,inlineReview=false,treeDelete=false){
+  const nativeDraft=shared;
+  const {aiConversationAuthoringDescriptors}=await import('@victframework/ui-ai-svelte/authoring-metadata');
+  const root=mkdtempSync(join(directory,'native-release-'));
+  cpSync(join(offlineDeclarationDirectory,toolQualification?'app.synthetic-governed.yaml':nativeDraft?'app.native-agent-draft.yaml':'app.native-candidate.yaml'),join(root,'app.yaml'));
+  cpSync(join(offlineDeclarationDirectory,'declarations'),join(root,'declarations'),{recursive:true});
+  if(shared){
+    const appFile=join(root,'app.yaml');
+    const manifest=parse(readFileSync(appFile,'utf8'));
+    manifest.modules.push('declarations/chat-management.yaml');
+    if(inlineReview)manifest.modules.push('declarations/inline-versions.yaml');
+    if(treeDelete)manifest.modules.push('declarations/archived-tree-delete.yaml');
+    writeFileSync(appFile,stringify(manifest),'utf8');
+  }
+  if(authorizedPlan){
+    // Only the selected, consented model is baked into this local parent release.
+    // The installed stock Conversation module is byte-identical to the tracked file.
+    const appFile=join(root,'app.yaml');
+    const manifest=parse(readFileSync(appFile,'utf8'));
+    manifest.app.id=planCandidateAppId;
+    manifest.app.name='Tori Native ChatGPT plan qualification';
+    manifest.modules=manifest.modules.filter((file:string)=>file!=='declarations/reviewer.yaml');
+    writeFileSync(appFile,stringify(manifest),'utf8');
+    const profileFile=join(root,'declarations','tori.yaml');
+    const profileModule=parse(readFileSync(profileFile,'utf8'));
+    const profile=profileModule.agents.find(({id}:{id:string})=>id===planScope.profileId);
+    if(!profile)throw new Error('TORI_PLAN_DECLARATION_UNAVAILABLE');
+    profile.modelProfile.provider=authorizedPlan.provider;
+    profile.modelProfile.routerModel=authorizedPlan.provider+'/'+authorizedPlan.modelId;
+    profileModule.purposes['agent:tori@1']='Render and run the primary Tori conversation through the authorized Mastra route.';
+    writeFileSync(profileFile,stringify(profileModule),'utf8');
+  }
+  const {documents}=parse(readFileSync(join(root,'declarations','conversation.yaml'),'utf8')) as {
+    documents:readonly {id:string;revision:string;localState:Readonly<Record<string,UiLocalStateDecl>>}[];
+  };
+  const document=documents.find(item=>item.id==='tori.conversation'&&item.revision==='1');
+  if(!document)throw new Error('TORI_NATIVE_DOCUMENT_UNAVAILABLE');
+  const draftState=nativeDraft?parse(readFileSync(join(root,'declarations','agent-draft.yaml'),'utf8')).documents.find(
+    (doc:{id:string;revision:string})=>doc.id==='tori.agent-draft'&&doc.revision==='1')?.localState as Readonly<Record<string,UiLocalStateDecl>>|undefined:undefined;
+  if(nativeDraft&&!draftState)throw new Error('TORI_NATIVE_DRAFT_DOCUMENT_UNAVAILABLE');
+  const catalog:CompileInput={...conversationCompilerCatalog,
+    contracts:[...conversationCompilerCatalog.contracts,...(nativeDraft?nativeDraftCompilerContracts:[]),
+      ...(shared?chatAuthoringContracts:[]),...(inlineReview?versionAuthoringContracts:[]),...(treeDelete?treeDeleteAuthoringContracts:[])],
+    uiExtensions:[...aiConversationAuthoringDescriptors,modelSelectorAuthoringDescriptor,composerOptionsDescriptor,...(nativeDraft?[agentDraftButtonDescriptor]:[])],
+    ...(toolQualification?{capabilities:[...conversationCompilerCatalog.capabilities,...toolGrant.map(ref=>({id:ref.capabilityId,revision:ref.capabilityRevision}))]}:{}),
+  };
+  const build=checked(root,catalog);
+  return {root,build,localState:document.localState,draftState};
+}
+
+async function prepareMount(context:{
+  sharedConversation?:boolean;
+  appId:string; alias:string; agents:readonly {id:string; title:string}[];
+  route:Route; instructions:string; build:ReturnType<typeof checked>;
+  installed?:ReturnType<typeof prepareInstalledConversation>;
+  toolQualification?:boolean;
+  draftAdapter?:ApplicationDataAdapter;
+  chatAdapter?:ReturnType<typeof createChatManagementAdapter>;
+  versionAdapter?:ApplicationDataAdapter;
+  ownerDelete?:ReturnType<typeof createTreeDeleteBinding>;
+}) {
+  const {appId,alias,agents,build,instructions,route,installed}=context;
+  const {candidate,plan}=build;
+  if(candidate.declaration.id!==appId || candidate.assembly.agents.length!==agents.length ||
+    candidate.assembly.agents.some((profile,index)=>profile.id!==agents[index]?.id ||
+      profile.modelProfile.provider!==route.provider || profile.modelProfile.routerModel!==route.provider+'/'+route.modelId ||
+      profile.modelProfile.providerCredentialVar!==undefined) ||
+    candidate.assembly.workflows.length || candidate.assembly.triggers.length ||
+    (!installed&&(candidate.assembly.contractRefs.length || candidate.assembly.capabilityRefs.length))) {
+    throw new Error('TORI_FIXTURE_DECLARATION_MISMATCH');
+  }
+  const refs=candidate.assembly.agents.map(({id,revision})=>({id,revision}));
+  const registry=createFixtureRegistry(instructions,context.toolQualification,context.sharedConversation);
+  const activations=candidate.assembly.agents.map(profile=>{
+    registry.registerProfile(profile);
+    return registry.activateAgentProfile({id:profile.id,revision:profile.revision});
+  });
+  const renderer:ApplicationRenderer={id:'tori.headless-fixture',revision:'1',supportedSurfaceRoles:[],
+    render(){throw new Error('TORI_FIXTURE_HEADLESS');}};
+  const fallback=createInMemoryApplicationData([]);
+  const {draftAdapter,chatAdapter,versionAdapter}=context;
+  const adapters=new Map([[draftResource,draftAdapter],[CHAT_RESOURCE,chatAdapter],[VERSION_RESOURCE,versionAdapter]]);
+  const dataAdapter:ApplicationDataAdapter=versionAdapter||(draftAdapter&&chatAdapter)?{
+    id:'tori.workspace.authoring-runtime',revision:'1',
+    query:(request,authority)=>fallback.query(request,authority),
+    mutate(request,authority){
+      const adapter=adapters.get(request.resourceId);
+      if(adapter)return adapter.mutate(request,authority);
+      return Promise.resolve({ok:false,code:'TORI_NATIVE_RESOURCE_UNAVAILABLE',message:'Resource is unavailable.'});
+    },
+  }:draftAdapter??chatAdapter??fallback;
+  const noWorkflow=async()=>{throw new Error('TORI_FIXTURE_WORKFLOW_DENIED');};
+  const mount:NativeApplicationMount={
+    deploymentRef:alias,plan,renderer,dataAdapter,contracts:installed?[...conversationContracts,
+      ...(draftAdapter?nativeDraftContracts:[]),...(chatAdapter?chatContracts:[]),...(versionAdapter?versionContracts:[]),...(context.ownerDelete?treeDeleteContracts:[])]:[],workflows:[],
+    ...(context.ownerDelete?{ownerCommands:[context.ownerDelete.registration]}:{}),
+    ...(installed?{agentActions:installed.registrations}:{}),
+    releaseManifest:{schema:APPLICATION_RELEASE_SCHEMA,applicationId:appId,applicationRevision:candidate.declaration.revision,
+      applicationVersion:plan.applicationVersion,renderer:{id:renderer.id,revision:renderer.revision},
+      dataAdapter:{id:dataAdapter.id,revision:dataAdapter.revision},victCompatibility:'^0.1.0',
+      activation:{kind:'policy',selection:'latest'}},
+    runtime:{readSelection:noWorkflow,readActivationIdentity:noWorkflow},
+  };
+  const host=createNativeApplicationHost({appId,alias,graphIds:[],authorize:installed?.authorize??(()=>undefined),
+    ...(context.ownerDelete?{authorizeOwnerCommand:context.ownerDelete.authorize}:{}),
+  });
+  const selection=await host.publish(prepareNativeAgentApplicationAssembly({
+    mount,declaredAgentProfiles:refs,agentActivations:activations,
+    contractRefs:candidate.assembly.contractRefs,capabilityRefs:candidate.assembly.capabilityRefs,
+  }),null);
+  return {host,selection,activations,installedConversation:installed?.bind(host),nativeDraft:installed?.bindDraft(host)};
+}
+
+export interface FixtureMessage {
+  readonly replyToRun?: string;
+  readonly id:string;
+  readonly role:'user'|'assistant';
+  readonly text:string;
+  readonly author?:string;
+  readonly completion?:'provider-output-limit'|'provider-stream-dropped';
+}
+
+interface RuntimeOptions {
+  readonly directory:string;
+  readonly vaultKey:Uint8Array;
+  readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
+  readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>;developmentGlm?:true;ownerLocalSettings?:true}>;
+  /** Synthetic test barrier. The actual turn cancellation signal must reach the model. */
+  readonly beforeStream?:(profileId:string,signal:AbortSignal|undefined)=>Promise<void>;
+}
+
+/** Explicit local fixture only: no external provider or tools. */
+export function openNativeFixture(options:RuntimeOptions) {
+  return openQualificationRuntime(options, {
+    provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
+  });
+}
+
+/**
+ * One local text-only native qualification profile. The trusted launcher must
+ * first verify app-specific plan consent and model availability. No fixture
+ * fallback, no token in the declaration or settings, and no second agent loop.
+ */
+export function openNativeChatGPTPlanQualification(options:Omit<RuntimeOptions,'beforeStream'> & {
+  readonly modelId:string; readonly createModel:NativeModelFactory;
+}) {
+  if(!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/.test(options.modelId) ||
+     typeof options.createModel !== 'function') throw new Error('TORI_PLAN_MODEL_NOT_APPROVED');
+  return openQualificationRuntime(options,{
+    provider:'openai-chatgpt-plan',modelId:options.modelId,connectionId:'qualification.chatgpt-plan',
+    createModel:options.createModel,
+  });
+}
+
+/** Offline only: two deliberate synthetic identities, no provider calls or live fallback. */
+export async function openNativeModelSwitchQualification(options:RuntimeOptions & {
+  readonly observeDispatch?:(modelId:string)=>void;
+}) {
+  const runtime=await openQualificationRuntime(options,{
+    provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
+  },{observeDispatch:options.observeDispatch});
+  if(!runtime.modelSwitch) throw new Error('TORI_SWITCH_QUALIFICATION_UNAVAILABLE');
+  return {...runtime, modelSwitch:runtime.modelSwitch};
+}
+
+/** Product-shape local qualification through the declared Conversation, without live credentials. */
+export function openNativeConversationQualification(options:RuntimeOptions){
+  return openQualificationRuntime(options,{
+    provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
+  },undefined,true);
+}
+
+/** Opt-in, no-network qualification through the ordinary native Conversation. */
+export function openNativeGovernedToolQualification(options:RuntimeOptions){
+  return openQualificationRuntime(options,{
+    provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
+  },{ownerConfig:{modeId:chatMode,adapters:[{
+    routeId:'synthetic-governed-only',providerId:OFFLINE_MODEL_PROVIDER,models:[{id:OFFLINE_MODEL_ID}],
+    async probe(_id,secret){return secret==='synthetic-fixture-credential'?'passed':'invalid-credential';},
+    prepare(modelId,secret){
+      if(secret!=='synthetic-fixture-credential')throw new Error('TORI_QUALIFICATION_CREDENTIAL_INVALID');
+      const offline=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{
+        get:(_target,key)=>key===withheldPrompt?
+          {kind:'tool-call',toolName:sanitizeCapabilityToolName(withheldTool.id),args:{key:'test-record'},thenText:'The synthetic lookup attempt ended.'}:
+          key===toolPrompt?
+          {kind:'tool-call',toolName:sanitizeCapabilityToolName(fixtureTool.id),args:{key:'test-record'},thenText:toolAnswer}:
+          {kind:'text',text:'Synthetic chat-only reply.'},
+      })});
+      return {...offline,modelId};
+    },
+  }]}},true,undefined,undefined,true);
+}
+
+/** The caller owns app-specific consent; only a sanitized catalog and bound factory enter here. */
+export function openNativePlanConversationQualification(options:RuntimeOptions & {
+  readonly planSelection:PlanSelection;
+  readonly providerSummary?:PlanSummary;
+}){
+  const selection=options.planSelection;
+  const active=selection.parent(planScope);
+  return openQualificationRuntime(options,{
+    provider:active.route.providerId,modelId:active.route.modelId,connectionId:active.route.providerConnectionId,
+    createModel:pin=>selection.prepareModel(active,pin),
+  },undefined,true,selection,options.providerSummary);
+}
+
+export function makeToriPlanSelection(options:Omit<Parameters<typeof createPlanModelSelection>[0],'scope'>){
+  return createPlanModelSelection({...options,scope:planScope});
+}
+
+type OwnerProviderAdapter = Readonly<{
+  routeId:string;
+  providerId:string;
+  label?:string;
+  probesWithModel?:boolean;
+  normalizeEndpoint?:(input:string)=>string;
+  authorization?:'sign-in';
+  models:SettingsCatalog['routes'][number]['models'];
+  probe(modelId:string,secret:string,endpoint?:string):Promise<CredentialCheck>;
+  prepare(modelId:string,secret:string,pin:ModelPin,endpoint?:string):ReturnType<NativeModelFactory>|Promise<ReturnType<NativeModelFactory>>;
+}>;
+
+/** Host-only registered adapters. A UI request selects IDs, not executable
+ * adapters or endpoints. The tracked declaration is never rewritten per connection. */
+export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
+  adapters:readonly OwnerProviderAdapter[];
+  modeId:string;
+  providerApprovedSummary?:PlanSummary;
+  nativeThinking?:PlanSummary;
+  sharedConversation?:boolean;
+  experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings';
+}){
+  const seen=new Set<string>();
+  for(const adapter of options.adapters){
+    if(!adapter.routeId || !adapter.providerId || seen.has(adapter.routeId) ||
+      typeof adapter.prepare!=='function'||typeof adapter.probe!=='function')
+      throw new Error('TORI_PROVIDER_ADAPTER_REGISTRY_INVALID');
+    seen.add(adapter.routeId);
+  }
+  return openQualificationRuntime(options,{
+    provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
+  },{ownerConfig:{adapters:Object.freeze(options.adapters.map(adapter=>Object.freeze({...adapter,
+    models:Object.freeze(adapter.models.map(model=>Object.freeze({id:model.id}))),
+  }))),modeId:options.modeId,sharedConversation:options.sharedConversation,experimentalInlineVersionReview:options.experimentalInlineVersionReview}},true,undefined,options.providerApprovedSummary,false,options.nativeThinking);
+}
+
+/** No provider network access; exercises the same host registry as the ordinary route. */
+export function openNativeProviderConfigurationQualification(options:RuntimeOptions){
+  return openOwnerConfiguredNativeConversation({...options,modeId:switchMode,adapters:[{
+    routeId:switchRouteId,providerId:OFFLINE_MODEL_PROVIDER,models:switchModels.map(id=>({id})),
+    async probe(_id,secret){return secret==='synthetic-fixture-credential'?'passed':'invalid-credential';},
+    prepare(modelId,secret){
+      if(secret!=='synthetic-fixture-credential') throw new Error('TORI_QUALIFICATION_CREDENTIAL_INVALID');
+      const response={kind:'text' as const,text:'Synthetic reply from '+modelId};
+      const offline=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>response})});
+      return {...offline,modelId};
+    },
+  }]});
+}
+
+async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
+  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings'}>;
+  readonly observeDispatch?: (modelId:string)=>void;
+},nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary,toolQualification=false,nativeThinking?:PlanSummary){
+  const plan=route.createModel!==undefined;
+  if(plan && switchProof) throw new Error('TORI_SWITCH_QUALIFICATION_DENIED');
+  const agents=plan?OFFLINE_AGENTS.slice(0,1):OFFLINE_AGENTS;
+  const appId=toolQualification?toolQualificationAppId:liveSelection?planCandidateAppId:plan?'tori.stage01-plan-qualification':nativeConversation?candidateAppId:'tori.stage01-fixture';
+  const ownerId=plan?'tori.qualification.owner':nativeConversation?'tori.native.owner':'tori.fixture.owner';
+  const database=plan?'plan-control.sqlite':switchProof?'switch-control.sqlite':'fixture-control.sqlite';
+  const ownerConfig=switchProof?.ownerConfig;
+  const shared=ownerConfig?.sharedConversation===true;
+  const inlineReview=ownerConfig?.experimentalInlineVersionReview!==undefined;
+  const glmReview=ownerConfig?.experimentalInlineVersionReview==='approved-development-glm';
+  const ownerLocal=ownerConfig?.experimentalInlineVersionReview==='guarded-owner-local-settings';
+  if(ownerLocal!==(options.guardedTreeDelete?.ownerLocalSettings===true))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
+  const guardedInline=ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-fresh'?'initialize-fresh':
+    ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-reopen'?'reopen-existing':undefined;
+  if(options.guardedTreeDelete&&(!inlineReview||glmReview!==(options.guardedTreeDelete.developmentGlm===true)||guardedInline||!options.dedicatedDeletionStartup||
+     !verifyDedicatedBranchTreeReview(options.directory,options.dedicatedDeletionStartup)))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
+  if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>ownerLocal?adapter.providerId===OFFLINE_MODEL_PROVIDER:glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
+    throw new Error('TORI_INLINE_REVIEW_OFFLINE_ONLY');
+  const guardedMode=options.guardedTreeDelete?.mode??guardedInline;
+  const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));
+  const modeId=ownerConfig?.modeId??switchMode;
+  const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
+  const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
+    ownerActorId:ownerId,sharedConversation:shared,...(ownerLocal||glmReview?{retainDisplayDiagnostics:true as const}:{}),dedicatedDeletionStartup:options.dedicatedDeletionStartup,...(options.guardedTreeDelete?{guardedBranchTreeReview:true as const}:{}),catalog:switchProof?{
+      routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel,normalizeEndpoint})=>({id:routeId,models,label,probesWithModel,customEndpoint:!!normalizeEndpoint})):
+        [{id:switchRouteId,models:switchModels.map(id=>({id}))}],
+      modes:[{id:modeId,capabilities:[]},...(toolQualification?[{id:toolMode,capabilities:toolGrant}]:[])],
+    }:{routes:[],modes:[]},
+    ...(ownerConfig?{normalizeEndpoint(routeId,input){
+      const normalize=adapters.get(routeId)?.normalizeEndpoint;
+      if(!normalize)throw new Error('TORI_SELECTION_UNAVAILABLE');
+      return normalize(input);
+    },async probe({credentialRef,routeId,modelId,endpoint}){
+      const adapter=adapters.get(routeId);
+      if(!adapter||(adapter.normalizeEndpoint?!endpoint:!adapter.models.some(model=>model.id===modelId))) return 'unsupported';
+      try{
+        const credential=await product.credentials.get(credentialRef);
+        return credential===undefined?'invalid-credential':await adapter.probe(modelId,credential,endpoint);
+      }
+      catch{return 'unavailable';}
+    }}:{}),
+  });
+  let control:ReturnType<typeof createSqliteAgentControlStores>|undefined;
+  let memory:Awaited<ReturnType<typeof createDedicatedMastraStore>>|undefined;
+  let writeDraft:Parameters<typeof makeNativeDraftAdapter>[0]['write']|undefined;
+  const sessionUses=new Set<string>();
+  let mutateOwnerChat:((input:import('../workspace/store.ts').ChatMetadataMutation)=>boolean)|undefined;
+  let branchPaths:ReturnType<typeof openInlinePaths>|undefined;
+  try {
+    const generated=nativeConversation?await compileNativeConversation(options.directory,liveSelection?route:undefined,toolQualification,shared,inlineReview,options.guardedTreeDelete!==undefined):undefined;
+    const build=generated?.build??(plan
+      ?compilePlanQualification(mkdtempSync(join(options.directory,'native-release-')),{appId,route})
+      :checked(offlineDeclarationDirectory,{}));
+    const source=plan&&!generated?undefined:offlineSourceCapture(build.sourceEvidence,generated?.root);
+    const inline=inlineReview?createInlineVersionAdapter(ownerId):undefined;
+    const installed=generated?prepareInstalledConversation({localState:generated.localState,draftState:generated.draftState,inline,async readActor(){
+      const record=await control?.actors.get(ownerId);
+      const actor=authenticatedActorContext(record,ownerId);
+      return {actor:actor.actorId,permissions:[...actor.scopes,...(shared?[CHAT_PERMISSION]:[]),...(inline?[VERSION_PERMISSION]:[])]};
+    }}):undefined;
+    const native=await prepareMount({
+      appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
+      agents,route,build,installed,toolQualification,sharedConversation:shared,versionAdapter:inline?.adapter,ownerDelete:options.guardedTreeDelete?.binding,instructions:plan?planInstructions:activeInstructions,
+      ...(generated?.draftState?{draftAdapter:makeNativeDraftAdapter({ownerActorId:ownerId,async write(input){
+        if(!writeDraft)throw new Error('TORI_NATIVE_DRAFT_UNAVAILABLE');return writeDraft(input);
+      }})}:{}),
+      ...(shared?{chatAdapter:createChatManagementAdapter({ownerActorId:ownerId,
+        canMutate:id=>!sessionUses.has(id),mutate:input=>mutateOwnerChat?.(input)===true})}:{}),
+    });
+    const controlPath=join(options.directory,database);
+    const previous=lstatSync(controlPath,{throwIfNoEntry:false});
+    if(previous && (!previous.isFile() || previous.isSymbolicLink())) throw new Error('TORI_FIXTURE_STATE_DENIED');
+    const stores=control=createSqliteAgentControlStores({path:controlPath});
+    const week=7*24*60*60*1000;
+    const dedicated=memory=await createDedicatedMastraStore({
+      dataDir:options.directory,...(guardedMode?{experimentalGuardedConversationTree:guardedMode}:inlineReview?{experimentalConversationBranches:true as const}:{}),retention:{messagesMaxAgeMs:week,threadsMaxAgeMs:week,spansMaxAgeMs:week},
+    });
+    const {coordinator:threadCoordinator}=createGovernedMemoryDeletionPort({store:dedicated.store,actorId:ownerId});
+    const exportPort=new MastraConversationExportPort({store:dedicated.store,actorId:ownerId,threadCoordinator,includeCompletionState:true,includeSharedConversationIdentity:shared});
+    const actorRecord={actorId:ownerId,status:'active' as const,roles:[],createdAt:Date.now(),
+      scopes:nativeConversation?['agent.turn.start','agent.turn.cancel','run.read',...(options.guardedTreeDelete?[TREE_DELETE_ACTION]:[])]:['agent.turn.start','run.read']};
+    const existingActor=await stores.actors.get(ownerId);
+    if(!existingActor) await stores.actors.upsert(actorRecord);
+    const actor=authenticatedActorContext(await stores.actors.get(ownerId),ownerId);
+    if(options.guardedTreeDelete&&!actor.scopes.includes(TREE_DELETE_ACTION))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
+    const owner=product.forOwner(actor);
+    const visibleSession=(id:string)=>!options.dedicatedDeletionStartup||owner.listSessions().some(row=>row.id===id);
+    const management=owner.profiles?.();
+    const profileUses=new Map<string,number>();
+    mutateOwnerChat=input=>!!owner.mutateChatMetadata(input);
+    function editable(id:string){if(profileUses.has(id))throw new Error('TORI_AGENT_BUSY');}
+    if(switchProof&&!switchProof.ownerConfig){
+      let settings=await owner.settings.view();
+      if(settings.connections.length===0){
+        // Literal test sentinel, never fetched or submitted as a credential.
+        settings=await owner.settings.add(settings.revision,{
+          label:'Synthetic switch qualification',routeId:switchRouteId,modelIds:[...switchModels],
+        },'synthetic-vault-sentinel');
+        settings=await owner.settings.setEnabled(settings.revision,settings.connections[0]!.id,true);
+      }
+      if(!settings.defaultSelection){
+        await owner.settings.setDefault(settings.revision,{
+          connectionId:settings.connections[0]!.id,modelId:switchModels[0],modeId:switchMode,tools:[],
+        });
+      }
+    }
+    const existing=owner.listSessions();
+    const selectedSessions=shared
+      ? (existing.length?[...existing]:[owner.createSession(agents[0]!.id,'Conversation 1')])
+      : agents.map(agent=>{
+          const matches=existing.filter(s=>s.profileId===agent.id);
+          if(matches.length>1) throw new Error('TORI_FIXTURE_STATE_DENIED');
+          return matches[0]??owner.createSession(agent.id,agent.title+' workspace');
+        });
+    const sessionById=new Map(selectedSessions.map(session=>[session.id,session]));
+    const paths=branchPaths=inlineReview?openInlinePaths(options.directory):undefined;
+    const versionBusy=new Set<string>();
+    const versionSend=Symbol('internal version save');
+    function registerRoot(session:typeof selectedSessions[number]){
+      if(paths)paths.root(session.id,conversationIdForThreadId(session.threadId)!);
+    }
+    selectedSessions.forEach(registerRoot);
+    const versions=paths?createMastraConversationBranchPort({store:dedicated.store,threadCoordinator,actorId:ownerId,
+      authorizeConversation(id){const session=paths.sessionFor(id);return !!session&&sessionById.has(session);},
+      async readTurn(turnId){try{return await service.getTurn(actor,turnId);}catch{return;}}
+    }):undefined;
+    const parentFor=(id:string)=>management?.read(id)?.status==='active'?agents[0]!.id:id;
+    const availableProfile=(id:string)=>
+      (agents.some(a=>a.id===id)||management?.read(id)?.status==='active')&&
+      readMount()?.agentActivations.some(a=>a.id===parentFor(id))===true;
+    function participantInstructions(profileId:string){
+      if(!shared)throw new Error('TORI_PROFILE_UNAVAILABLE');
+      if(management?.read(profileId))return management.instructions(profileId,()=>editable(profileId));
+      if(!availableProfile(profileId))throw new Error('TORI_PROFILE_UNAVAILABLE');
+      return owner.agentInstructions(profileId);
+    }
+    if(native.nativeDraft)writeDraft=async input=>{
+      if(closed)throw new Error('TORI_NATIVE_DRAFT_UNAVAILABLE');
+      const instructions=participantInstructions(input.agentId);
+      const saved=await instructions.setInstructions(input.revision,input.instructions);
+      const {revision,appliedInstructionsRevision}=saved;
+      const draftApplied='draftApplied' in saved&&typeof saved.draftApplied==='boolean'?saved.draftApplied:undefined;
+      return {revision,canApply:true,
+        ...(appliedInstructionsRevision===undefined?{}:{appliedInstructionsRevision}),
+        ...(draftApplied===undefined?{}:{draftApplied})};
+    };
+    const selectableAgents=()=>[...agents,...(management?.list().filter(entry=>entry.status==='active')??[])];
+    const agentsView=()=>({profiles:[
+      ...agents.map(agent=>({...agent,builtin:true,revision:0,status:'active' as const})),
+      ...(management?.list()??[]),
+    ]});
+    async function settledTranscript(sessionId:string,pathId?:string):Promise<FixtureMessage[]> {
+      const session=requireSession(sessionId);
+      const conversationId=pathId??conversationIdForThreadId(session.threadId);
+      if(!conversationId)throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+      if(versions)return (await versions.read(conversationId)).flatMap(row=>{
+        const label=agents.find(agent=>agent.id===row.participantId)?.title ??
+          management?.author(row.participantId,row.activationVersion,row.agentProfileVersion);
+        return label?[{id:row.id,role:row.role,text:row.text,...(row.role==='assistant'?{author:label,replyToRun:row.turnId}:{})}]:[];
+      });
+      const archived=await exportPort.exportConversationThread(conversationId);
+      if(!archived)return [];
+      if(archived.actorId!==actor.actorId||archived.conversationId!==conversationId)throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+      const receipts = new Map<string, Awaited<ReturnType<typeof service.getTurn>>>();
+      const messages:FixtureMessage[]=[];
+      for(const row of archived.messages){
+        if((row.role!=='user'&&row.role!=='assistant')||!row.text)continue;
+        const pin=row.sharedConversation;
+        if(!pin)continue;
+        let receipt=receipts.get(pin.turnId);
+        if(!receipt){
+          try{receipt=await service.getTurn(actor,pin.turnId);}catch{continue;}
+          receipts.set(pin.turnId,receipt);
+        }
+        const label=agents.find(agent=>agent.id===pin.participantId)?.title ??
+          management?.author(pin.participantId,pin.activationVersion,pin.agentProfileVersion);
+        if(!label||receipt.status!=='completed'||receipt.threadId!==session.threadId||
+           receipt.agentProfileVersion!==pin.agentProfileVersion||
+           receipt.admission?.activationVersion!==pin.activationVersion)continue;
+        messages.push({id:session.id+':'+row.seq,role:row.role,text:row.text,
+          ...(row.role==='assistant'?{author:label,replyToRun:pin.turnId}:{})});
+      }
+      return messages;
+    }
+    const resolveThinkingWorkspace:Parameters<typeof createPlanSummaryPort>[0]['resolveWorkspaceId']=(turn)=>{
+      if(turn.actorId!==actor.actorId)return;
+      try{
+        const pathId=conversationIdForThreadId(turn.threadId);
+        const id=pathId&&paths?paths.sessionFor(pathId):undefined;
+        const session=paths?(id?sessionById.get(id):undefined):owner.resolveThread(turn.threadId);
+        if(session&&sessionById.has(session.id)&&visibleSession(session.id)&&(!shared||!owner.readChatMetadata(session.id).archived))
+          return session.workspaceId;
+      }catch{/* No foreign thread details are surfaced. */}
+    };
+    const orderedTrace=(ownerLocal||glmReview)&&versions?createOrderedTurnTrace():undefined;
+    const planSummary=(liveSelection||ownerConfig)&&summary?
+      createPlanSummaryPort({...summary,resolveWorkspaceId:resolveThinkingWorkspace,observeReasoning:orderedTrace?.reason,...(ownerLocal||glmReview?{diagnosticKind:'summary' as const}:{})}):undefined;
+    const nativeThinkingPort=ownerConfig&&nativeThinking?
+      createPlanSummaryPort({...nativeThinking,resolveWorkspaceId:resolveThinkingWorkspace,observeReasoning:orderedTrace?.reason,...(ownerLocal||glmReview?{diagnosticKind:'reasoning' as const}:{})}):undefined;
+    const portFor=(binding:{readonly providerId:string;readonly modelId:string;readonly allowedTools:readonly unknown[]})=>
+      [planSummary,...(binding.allowedTools.length?[]:[nativeThinkingPort])].find(port=>
+        port?.binding.route.provider===binding.providerId&&port.binding.route.model===binding.modelId);
+    const denyTool=async()=>{throw new Error('TORI_FIXTURE_TOOLS_DENIED');};
+    const capabilityBridge:MastraTurnExecutorDeps['capabilityBridge']=toolQualification?{
+      resolveCapability:(id,revision)=>fixtureTools.find(tool=>tool.id===id&&tool.revision===revision),
+      async invoke(cap,arg,ctx){
+        if(!fixtureTools.some(tool=>cap===tool))throw new Error('TORI_FIXTURE_TOOLS_DENIED');
+        return cap.invoke(arg,ctx as Parameters<typeof fixtureTool.invoke>[1]);
+      },
+      recordInvocationIntent:args=>service.recordToolInvocationIntent(args),
+      claimInvocationRun:args=>stores.invocations.claimInvocationRun(args),
+      settleInvocationRun:args=>stores.invocations.settleInvocationRun(args),
+      settleInvocationPending:args=>stores.invocations.settleInvocationPending(args),
+      reconcileAbandonedRun:args=>stores.invocations.reconcileAbandonedRun(args),
+      requestApproval:args=>service.requestApproval(args),
+      consumeApproval:args=>service.consumeApproval(args),
+      updateInvocationStatus:args=>stores.invocations.updateInvocationStatus(args),
+    }:{
+      resolveCapability:()=>undefined,invoke:denyTool,recordInvocationIntent:denyTool,
+      claimInvocationRun:denyTool,settleInvocationRun:denyTool,settleInvocationPending:denyTool,
+      reconcileAbandonedRun:denyTool,requestApproval:denyTool,consumeApproval:denyTool,updateInvocationStatus:denyTool,
+    };
+    const hub=new AgentStreamHub({ledger:stores.streamLedger});
+    if(orderedTrace){
+      const publish=hub.publish.bind(hub);
+      hub.publish=async raw=>{
+        const settle=orderedTrace.reserve(raw);
+        try{const accepted=await publish(raw);settle?.(true);return accepted;}
+        catch(error){settle?.(false);throw error;}
+      };
+    }
+    function observeExecution(prepared:PreparedMastraTurnExecutor,temporary=false,recordAttribution?:()=>void){
+      const executor=prepared.executor;
+      return {...executor,executeTurn(...args:Parameters<typeof executor.executeTurn>){
+        recordAttribution?.();
+        orderedTrace?.begin(args[0]);
+        const operation=track(executor.executeTurn(...args));
+        if(temporary)track(operation.finally(()=>prepared.productAgent.flush()));
+        return operation;
+      }};
+    }
+    const preparedAgents=(liveSelection||ownerConfig?[]:native.activations).map(activation=>{
+      const agent=agents.find(a=>a.id===activation.profile.profile.id)!;
+      const response=Object.freeze({kind:'text' as const,
+        text:agent.title+' received your message. This reply was generated by the offline qualification fixture.'});
+      // Every valid prompt receives the same disclosed response; no user data is echoed or sent.
+      const script=new Proxy(Object.create(null),{get:()=>response});
+      const model=createDeterministicOfflineModel({script});
+      const beforeStream=options.beforeStream;
+      const selectedModel=beforeStream===undefined?model:{
+        ...model,
+        async doStream(request:Parameters<typeof model.doStream>[0]&{abortSignal?:AbortSignal}){
+          await beforeStream(agent.id,request.abortSignal);
+          request.abortSignal?.throwIfAborted();
+          return model.doStream(request);
+        },
+      };
+      const modelFactory=(pin:ModelPin)=>{
+        if(pin.provider!==route.provider||pin.routerModel!==route.provider+'/'+route.modelId||
+          pin.providerCredentialVar!==undefined) throw new Error('TORI_QUALIFICATION_MODEL_PIN_MISMATCH');
+        if(!plan) return selectedModel;
+        const supplied=route.createModel!(pin);
+        if(!supplied || typeof supplied!=='object' || !('provider' in supplied) || supplied.provider!==route.provider ||
+          !('modelId' in supplied) || supplied.modelId!==route.modelId) throw new Error('TORI_PLAN_MODEL_PIN_MISMATCH');
+        return supplied;
+      };
+      return prepareMastraTurnExecutor({stores,activation,hub,capabilityBridge,allowedTools:[],
+        agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:"never"}},modelFactory},
+      });
+    });
+    const executors=preparedAgents.map(item=>observeExecution(item));
+    function readMount(){
+      const current=native.host.current();
+      const assembly=current?.assembly;
+      if(assembly?.schema!=='vict.native-agent-application-assembly@1' || current?.generation!==native.selection.generation) return;
+      return {applicationId:appId,applicationReleaseVersion:native.selection.releaseVersion,
+        // This fixture publishes exactly once; the opaque generation is verified above.
+        releaseSelectionRevision:1,agentActivations:assembly.agentActivations};
+    }
+    const onceId=(connectionId:string,modelId:string)=>'once.'+
+      createHash('sha256').update(JSON.stringify([connectionId,modelId])).digest('hex');
+    type SettingsView=Awaited<ReturnType<typeof owner.settings.view>>;
+    function eligibleOneMessageModels(state:SettingsView){
+      return state.connections.filter(connection=>connection.enabled).flatMap(connection=>
+        connection.modelIds.filter(modelId=>{
+          const adapter=adapters.get(connection.routeId);
+          return adapter && (adapter.normalizeEndpoint ? !!connection.endpoint : adapter.models.some(model=>model.id===modelId));
+        }).map(modelId=>({id:onceId(connection.id,modelId),title:`${modelId} · ${connection.label}`,
+          connectionId:connection.id,modelId})));
+    }
+    async function resolveOfflineSettings(revision:number,selectionId?:string){
+      try {
+        if(!selectionId?.startsWith('once.'))return await owner.settings.resolveAppliedSelection(revision);
+        if(!ownerConfig)return;
+        const state=await owner.settings.view();
+        if(state.revision!==revision)return;
+        const chosen=eligibleOneMessageModels(state).find(option=>option.id===selectionId);
+        if(!chosen)return;
+        return await owner.settings.resolveAppliedSelection(revision,{
+          connectionId:chosen.connectionId,modelId:chosen.modelId,
+          modeId:state.defaultSelection?.modeId ?? modeId,tools:state.defaultSelection?.tools ?? [],
+        });
+      }
+      catch { return undefined; }
+    }
+    function modeTools(mode:string,profileId:string){
+      if(mode===modeId)return [];
+      if(toolQualification&&mode===toolMode&&profileId==='tori')return toolGrant;
+    }
+    async function ownerRoute(revision:number,selectionId?:string){
+      const effective=await resolveOfflineSettings(revision,selectionId);
+      if(!effective) return;
+      const adapter=adapters.get(effective.routeId);
+      if(ownerConfig?(!adapter||(adapter.normalizeEndpoint?!effective.endpoint:!adapter.models.some(model=>model.id===effective.selection.modelId))):effective.routeId!==switchRouteId) return;
+      const route={routeId:effective.routeId,connectionRevision:effective.connectionRevision,credentialRef:effective.credentialRef,
+        providerConnectionId:effective.selection.connectionId,providerId:adapter?.providerId??OFFLINE_MODEL_PROVIDER,
+        modelId:effective.selection.modelId};
+      return {effective,route,adapter};
+    }
+    function readPlanChoice(revision:number){
+      try{return liveSelection?.resolve(planScope,revision);}
+      catch{return undefined;}
+    }
+    async function derive(input:Parameters<NonNullable<ToriAdmissionInputs['resolveVariant']>>[0]){
+      if(liveSelection){
+        const choice=readPlanChoice(Number(input.choice.settingsRevision));
+        const parent=native.activations.find(entry=>entry.activationVersion===input.parent.activationVersion&&
+          entry.agentProfileVersion===input.parent.profileVersion);
+        if(!choice||!parent)return;
+        const instructionRevision=input.choice.appliedInstructionsRevision;
+        let appliedInstructions:Awaited<ReturnType<typeof owner.settings.readAppliedInstructions>>|undefined;
+        if(instructionRevision!==undefined){
+          try{appliedInstructions=await owner.settings.readAppliedInstructions(instructionRevision);}
+          catch{return;}
+        }
+        return prepareExecutionVariant({...input,parent,route:choice.route,
+          policy:{revision:choice.policyRevision,settingsRevision:String(choice.settingsRevision),activeRoute:choice.route,
+            behaviorModes:[choice.behaviorMode],permittedTools:[]},
+          appliedInstructions,createRegistry:()=>createFixtureRegistry(planInstructions),
+        })?.activation;
+      }
+      const configured=await ownerRoute(Number(input.choice.settingsRevision),input.choice.selectionId);
+      if(!configured) return;
+      const {effective,route:appliedRoute}=configured;
+      const activation=native.activations.find(entry=>
+        entry.activationVersion===input.parent.activationVersion &&
+        entry.agentProfileVersion===input.parent.profileVersion);
+      if(!activation) return;
+      const custom=management?.read(input.session.profileId);
+      if(custom?.status==='archived')return;
+      const permittedTools=modeTools(effective.selection.modeId,input.session.profileId);
+      if(!permittedTools)return;
+      return prepareExecutionVariant({
+        ...input,parent:activation,route:appliedRoute,
+        ...(custom?{customChatProfile:{id:custom.id,revision:custom.revision}}:{}),
+        policy:{revision:shared?input.choice.policyRevision:'1',settingsRevision:String(effective.settingsRevision),activeRoute:appliedRoute,
+          behaviorModes:[effective.selection.modeId],permittedTools},
+                appliedInstructions:shared
+          ? (input.choice.appliedInstructionsRevision===undefined?undefined:
+              await participantInstructions(input.session.profileId).readAppliedInstructions(input.choice.appliedInstructionsRevision))
+          : effective.appliedInstructions,
+        createRegistry:()=>createFixtureRegistry(activeInstructions,toolQualification,shared),
+      })?.activation;
+    }
+    async function readSelection(requester:Parameters<ToriAdmissionInputs['readSelection']>[0],
+      session:Parameters<ToriAdmissionInputs['readSelection']>[1],selectionId?:string){
+      if(requester.actorId!==actor.actorId) return;
+      const activation=readMount()?.agentActivations.find(a=>a.id===(session.activationRootId??session.profileId));
+      if(!activation) return;
+      if(liveSelection){
+        let r:number;
+        try{r=liveSelection.view(planScope).settingsRevision;}catch{return;}
+        const choice=readPlanChoice(r);
+        if(!choice||choice.profileId!==session.profileId)return;
+        const {appliedInstructionsRevision}=await owner.settings.view();
+        return {selectionId:choice.selectionId,settingsRevision:String(choice.settingsRevision),
+          policyRevision:choice.policyRevision,profileId:session.profileId,targetActivationVersion:activation.activationVersion,
+          ...(appliedInstructionsRevision===undefined?{}:{appliedInstructionsRevision}),
+          executionVariant:true as const,providerConnectionId:choice.route.providerConnectionId,
+          providerId:choice.route.providerId,modelId:choice.route.modelId,behaviorMode:choice.behaviorMode,
+          requestedTools:[],permittedTools:[]};
+      }
+      if(switchProof){
+        const configured=await ownerRoute((await owner.settings.view()).revision,selectionId);
+        if(!configured) return;
+        const {effective,route:appliedRoute}=configured;
+        const permittedTools=modeTools(effective.selection.modeId,session.profileId);
+        if(!permittedTools)return;
+                const profileSettings=shared?await participantInstructions(session.profileId).view():undefined;
+        return {selectionId:selectionId?.startsWith('once.')?selectionId:'switch.'+session.id,settingsRevision:String(effective.settingsRevision),
+          policyRevision:shared?'1.'+session.responderRevision+'.'+profileSettings!.revision:'1',
+          ...(profileSettings?.appliedInstructionsRevision===undefined?{}:{appliedInstructionsRevision:profileSettings.appliedInstructionsRevision}),
+          profileId:session.profileId,targetActivationVersion:activation.activationVersion,executionVariant:true as const,
+          providerConnectionId:appliedRoute.providerConnectionId,providerId:appliedRoute.providerId,
+          modelId:appliedRoute.modelId,behaviorMode:effective.selection.modeId,requestedTools:effective.selection.tools,permittedTools};
+      }
+      return {selectionId:(plan?'qualification.':'fixture.')+session.profileId,settingsRevision:'1',policyRevision:'1',profileId:session.profileId,
+        targetActivationVersion:activation.activationVersion,providerConnectionId:route.connectionId,
+        providerId:route.provider,modelId:route.modelId,behaviorMode:plan?'qualification-no-tools':'fixture-no-tools',
+        requestedTools:[],
+        permittedTools:[]};
+    }
+    const service=new AgentTurnService({stores,resolveAdmission:createToriAdmissionResolver({
+      readMount,
+      authorizeSession(requester,threadId){
+        if(requester.actorId!==actor.actorId) return;
+        try {
+          const pathId=conversationIdForThreadId(threadId);
+          const ownerSession=pathId&&paths?paths.sessionFor(pathId):undefined;
+          const session=paths?(ownerSession?sessionById.get(ownerSession):undefined):owner.resolveThread(threadId);
+          if(!session||!sessionById.has(session.id))return;
+          if(!shared)return session;
+          const responder=owner.readResponder(session.id);
+          if(!availableProfile(responder.profileId))return;
+          const activationRootId=parentFor(responder.profileId);
+          return {...session,threadId,profileId:responder.profileId,responderRevision:responder.revision,
+            ...(activationRootId===responder.profileId?{}:{activationRootId})};
+        } catch { return; }
+      },
+      readSelection,
+      resolveVariant:switchProof||liveSelection?derive:undefined,
+      async prepareExecutor(binding,session){
+        if(liveSelection){
+          const mount=readMount();
+          const choice=await readSelection(actor,session);
+          const parent=mount?.agentActivations.find(entry=>entry.id===(session.activationRootId??session.profileId));
+          const snapshot=readPlanChoice(Number(binding.settingsRevision));
+          if(!mount||!choice||!parent||!snapshot||choice.settingsRevision!==binding.settingsRevision||
+            snapshot.route.providerConnectionId!==binding.providerConnectionId||
+            snapshot.route.providerId!==binding.providerId||snapshot.route.modelId!==binding.modelId||binding.allowedTools.length)return;
+          const activation=await derive({session,mount,parent,choice});
+          if(!activation||activation.activationVersion!==binding.activationVersion||
+            activation.agentProfileVersion!==binding.agentProfileVersion)return;
+          return observeExecution(prepareMastraTurnExecutor({stores,activation,hub,capabilityBridge,allowedTools:[],
+            ...(planSummary&&planSummary.binding.route.provider===binding.providerId&&
+              planSummary.binding.route.model===binding.modelId?{providerSummary:planSummary.binding}:{}),
+            agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
+              modelFactory:pin=>liveSelection.prepareModel(snapshot,pin)},
+          }),true);
+        }
+        if(switchProof){
+          const mount=readMount();
+          const choice=await readSelection(actor,session,binding.selectionId);
+          const parent=mount?.agentActivations.find(entry=>entry.id===(session.activationRootId??session.profileId));
+          if(!mount || !parent || !choice || choice.settingsRevision!==binding.settingsRevision) return;
+          const derived=await derive({session,mount,parent,choice});
+          if(!derived || derived.activationVersion!==binding.activationVersion ||
+            derived.agentProfileVersion!==binding.agentProfileVersion || (!toolQualification&&binding.allowedTools.length)) return;
+          if(ownerConfig){
+            const configured=await ownerRoute(Number(binding.settingsRevision),binding.selectionId);
+            const adapter=configured?.adapter;
+            if(!configured||!adapter||configured.route.providerId!==binding.providerId||
+              configured.route.providerConnectionId!==binding.providerConnectionId||configured.route.modelId!==binding.modelId) return;
+            let credential:string|undefined;
+            try{credential=await product.credentials.get(configured.route.credentialRef);}
+            catch{return;}
+            if(credential===undefined) return;
+            const modelPin=derived.profile.profile.modelProfile;
+            if(modelPin.provider!==binding.providerId||modelPin.routerModel!==binding.providerId+'/'+binding.modelId||
+              modelPin.providerCredentialVar!==undefined)return;
+            let model:unknown;
+            try{model=await adapter.prepare(binding.modelId,credential,modelPin,configured.effective.endpoint);}
+            catch{return; /* Do not expose a provider credential or upstream error. */}
+            if(!model||typeof model!=='object'||!('provider' in model)||model.provider!==binding.providerId||
+              !('modelId' in model)||model.modelId!==binding.modelId)return;
+            const latest=await ownerRoute(Number(binding.settingsRevision),binding.selectionId);
+            if(!latest||latest.effective.endpoint!==configured.effective.endpoint||latest.route.credentialRef!==configured.route.credentialRef||
+              latest.route.connectionRevision!==configured.route.connectionRevision||
+              latest.route.modelId!==configured.route.modelId||
+              latest.route.providerConnectionId!==configured.route.providerConnectionId)return;
+            const custom=management?.read(session.profileId);
+            if(session.activationRootId&&(custom?.status!=='active'||!profileUses.has(session.profileId)))return;
+            const displayPort=portFor(binding);
+            // The native adapter independently verifies the resolved, registered Mastra
+            // endpoint. A custom endpoint or non-catalog adapter cannot opt in.
+            const displayBinding=displayPort===nativeThinkingPort&&
+              (configured.effective.endpoint!==undefined||adapter.routeId!=='mastra-api:'+binding.providerId)
+              ?undefined:displayPort?.binding;
+            return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:binding.allowedTools,
+              ...(displayBinding?{providerSummary:displayBinding}:{}),
+              agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
+                ...(shared?{sharedConversation:{
+                  participantId:session.profileId,
+                  async readPublicMessages(request){
+                    if(request.actorId!==actor.actorId||request.threadId!==session.threadId)
+                      throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+                    const turn=await service.getTurn(actor,request.turnId);
+                    if(turn.threadId!==session.threadId||turn.admission?.activationVersion!==derived.activationVersion||
+                       turn.status!=='running')throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+                    return (await settledTranscript(session.id)).map(({role,text})=>({role,content:text}));
+                  },
+                }}:{}),
+                modelFactory(pin){
+                  if(pin.id!==modelPin.id||pin.revision!==modelPin.revision||pin.provider!==modelPin.provider||
+                    pin.routerModel!==modelPin.routerModel||pin.providerCredentialVar!==undefined)
+                    throw new Error('TORI_PROVIDER_MODEL_PIN_MISMATCH');
+                  return model;
+                },
+              },
+            }),true,custom?()=>management!.rememberAuthor(
+              custom.id,derived.activationVersion,derived.agentProfileVersion,custom.title):undefined);
+          }
+          if(!switchModels.some(id=>id===binding.modelId)) return;
+          const response={kind:'text' as const,text:'Synthetic reply from '+binding.modelId};
+          const offline=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>response})});
+          return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:[],
+            agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
+              modelFactory(pin){
+                if(pin.provider!==OFFLINE_MODEL_PROVIDER || pin.routerModel!==OFFLINE_MODEL_PROVIDER+'/'+binding.modelId ||
+                  pin.providerCredentialVar!==undefined) throw new Error('TORI_SWITCH_MODEL_PIN_MISMATCH');
+                return {...offline,modelId:binding.modelId,async doStream(request:Parameters<typeof offline.doStream>[0]){
+                  switchProof.observeDispatch?.(binding.modelId);
+                  return offline.doStream(request);
+                }};
+              }},
+          }),true);
+        }
+        if(binding.providerId!==route.provider || binding.modelId!==route.modelId ||
+           binding.providerConnectionId!==route.connectionId ||
+           binding.allowedTools.length) return;
+        return executors.find(e=>e.activationVersion===binding.activationVersion);
+      },
+    }),ids:{turnId:randomUUID,streamId:randomUUID,invocationId:randomUUID,approvalId:randomUUID,
+      idempotencyKey:randomUUID,cancelId:randomUUID}});
+    await service.reconcileAfterRestart();
+    let closed=false;
+    const inFlight=new Set<Promise<unknown>>();
+    let closing:Promise<void>|undefined;
+    function requireSession(id:string){
+      const session=sessionById.get(id);
+      if(closed || !session || (shared&&owner.readChatMetadata(id).archived)) throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+        const active=paths?.active(id);
+      return active?{...session,threadId:mastraThreadIdForConversation(active)}:session;
+    }
+    function track<T>(operation:Promise<T>):Promise<T> {
+      inFlight.add(operation);
+      void operation.then(()=>inFlight.delete(operation),()=>inFlight.delete(operation));
+      return operation;
+    }
+    const modelSelection:WorkspaceModelSelection|undefined=liveSelection?{
+      view(){
+        try{
+          const {settingsRevision,modelId,eligibleModelIds}=liveSelection.view(planScope);
+          return {revision:settingsRevision,models:eligibleModelIds.map(id=>({id,title:id})),selectedModelId:modelId};
+        }catch{return {revision:0,models:[],selectedModelId:null};}
+      },
+      select(modelId,expectedRevision){liveSelection.select(planScope,{modelId,expectedRevision});},
+    }:undefined;
+    const runtime = Object.freeze({
+      ...(options.guardedTreeDelete?{guardedDelete:{
+        async dispatch(input:ArchivedTreeSelection,receiptId:string){
+          const selection=native.host.current();
+          if(!selection||selection.releaseVersion!==native.selection.releaseVersion)return {status:'unavailable'} as const;
+          const reply=await native.host.dispatchOwnerCommand({
+            generation:selection.generation,releaseVersion:selection.releaseVersion,actionId:TREE_DELETE_ACTION,
+            recordId:input.chatId,confirmationId:receiptId,input,
+          },options.guardedTreeDelete!.binding.principal);
+          if(!reply.ok)return {status:reply.code==='NATIVE_EFFECT_UNCERTAIN'||reply.code==='NATIVE_OUTPUT_REJECTED'?'unavailable':'refused'} as const;
+          const value=reply.value;
+          if(!value||typeof value!=='object'||!('status'in value)||(value.status!=='deleting'&&value.status!=='deleted')||
+             reply.receipt.ownerConfirmationId!==receiptId||reply.receipt.releaseVersion!==selection.releaseVersion)
+              return {status:'unavailable'} as const;
+          return {status:value.status};
+        },
+        async nativeSnapshot(input:{rootId:string;resourceId:string}){
+          const {MemoryLibSQL}=await import('@mastra/libsql');
+          const nativeStore=await dedicated.store.getStore('memory');
+          if(!(nativeStore instanceof MemoryLibSQL))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
+          return nativeStore.dedicatedConversationTreeLifecycle({verifyArchivedFence:()=>false}).snapshot(input);
+        },
+      }}:{}),
+
+      get agents(){return selectableAgents();}, hub,installedConversation:native.installedConversation,modelSelection,
+      ...(switchProof?.ownerConfig?{
+        providerConnections:createProviderConnectionsPort(owner.settings,{
+          consentRouteIds:ownerConfig!.adapters.filter(adapter=>adapter.authorization==='sign-in').map(adapter=>adapter.routeId),
+        }),
+        async oneMessageModels(){
+          const state=await owner.settings.view();
+          const models=eligibleOneMessageModels(state).map(({id,title})=>({id,title}));
+          const saved=state.defaultSelection;
+          return {revision:state.revision,models,selectedModelId:saved?onceId(saved.connectionId,saved.modelId):null};
+        },
+        async turnAvailable(sessionId:string){
+          const session=requireSession(sessionId);
+          const state=await owner.settings.view();
+          const configured=await ownerRoute(state.revision,
+            shared?owner.readSession(session.id).defaultSelectionId??undefined:undefined);
+          if(shared&&!availableProfile(owner.readResponder(sessionId).profileId))return false;
+          return !!configured && modeTools(configured.effective.selection.modeId,shared?owner.readResponder(session.id).profileId:session.profileId)!==undefined;
+        },
+      }:{}),
+      ...((planSummary||nativeThinkingPort)?{subscribeReasoning(turn:import('@victframework/runtime').AgentTurnRecord,signal:AbortSignal){
+        return turn.admission?portFor(turn.admission)?.subscribe(turn,signal):undefined;
+      }}:{}),
+      ...((ownerLocal||glmReview)&&versions?{
+        orderedTrace,
+        settleThinking(sessionId:string,turn:import('@victframework/runtime').AgentTurnRecord){
+          return track((async()=>{
+            const value=turn.admission?portFor(turn.admission)?.takeSettled(turn):undefined;
+            const captured=orderedTrace?.take(turn,turn.status==='completed');
+            if(!value&&!captured?.length)return;
+            const physicalPath=conversationIdForThreadId(turn.threadId);
+            if(!physicalPath||paths?.sessionFor(physicalPath)!==sessionId||turn.actorId!==actor.actorId)return;
+            const replies=(await settledTranscript(sessionId,physicalPath)).filter(row=>row.role==='assistant'&&row.replyToRun===turn.turnId);
+            if(replies.length!==1)return;
+            const row=replies[0]!;
+            const observedText=captured?.filter(x=>x.kind==='text').map(x=>x.text).join('');
+            const ordered=captured?.some(x=>x.kind!=='text')&&observedText===row.text?captured:undefined;
+            if(value||ordered)owner.saveThinking(sessionId,{id:row.id,turnId:turn.turnId},{...(value??{displayKind:'trace' as const,text:''}),...(ordered?{ordered}:{})});
+          })());
+        },
+        readThinking(sessionId:string,history:readonly FixtureMessage[]){
+          requireSession(sessionId);
+          return owner.readThinking(sessionId,history.flatMap(row=>
+            row.role==='assistant'&&row.replyToRun?[{id:row.id,turnId:row.replyToRun}]:[]));
+        },
+      }:{}),
+      // Inspect only the exact source capture of this mounted release.
+      inspectNative:source===undefined?undefined:()=>inspectNativeQualification({
+        host:native.host,
+        expected:{appId,appVersion:build.plan.applicationVersion,
+          generation:native.selection.generation,releaseVersion:native.selection.releaseVersion},
+        source,isOpen:()=>!closed,
+      }),
+      instructions:Object.freeze({
+        view:()=>owner.settings.view(),
+        setInstructions:(revision:number,instructions:string)=>owner.settings.setInstructions(revision,instructions),
+        ...(liveSelection||switchProof?.ownerConfig?{applyInstructions:(revision:number)=>owner.settings.applyInstructions(revision)}:{}),
+      }),
+            ...(shared?{
+        listAgentInstructions:selectableAgents,
+        agentManagement:management?Object.freeze({view:agentsView,mutate(input:AgentMutation){
+          if(closed)throw new Error('TORI_PROFILE_UNAVAILABLE');
+          if('id' in input)editable(input.id);
+          management.mutate(input);return agentsView();
+        }}):undefined,
+        chatMetadata:()=>selectedSessions.filter(session=>visibleSession(session.id)).map(session=>owner.readChatMetadata(session.id)),
+        async createConversation(){
+          if(closed||!availableProfile(agents[0]!.id))throw new Error('TORI_SESSION_UNAVAILABLE');
+          const next=owner.createOwnerChat(agents[0]!.id,'Conversation '+(selectedSessions.length+1));
+          sessionById.set(next.id,next);
+          selectedSessions.push(next);
+          registerRoot(next);
+          return next.id;
+        },
+        async selectConversationModel(sessionId:string,id:string|null,revision:number,stillCurrent:()=>boolean){
+          requireSession(sessionId);
+          const state=await owner.settings.view();
+          if(!stillCurrent()||state.revision!==revision||
+             (id!==null&&!eligibleOneMessageModels(state).some(item=>item.id===id)))
+            throw new Error('TORI_MODEL_SELECTION_STALE');
+          owner.setSessionModel(sessionId,id);
+        },
+        agentInstructions(profileId:string){
+          const port=participantInstructions(profileId);
+          return native.nativeDraft?{...port,nativeDraft:native.nativeDraft}:port;
+        },
+        readTurnAuthor(sessionId:string,turn:import('@victframework/runtime').AgentTurnRecord){
+          const session=requireSession(sessionId);
+          if(turn.threadId!==session.threadId||!turn.admission)return;
+          return management?.executionAuthor(turn.admission.activationVersion,turn.agentProfileVersion) ??
+            agents.find(agent=>agent.id===owner.readResponder(sessionId).profileId)?.title;
+        },
+        async selectResponder(sessionId:string,profileId:string,expectedRevision:number){
+          requireSession(sessionId);
+          if(sessionUses.has(sessionId)||!availableProfile(profileId)||!owner.selectResponder(sessionId,profileId,expectedRevision))
+            throw new Error('TORI_RESPONDER_UNAVAILABLE');
+        },
+      }:{}),
+      sessions:()=>selectedSessions.filter(({id})=>visibleSession(id)&&(!shared||!owner.readChatMetadata(id).archived)).map(({id,profileId,title})=>{
+        const responder=shared?owner.readResponder(id):undefined;
+        return {id,profileId:responder?.profileId??profileId,title:shared?owner.readChatMetadata(id).title:title,responderRevision:responder?.revision,
+          ...(shared?{modelPreferenceId:owner.readSession(id).defaultSelectionId}:{}),
+        };
+      }),
+      modelSwitch:switchProof?Object.freeze({
+        async select(expected:number,modelId:typeof switchModels[number]){
+          if(closed || !switchModels.includes(modelId)) throw new Error('TORI_SWITCH_QUALIFICATION_DENIED');
+          const state=await owner.settings.view();
+          return owner.settings.setDefault(expected,{
+            connectionId:state.connections[0]?.id,modelId,modeId:switchMode,tools:[],
+          });
+        },
+        async receipt(sessionId:string,turnId:string){
+          const session=requireSession(sessionId);
+          const turn=await service.getTurn(actor,turnId);
+          if(turn.threadId!==session.threadId) throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+          return {id:turn.turnId,threadId:turn.threadId,status:turn.status,admission:turn.admission};
+        },
+      }):undefined,
+      ...(paths&&versions?{inlineVersions:{
+        active(sessionId:string){ requireSession(sessionId); return paths.active(sessionId)!; },
+        async project(sessionId:string,current:readonly FixtureMessage[]){
+          requireSession(sessionId);
+          return projectInlineVersions({active:paths.active(sessionId)!,pathIds:paths.list(sessionId),current,
+            read:id=>settledTranscript(sessionId,id),parent:versions.parent,editOrigin:id=>paths.editOrigin(sessionId,id)});
+        },
+        archivedTreeScope(sessionId:string,expectedArchiveRevision:number):import('./inline-archive-scope.ts').ToriArchivedTreeScope{
+          // Internal review boundary only. Do not route archived chats through
+          // requireSession(), which resolves the active version and refuses archives.
+          const session=sessionById.get(sessionId);
+          if(closed||!session||versionBusy.has(sessionId)||sessionUses.has(sessionId))
+            throw new Error('TORI_ARCHIVED_TREE_SCOPE_DENIED');
+          const metadata=owner.readChatMetadata(sessionId);
+          const root=conversationIdForThreadId(session.threadId);
+          if(!root||!metadata.archived||metadata.revision!==expectedArchiveRevision)
+            throw new Error('TORI_ARCHIVED_TREE_SCOPE_DENIED');
+          const membership=paths.archivedMembership(sessionId,root);
+          return Object.freeze({logicalSessionId:sessionId,ownerId:actor.actorId,rootId:session.threadId,
+            resourceId:mastraResourceIdForActor(actor.actorId),archiveRevision:metadata.revision,
+            members:Object.freeze(membership.map(({id,parentId})=>Object.freeze({id:mastraThreadIdForConversation(id),
+              parentId:parentId===null?null:mastraThreadIdForConversation(parentId)})))});
+        },
+        async select(sessionId:string,pathId:string){
+          requireSession(sessionId);
+          if(versionBusy.has(sessionId)||sessionUses.has(sessionId)||!paths.own(sessionId,pathId))throw new Error('TORI_VERSION_SCOPE_DENIED');
+          paths.select(sessionId,pathId);
+        },
+        async related(sessionId:string,pathId:string){
+          requireSession(sessionId);
+          if(!paths.own(sessionId,pathId))throw new Error('TORI_VERSION_SCOPE_DENIED');
+          return {parent:await versions.parent(pathId),children:await versions.listChildren(pathId)};
+        },
+        async save(sessionId:string,input:{requestId:string;sourceId:string;anchorId:string;text:string}):Promise<Awaited<ReturnType<typeof service.startTurn>>>{
+          requireSession(sessionId);
+          if(versionBusy.has(sessionId)||sessionUses.has(sessionId))throw new Error('TORI_VERSION_BUSY');
+          versionBusy.add(sessionId);
+          try{
+            if(!paths.own(sessionId,input.sourceId)||(await versions.read(input.sourceId)).find(row=>row.id===input.anchorId)?.role!=='user')
+              throw new Error('TORI_VERSION_SCOPE_DENIED');
+            const intent=paths.begin(sessionId,input);
+            const result=await versions.branch({conversationId:input.sourceId,cutoffMessageId:input.anchorId,requestId:input.requestId,includeBranchPoint:false,...(guardedMode?{editInheritedUser:true as const}:{})});
+            if(intent.childId!==undefined&&intent.childId!==result.conversationId)throw new Error('TORI_VERSION_SCOPE_DENIED');
+            paths.finish(sessionId,input.requestId,result.conversationId,result.parentConversationId);
+            try {
+            return await runtime.start(sessionId,input.text,{idempotencyKey:'inline-edit.'+createHash('sha256').update(JSON.stringify([sessionId,input.requestId])).digest('hex'),versionSend:versionSend});
+            }catch(error){if(paths.active(sessionId)===result.conversationId)paths.select(sessionId,input.sourceId);throw error;}
+          }finally{versionBusy.delete(sessionId);}
+        },
+      }}:{}),
+      async start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string;selectionId?:string;versionSend?:symbol}){
+        const session=requireSession(sessionId);
+        if(versionBusy.has(sessionId)&&request?.versionSend!==versionSend)throw new Error('TORI_VERSION_BUSY');
+        if(typeof text!=='string'||!text.trim()) throw new Error('TORI_FIXTURE_INPUT_INVALID');
+        if(shared&&request?.selectionId)throw new Error('TORI_ONE_MESSAGE_OVERRIDE_UNAVAILABLE');
+        const participant=shared?owner.readResponder(session.id).profileId:undefined;
+        if(participant!==undefined&&(!availableProfile(participant)||sessionUses.has(sessionId)))
+          throw new Error('TORI_RESPONDER_UNAVAILABLE');
+        if(participant){
+          sessionUses.add(sessionId);
+          profileUses.set(participant,(profileUses.get(participant)??0)+1);
+        }
+        let held=!!participant;
+        const release=()=>{
+          if(!held||!participant)return;
+          held=false;sessionUses.delete(sessionId);
+          const remaining=(profileUses.get(participant)??1)-1;
+          if(remaining)profileUses.set(participant,remaining);else profileUses.delete(participant);
+        };
+        try{
+        const selectionId=shared?owner.readSession(session.id).defaultSelectionId??undefined:request?.selectionId;
+        const settingsRevision=shared?String((await owner.settings.view()).revision):request?.expectedSettingsRevision;
+        return await track(service.startTurn(actor,{threadId:session.threadId,input:text,idempotencyKey:request?.idempotencyKey??randomUUID(),
+          ...(selectionId?{selectionId}:{}),
+          ...((switchProof||liveSelection) && settingsRevision!==undefined?
+            {expectedSettingsRevision:settingsRevision}:{})}).then(result=>{
+          track(result.outcomePromise.finally(release));
+          return result;
+        }));
+        }catch(error){release();throw error;}
+      },
+      async stop(sessionId:string,turnId:string){
+        const session=requireSession(sessionId);
+        return track((async()=>{
+          const turn=await service.getTurn(actor,turnId);
+          if(turn.threadId!==session.threadId) throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+          const result=await service.cancelTurn(actor,{turnId});
+          if(nativeConversation&&(!result.turn||result.turn.turnId!==turnId||(!result.accepted&&!result.duplicate)))
+            throw new Error('TORI_NATIVE_STOP_DENIED');
+          return result;
+        })());
+      },
+      async history(sessionId:string):Promise<FixtureMessage[]> {
+        if(shared)return track(settledTranscript(sessionId));
+        const session=requireSession(sessionId);
+        return track((async()=>{
+          const conversationId=conversationIdForThreadId(session.threadId);
+          if(!conversationId) throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+          const exported=await exportPort.exportConversationThread(conversationId);
+          if(!exported) return [];
+          if(exported.actorId!==actor.actorId || exported.conversationId!==conversationId) throw new Error('TORI_FIXTURE_SCOPE_DENIED');
+          return exported.messages.flatMap(({seq,role,text,completion})=>role==='user'||role==='assistant'?
+            [{id:session.id+':'+seq,role,text,
+              ...(role==='assistant'&&(completion==='provider-output-limit'||completion==='provider-stream-dropped')?{completion}:{})}]:[]);
+        })());
+      },
+      close(){
+        if(closing) return closing;
+        closed=true;
+        closing=(async()=>{
+          while(inFlight.size) await Promise.allSettled([...inFlight]);
+          try {
+            await Promise.allSettled(preparedAgents.map(item=>item.productAgent.flush()));
+          } finally {try {await dedicated.close();} finally {try{stores.close();}finally{try{branchPaths?.close();}finally{product.close();}}}}
+        })();
+        return closing;
+      },
+    });
+    return runtime;
+  } catch(error) {
+    try {await memory?.close();}finally{try{control?.close();}finally{try{branchPaths?.close();}finally{product.close();}}}
+    throw error;
+  }
+}

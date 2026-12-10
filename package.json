@@ -1,0 +1,53 @@
+{
+  "name": "vict-tori-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mastra/core": "file:vendor/stage01/mastra-core-1.88.0-alpha.10.tgz",
+    "@mastra/libsql": "file:vendor/stage01/mastra-libsql-1.34.0-alpha.5.tgz",
+    "@mastra/memory": "file:vendor/stage01/mastra-memory-1.43.0-alpha.7.tgz",
+    "@mastra/schema-compat": "file:vendor/stage01/mastra-schema-compat-1.4.3-alpha.0.tgz",
+    "@sveltejs/vite-plugin-svelte": "5.1.1",
+    "@victframework/appdata-sqlite": "file:vendor/stage01/victframework-appdata-sqlite-0.4.0-rc.1.tgz",
+    "@victframework/application": "file:vendor/stage01/victframework-application-0.4.0-rc.1.tgz",
+    "@victframework/contracts": "file:vendor/stage01/victframework-contracts-0.4.0-rc.1.tgz",
+    "@victframework/control": "file:vendor/stage01/victframework-control-0.4.0-rc.1.tgz",
+    "@victframework/kernel": "file:vendor/stage01/victframework-kernel-0.4.0-rc.1.tgz",
+    "@victframework/mastra": "file:vendor/stage01/victframework-mastra-0.4.0-rc.1.tgz",
+    "@victframework/runtime": "file:vendor/stage01/victframework-runtime-0.4.0-rc.1.tgz",
+    "@victframework/scaffolder": "file:vendor/stage01/victframework-scaffolder-0.4.0-rc.1.tgz",
+    "@victframework/sdk": "file:vendor/stage01/victframework-sdk-0.4.0-rc.1.tgz",
+    "@victframework/server": "file:vendor/stage01/victframework-server-0.4.0-rc.1.tgz",
+    "@victframework/store-sqlite": "file:vendor/stage01/victframework-store-sqlite-0.4.0-rc.1.tgz",
+    "@victframework/ui": "file:vendor/stage01/victframework-ui-0.4.0-rc.1.tgz",
+    "@victframework/ui-ai-svelte": "file:vendor/stage01/victframework-ui-ai-svelte-0.4.0-rc.1.tgz",
+    "@victframework/ui-svelte": "file:vendor/stage01/victframework-ui-svelte-0.4.0-rc.1.tgz",
+    "jose": "6.2.11",
+    "svelte": "5.57.0",
+    "vite": "6.4.3",
+    "runed": "file:vendor/stage01/runed-0.37.1-zod-closure.tgz"
+  },
+  "overrides": {
+    "@mastra/libsql": {
+      "@mastra/core": "$@mastra/core"
+    },
+    "@mastra/memory": {
+      "@mastra/core": "$@mastra/core"
+    },
+    "@mastra/observability": {
+      "@mastra/core": "$@mastra/core"
+    },
+    "@mastra/pg": {
+      "@mastra/core": "$@mastra/core"
+    },
+    "runed@0.37.1": {
+      ".": "$runed"
+    }
+  },
+  "scripts": {
+    "build": "vite build",
+    "test:stage01": "node --disable-warning=ExperimentalWarning --test test/host/connected-workspace.test.ts test/host/provider-drop-recovery.test.mts test/host/ordered-turn-trace.test.ts test/host/reasoning-browser-bridge.test.ts test/host/reasoning-view.test.ts",
+    "verify:stage01-lifecycle": "node --disable-warning=ExperimentalWarning test/host/owner-thinking-diagnostics.proof.mts var/browser-build"
+  }
+}

@@ -1,0 +1,247 @@
+import { createHash,randomBytes,randomUUID } from 'node:crypto';
+import { lstatSync,readFileSync,realpathSync,writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join,resolve } from 'node:path';
+import { authenticatedActorContext } from '@victframework/runtime';
+import { OwnerConversationDeleteCommand,type OwnerConversationDeleteTreeTarget,type OwnerConversationDeleteTransaction } from '@victframework/control';
+import { openDatabase } from '@victframework/store-sqlite';
+import { createDeterministicOfflineModel,getMastraZaiCodingPlanReasoning,OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER } from '@victframework/mastra';
+import { createDedicatedDeletionWorkspace,openDedicatedDeletionHost,verifyDedicatedBranchTreeReview,type DedicatedDeletionStartupPermit } from './dedicated-deletion-startup.ts';
+import { openOwnerConfiguredNativeConversation } from './native-fixture.ts';
+import { createWorkspacePorts } from './workspace-projection.ts';
+import { startLocalWorkspaceServer } from './local-http.ts';
+import { createMastraApiCatalogAdapters } from './mastra-api-catalog.ts';
+import { createCustomProviderAdapter } from './custom-provider.ts';
+import { createQualifiedPlanSummaryProvider } from './qualified-plan-summary.ts';
+import { createEnvironmentPlanSignIn } from './environment-plan-sign-in.ts';
+import { bindArchivedDeletePort } from './archived-delete.ts';
+import { openWorkspaceStore } from '../workspace/store.ts';
+import { createDedicatedBranchTreeCleanup } from './dedicated-branch-tree-cleanup.ts';
+import { captureGuardedArchivedBranchTree } from './dedicated-branch-tree-capture.ts';
+import { openGuardedBranchTreeNative } from './guarded-branch-tree-native.ts';
+import { createTreeDeleteBinding,TREE_DELETE_ACTION,TREE_DELETE_RESOURCE,type ArchivedTreeSelection } from './branch-tree-owner-action.ts';
+
+const ownerId='tori.native.owner';
+const actor=authenticatedActorContext({actorId:ownerId,status:'active',roles:[],createdAt:1,scopes:[TREE_DELETE_ACTION]},ownerId);
+const unavailable=()=>Error('TORI_DEDICATED_TREE_DELETE_UNAVAILABLE');
+const realRoot=(root:string)=>/^tori-guarded-tree-[a-f0-9]{24}$/.test(root.split(/[\\/]/).at(-1)??'')&&
+  realpathSync(join(root,'..'))===realpathSync(tmpdir());
+const keyName=(mode:ReviewMode)=>mode==='owner-local'?'owner-local-vault.key':'synthetic-tree.key';
+const routeMarker='dedicated-review-provider-mode';
+type ReviewMode='synthetic'|'glm-development'|'owner-local';
+type ReviewOptions=Readonly<{mode:ReviewMode;readDevelopmentCredential?:()=>Promise<string>}>;
+const acceptedName='selected-irreversible-tree-release.json';
+const sourceId=()=> 'sha256:'+createHash('sha256').update(readFileSync(new URL('../../declaration/declarations/archived-tree-delete.yaml',import.meta.url))).digest('hex');
+
+export function createDisposableBranchTreeReviewDirectory(mode:ReviewMode='synthetic') {
+  if(mode!=='synthetic'&&mode!=='glm-development'&&mode!=='owner-local')throw unavailable();
+  const root=createDedicatedDeletionWorkspace(join(realpathSync(tmpdir()),'tori-guarded-tree-'+randomBytes(12).toString('hex')),'branch-tree-review');
+  writeFileSync(join(root,keyName(mode)),randomBytes(32),{flag:'wx',mode:0o600});
+  writeFileSync(join(root,routeMarker),mode,{flag:'wx',mode:0o600});
+  return root;
+}
+
+export async function startDisposableBranchTreeReview(directory:string,assetsDir:string,review:ReviewOptions={mode:'synthetic'}) {
+  const original=lstatSync(directory);
+  const root=realpathSync(directory);
+  if(!original.isDirectory()||original.isSymbolicLink()||resolve(directory)!==root||!realRoot(root))throw unavailable();
+  const modePath=join(root,routeMarker),marker=lstatSync(modePath);
+  if(!marker.isFile()||marker.isSymbolicLink()||marker.size>16||readFileSync(modePath,'utf8')!==review.mode)throw unavailable();
+  const live=review.mode==='glm-development';
+  const ownerLocal=review.mode==='owner-local';
+  if(ownerLocal&&review.readDevelopmentCredential)throw unavailable();
+  const developmentRoute='mastra-api:zai-coding-plan',developmentModel='glm-5.3-flash';
+  const modelId=live?developmentModel:OFFLINE_MODEL_ID;
+  const workPath=join(root,'workspaces.sqlite');
+  const receiptPath=join(root,acceptedName);
+  const digest=sourceId();
+  function readRelease():string|undefined {
+    const file=lstatSync(receiptPath,{throwIfNoEntry:false});
+    if(!file)return;
+    if(!file.isFile()||file.isSymbolicLink()||file.size>1024)throw unavailable();
+    const receipt=JSON.parse(readFileSync(receiptPath,'utf8'));
+    if(Object.keys(receipt).length!==6||receipt.sourceStamp!==digest||receipt.actionId!==TREE_DELETE_ACTION||
+      receipt.resourceId!==TREE_DELETE_RESOURCE||receipt.effect!=='irreversible'||receipt.execution!=='governed-owner-command'||
+      !/^v1_[a-f0-9]{64}$/.test(receipt.releaseVersion))throw unavailable();
+    return receipt.releaseVersion;
+  }
+  let recoveredCount=0;
+  function makeDomain(permit:DedicatedDeletionStartupPermit,release:string,phase:'warm'|'cold'){
+    const known=()=>verifyDedicatedBranchTreeReview(root,permit);
+    const verified=new Map<string,OwnerConversationDeleteTreeTarget>();
+    let busyNow=false;
+    function openState(){
+      if(!known())throw unavailable();
+      return openWorkspaceStore(workPath,{ownerActorId:ownerId,sharedConversation:true,deletionQualification:{
+        capture(scope){
+          const target=verified.get(scope.chatId);
+          if(!target||target.workspaceId!==scope.workspaceId||target.actorId!==scope.actorId||target.tree.nativeRootId!==scope.threadId)return;
+          return {releaseVersion:release,lineageRevision:target.lineageRevision,status:'exclusive-tree',tree:target.tree,busy:busyNow};
+        },
+        hasExclusiveLeaf:()=>false,canErase:()=>false,
+        hasExclusiveTree:f=>known()&&f.target.actorId===ownerId&&f.target.releaseVersion===release&&!!f.target.tree,
+        canEraseTree:t=>known()&&t.actorId===ownerId&&t.releaseVersion===release,
+      }});
+    }
+    function withState<T>(read:(authority:NonNullable<ReturnType<typeof openState>['deletionAuthority']>)=>T):T{
+      const state=openState();
+      try{if(!state.deletionAuthority)throw unavailable();return read(state.deletionAuthority);}finally{state.close();}
+    }
+    const treeCoordinator=createDedicatedBranchTreeCleanup({directory:root,startup:permit,selectedReleaseVersion:release,phase,
+      openAppAuthority(){const state=openState();if(!state.deletionAuthority){state.close();throw unavailable();}return {authority:state.deletionAuthority,close:()=>state.close()};},
+      ...(phase==='cold'?{openGuardedNative:verifyArchivedFence=>openGuardedBranchTreeNative({
+        directory:root,startup:permit,mode:'reopen-existing',verifyArchivedFence,
+      })}:{}),
+    });
+    const authority={
+      transaction<T>(callback:(tx:OwnerConversationDeleteTransaction)=>T):T{
+        return withState(a=>a.transaction(callback));
+      },
+      listDeleting:()=>withState(a=>a.listDeleting()),
+      canErase:()=>false,
+      canEraseTree:(target:OwnerConversationDeleteTreeTarget)=>known()&&target.actorId===ownerId&&target.releaseVersion===release,
+    };
+    const command=new OwnerConversationDeleteCommand({
+      authority,treeCoordinator,coordinator:{async deleteConversation(){throw unavailable();}},
+    });
+    let lane=Promise.resolve();
+    async function withCapture<T>(input:ArchivedTreeSelection,capture:()=>Promise<OwnerConversationDeleteTreeTarget>,run:()=>T|Promise<T>){
+      const previous=lane;
+      let releaseLane=()=>{};
+      lane=new Promise<void>(done=>{releaseLane=done;});
+      await previous;
+      try{
+        const target=await capture();
+        const control=openDatabase({path:join(root,'switch-control.sqlite'),busyTimeoutMs:250});
+        try{
+          busyNow=target.tree.controlThreadIds.some(id=>!!control.db.prepare("SELECT 1 FROM vict_agent_turn WHERE thread_id=? AND status NOT IN ('completed','failed','cancelled') LIMIT 1").get(id));
+        }finally{control.close();}
+        verified.set(input.chatId,target);
+        return await run();
+      }finally{verified.delete(input.chatId);busyNow=false;releaseLane();}
+    }
+    return {command,withState,withCapture,authority};
+  }
+  return openDedicatedDeletionHost({directory:root,mode:'branch-tree-review',
+    async recover(permit){
+      const release=readRelease();
+      if(!release){
+        if(lstatSync(workPath,{throwIfNoEntry:false}))throw unavailable();
+        return {pending:0};
+      }
+      const cleanup=makeDomain(permit,release,'cold');
+      const original=cleanup.authority.listDeleting();
+      // The public owner command reopens the real confirmed fence and delegates exact native+Control cleanup.
+      await cleanup.command.resumeFenced();
+      recoveredCount=cleanup.withState(a=>a.transaction(tx=>original.filter(f=>tx.readFence(f.receiptId)?.state==='deleted').length));
+      return {pending:cleanup.authority.listDeleting().length};
+    },
+    async openRoutes(permit){
+      const prior=readRelease();
+      const workspaceStore=openWorkspaceStore(workPath,{ownerActorId:ownerId,sharedConversation:true});
+      let workspaceId:string;
+      try{workspaceId=workspaceStore.ensureDefaultWorkspace(actor).id;}finally{workspaceStore.close();}
+      let domain:ReturnType<typeof makeDomain>|undefined;
+      let resolveCapture:((input:ArchivedTreeSelection)=>Promise<OwnerConversationDeleteTreeTarget>)|undefined;
+      const binding=createTreeDeleteBinding({actor,workspaceId,async confirm(input,id,expectedRelease){
+        const active=domain;
+        if(!active||!resolveCapture||readRelease()!==expectedRelease)return {status:'refused'};
+        const recorded=active.withState(a=>a.transaction(tx=>tx.readFence(id)??tx.readGrant(id)));
+        if(!recorded||recorded.target.releaseVersion!==expectedRelease||!recorded.target.tree)return {status:'refused'};
+        const selection={...input,confirmation:{receiptId:id}};
+        if('state'in recorded)return active.command.confirm(actor,selection);
+        try{return await active.withCapture(input,()=>resolveCapture!(input),()=>active.command.confirm(actor,selection));}
+        catch{return {status:'refused'};}
+      }});
+      const keyPath=join(root,keyName(review.mode)),keyFile=lstatSync(keyPath);
+      if(!keyFile.isFile()||keyFile.isSymbolicLink()||keyFile.size!==32)throw unavailable();
+      const key=readFileSync(keyPath);
+      const qualifiedPlan=ownerLocal?createQualifiedPlanSummaryProvider():undefined;
+      const plan=qualifiedPlan?.provider;
+      const nativeThinking=ownerLocal||live?getMastraZaiCodingPlanReasoning():undefined;
+      const adapters=plan?[createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),plan.adapter]:
+        live?createMastraApiCatalogAdapters().flatMap(adapter=>{
+        if(adapter.routeId!==developmentRoute)return [];
+        const models=adapter.models.filter(model=>model.id===developmentModel);
+        return models.length===1?[{...adapter,models}]:[];
+      }):[{
+        routeId:'offline-tree-review',providerId:OFFLINE_MODEL_PROVIDER,models:[{id:OFFLINE_MODEL_ID}],
+        async probe(){return 'passed' as const;},
+        prepare(){return createDeterministicOfflineModel({script:new Proxy({},{get:()=>({kind:'text',text:'Local tree qualification response.'})})});},
+      }];
+      if(ownerLocal?adapters.length<2:adapters.length!==1){key.fill(0);throw unavailable();}
+      const runtime=await openOwnerConfiguredNativeConversation({directory:root,vaultKey:key,
+        dedicatedDeletionStartup:permit,guardedTreeDelete:{binding,mode:prior?'reopen-existing':'initialize-fresh',...(ownerLocal?{ownerLocalSettings:true as const}:live?{developmentGlm:true as const}:{})},
+        experimentalInlineVersionReview:ownerLocal?'guarded-owner-local-settings':live?'approved-development-glm':true,
+        modeId:'chat-only',sharedConversation:true,adapters,
+        ...(qualifiedPlan?{providerApprovedSummary:qualifiedPlan.providerApprovedSummary}:{}),
+        ...(nativeThinking?{nativeThinking}:{}),
+      }).finally(()=>key.fill(0));
+      try{
+        const inspected=await runtime.inspectNative?.();
+        if(!inspected||inspected.state!=='available'||!inspected.deleteOwnerCommand||
+          inspected.deleteOwnerCommand.sourceStamp!==digest||inspected.deleteOwnerCommand.releaseVersion!==inspected.selection.releaseVersion||
+          (prior&&prior!==inspected.selection.releaseVersion)||!runtime.guardedDelete||!runtime.inlineVersions||
+          !runtime.installedConversation||!runtime.providerConnections)throw unavailable();
+        const release=inspected.selection.releaseVersion;
+        if(!prior)writeFileSync(receiptPath,JSON.stringify(inspected.deleteOwnerCommand),{flag:'wx',mode:0o600});
+        const ownerOps=domain=makeDomain(permit,release,'warm');
+        resolveCapture=(input)=>{
+          const ownership=runtime.inlineVersions!.archivedTreeScope(input.chatId,input.archiveRevision);
+          return captureGuardedArchivedBranchTree({...input,actorId:ownerId,releaseVersion:release,rootThreadId:ownership.rootId,
+            readArchivedScope:()=>ownership,native:{snapshot:runtime.guardedDelete!.nativeSnapshot}});
+        };
+        const provider=runtime.providerConnections;
+        const settings=await provider.view();
+        if(!ownerLocal&&settings.connections.length===0){
+          const raw=live?await review.readDevelopmentCredential?.():'generated-offline-guarded-review';
+          if(!raw||(live&&!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(raw)))throw unavailable();
+          const added=await provider.mutate({action:'add',revision:settings.revision,routeId:adapters[0]!.routeId,
+            label:live?'Disposable development GLM':'Disposable guarded fixture',modelIds:[modelId],secret:raw});
+          const connectionId=added.view.connections[0]!.id;
+          const enabled=await provider.mutate({action:'set-enabled',revision:added.view.revision,connectionId,enabled:true});
+          await provider.mutate({action:'set-default',revision:enabled.view.revision,selection:{connectionId,modelId,modeId:'chat-only',tools:[]}});
+        }
+        const ports=createWorkspacePorts(runtime,{...(live||ownerLocal?{}:{qualificationMode:'synthetic' as const}),installedConversation:runtime.installedConversation});
+        const deletion=bindArchivedDeletePort({owner:actor,workspaceId,verifiedHostCapability:()=>verifyDedicatedBranchTreeReview(root,permit)&&readRelease()===release,
+          eligible:()=>runtime.chatMetadata?.().flatMap(chat=>{
+            if(!chat.archived)return [];
+            try{runtime.inlineVersions!.archivedTreeScope(chat.id,chat.revision);return [{chatId:chat.id,archiveRevision:chat.revision}];}
+            catch{return [];}
+          })??[],
+          command:{
+            async prepare(from,input){
+              if(from!==actor||!isSelection(input)||!resolveCapture)return {status:'refused'};
+              try{return await ownerOps.withCapture(input,()=>resolveCapture!(input),()=>ownerOps.command.prepare(actor,input));}
+              catch{return {status:'refused'};}
+            },
+            cancel:(from,input)=>from===actor?ownerOps.command.cancel(actor,input):{status:'refused'},
+            async confirm(from,input){
+              if(from!==actor||!isSelection(input)||!('confirmation'in input)||!input.confirmation||
+                typeof input.confirmation!=='object'||!('receiptId'in input.confirmation)||typeof input.confirmation.receiptId!=='string')return {status:'refused'};
+              return runtime.guardedDelete!.dispatch({workspaceId:input.workspaceId,chatId:input.chatId,archiveRevision:input.archiveRevision},input.confirmation.receiptId);
+            },
+          },notifyWorkspaceChanged:ports.notifyWorkspaceChanged,
+        });
+        const providerSignIn=plan?createEnvironmentPlanSignIn({hostId:'urn:uuid:'+randomUUID(),connections:provider,begin:plan.start}):undefined;
+        const server=await startLocalWorkspaceServer({assetsDir,instructions:runtime.instructions,inspectNative:runtime.inspectNative,
+          ...(providerSignIn?{providerSignIn}:{}),
+          providerConnections:provider,agentManagement:runtime.agentManagement,agentInstructions:runtime.agentInstructions,
+          createWorkspacePort:session=>{
+            const port=ports(session);
+            const project=(view:Awaited<ReturnType<typeof port.read>>)=>recoveredCount>0?{...view,archiveDeletionRecovered:recoveredCount}:view;
+            return {...port,read:async()=>project(await port.read()),
+              subscribe:onView=>port.subscribe(view=>onView(project(view)))};
+          },archivedDeletion:deletion,
+        });
+        return {runtime,server,close:async()=>{try{await server.close();}finally{await runtime.close();}}};
+      }catch(err){await runtime.close();throw err;}
+    },
+  });
+}
+
+function isSelection(value:unknown):value is ArchivedTreeSelection&Record<string,unknown>{
+  return !!value&&typeof value==='object'&&'workspaceId'in value&&typeof value.workspaceId==='string'&&
+    'chatId'in value&&typeof value.chatId==='string'&&'archiveRevision'in value&&typeof value.archiveRevision==='number'&&
+    Number.isSafeInteger(value.archiveRevision)&&value.archiveRevision>0;
+}

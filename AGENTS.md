@@ -4,6 +4,8 @@
 2. Reconstruct the latest decision and evidence from this repository. Follow current owner instructions and record decisions that change product scope, authority or acceptance. Use [DECISIONS.md](docs/architecture/DECISIONS.md) for architectural changes.
 3. Own the authorized stage through implementation, evidence, correction and handoff. Give the owner a working way to inspect the result. Stop at that stage's review boundary.
 
+Before writing feature code, record the [Foundry stage brief and first native proof](docs/architecture/FOUNDRY-STAGE-GATE.md). The same gate governs future stages and revisions, with independent verification before closure.
+
 ## Architecture rules
 
 - Build this fresh application in `radz2291/VICT-TORI-Agent`. The retired TORI platform carries no implementation, data or compatibility obligations. Its comparisons in the retained audit are historical.
@@ -13,6 +15,18 @@
 - Make necessary framework changes in [VICT](https://github.com/radz2291/vict-02). Record the exact VICT source commit, package names and versions, archive integrity, tool pins and installed Tori proof in stage evidence. Route missing authority or composition behavior through those upstream contracts.
 - Preserve actor and workspace isolation, exact run bindings and owner control. A builder can prepare a candidate. Activation requires the separately authorized VICT decision for the exact release and selection occurrence.
 - Avoid arbitrary hardcoded limits across Tori and its dependencies. Use VICT's `until-completion-or-cancel` policy for ordinary agent turns and make operational budgets explicit. Preserve accepted inputs, outputs, history and artifacts in full. Apply justified provider, infrastructure, security and owner limits at their actual boundary, using streaming, paging, chunking or visible refusal where applicable. [Limits and data integrity](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity)
+
+- Audit inherited and new bounds. Do not invent arbitrary caps or silently truncate content. Use VICT until-completion-or-cancel unless the owner chose an operational budget; preserve explicit security and infrastructure protections. See D11.
+
+## Product experience
+
+- Tori opens into the conversation, not the provider or runtime console. Keep conversation navigation quiet, preserve the draft when visiting Settings, and keep provider connections and persistent agent instructions in Settings. Put only useful public run state in the conversation; keep detailed activity available on demand. Do not advertise actions that the installed release cannot perform.
+- Keep agent and model choices together in Chat options above the stock VICT composer footer. Reuse the stock model selector and put New chat above the conversation list. Do not advertise attachments or tools until implemented. In opt-in shared conversations it stays with that chat until explicitly changed or switched to the workspace default. The prior Stage 01 separate-chat lane retains its qualified one-message behavior. Credentials, workspace defaults and per-agent instructions stay in Settings.
+- The owner chose [same-chat agent handoff](docs/architecture/SAME-CHAT-AGENT-HANDOFF.md): keep one visible transcript, switch the next responder, and edit instructions per agent. This is a pending Q03 product slice, not a Stage 01 UI shortcut.
+- [Agent management](docs/architecture/AGENT-MANAGEMENT.md) extends the opt-in shared-chat candidate. Keep custom lifecycle, instruction content and historical labels in Tori; use installed VICT/Mastra to admit and execute exact, chat-only activations.
+- Use VICT App Development UI discovery and test the rendered empty, blocked, running and populated journeys before declaring product quality. See the [Stage 01 workspace review](docs/evidence/01/workspace-ui-review.md).
+
+- Use the approved Forest light visual theme across Tori. Keep its semantic values in `src/browser/forest.css`, reuse stock VICT controls, and compact desktop spacing without browser zoom, tiny reading text, or smaller touch hit areas. Reserve Fraunces for the page title, keep the rest of the interface in Manrope, and use JetBrains Mono only for code.
 
 ## Development and handoff
 

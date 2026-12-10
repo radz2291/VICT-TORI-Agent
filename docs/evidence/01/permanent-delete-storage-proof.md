@@ -1,0 +1,9 @@
+# Stage 01 permanent Delete: ownership and storage evidence
+
+**Scope:** isolated local candidate. The Delete button and API are still unavailable. Do not run any destructive probe against a real workspace.
+
+- The existing owner-only New chat route now records an immutable provenance marker atomically with the chat row. Bootstrap and previously unstamped chats are unverified, never inferred from their title or position. Workspace scope is checked before reading the marker. Rename, archive, restore and restart keep it. The installed HTTP fixture distinguishes a real New chat request from the bootstrap chat.
+- A separate installed VICT–Mastra/LibSQL probe created two generated conversations. Public governed delete removed only the target from thread and message reads and was idempotent. After orderly close, a synthetic plaintext marker still appeared in the application-managed SQLite files. On that disposable file, exclusive WAL truncation and SQLite rebuild removed the marker from the main database and corresponding sidecars. The second chat's marker and content survived, including after reopen. This is a positive leaf proof, not evidence for non-leaf lineage, active production compaction, storage media, or external backups.
+- VICT source candidate `efdd9d8` separately qualifies scoped Control erasure with a durable fence, a retryable journal-cleanup state and unrelated records preserved. It is not wired into the app.
+
+Remaining conditions: use exact pinned public VICT packages, a durable owner-domain fence shared with admission, archive/restore, replay and branch writers, and an authenticated leaf assertion. Qualify an exclusive, retryable memory maintenance step before the coordinator marks deletion complete. Then wire the named confirmation only in Archived chats, with a synthetic browser walkthrough, restart/retry tests and a fresh independent check. No live chat deletion is necessary to qualify the feature.

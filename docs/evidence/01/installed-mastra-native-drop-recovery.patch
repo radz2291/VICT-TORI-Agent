@@ -1,0 +1,54 @@
+diff --git a/dist/adapter.js b/dist/adapter.js
+--- a/dist/adapter.js
++++ b/dist/adapter.js
+@@ -1137,28 +1137,37 @@ export class MastraProductAgent {
+                         this.#knownThreads.add(request.threadId);
+                         const transcript = stream.messageList.getPersisted;
+                         const input = transcript.input.db().filter((message) => message.role === 'user');
++                        const observed = transcript.response.db();
+                         await this.#memory.settled();
+                         const domain = await this.#store.getStore('memory');
+-                        if (domain && input.length === 1 && transcript.response.db().length === 0 &&
+-                            await this.#awaitDurableTurnPersistence(request.threadId, memoryResource, input, context.abortSignal)) {
++                        if (domain && input.length === 1 && observed.length <= 1 &&
++                                await this.#awaitDurableTurnPersistence(request.threadId, memoryResource, input, context.abortSignal)) {
+                             context.abortSignal?.throwIfAborted();
+-                            const id = 'vict-dropped-' + createHash('sha256')
+-                                .update(JSON.stringify([memoryResource, request.threadId, request.turnId])).digest('hex');
++                            const id = observed[0]?.id ?? ('vict-dropped-' + createHash('sha256')
++                                .update(JSON.stringify([memoryResource, request.threadId, request.turnId])).digest('hex'));
+                             const before = (await domain.listMessagesById({ messageIds: [id] })).messages;
+-                            const complete = (message) => message.id === id &&
+-                                message.threadId === request.threadId && message.resourceId === memoryResource &&
+-                                message.role === 'assistant' &&
++                            const scoped = (message) => message.id === id &&
++                                message.threadId === request.threadId && message.resourceId === memoryResource && message.role === 'assistant';
++                            const complete = (message) => scoped(message) &&
+                                 message.content.parts.length === 1 && message.content.parts[0]?.type === 'text' &&
+                                 message.content.parts[0].text === completedText &&
+                                 message.content.metadata?.victAssistantCompletion === 'provider-stream-dropped';
+-                            if (before.length === 0) {
++                            // Some Mastra versions commit a text + error row when the provider disconnects.
++                            // Update only that same turn's witnessed row, never a mismatched or mixed tool row.
++                            const matchingErrorRow = (message) => scoped(message) &&
++                                message.content.parts.some(part => part.type === 'error') &&
++                                message.content.parts.every(part => part.type === 'text' || part.type === 'error') &&
++                                message.content.parts.map(part => part.type === 'text' ? part.text : '').join('') === completedText;
++                            const nativeRow = observed[0] && matchingErrorRow(observed[0]) && before.length === 1 &&
++                                before[0] && matchingErrorRow(before[0]) ? before[0] : undefined;
++                            if (nativeRow || (!observed.length && before.length === 0)) {
+                                 context.abortSignal?.throwIfAborted();
+                                 await domain.saveMessages({ messages: [{
+-                                            id, threadId: request.threadId, resourceId: memoryResource, role: 'assistant',
+-                                            createdAt: new Date(Math.max(Date.now(), input[0].createdAt.getTime() + 1)),
+-                                            content: { format: 2, parts: [{ type: 'text', text: completedText }],
+-                                                metadata: { victAssistantCompletion: 'provider-stream-dropped' } },
+-                                        }] });
++                                    id, threadId: request.threadId, resourceId: memoryResource, role: 'assistant',
++                                    createdAt: nativeRow?.createdAt ?? new Date(Math.max(Date.now(), input[0].createdAt.getTime() + 1)),
++                                    content: { format: 2, parts: [{ type: 'text', text: completedText }],
++                                        metadata: { ...nativeRow?.content.metadata, victAssistantCompletion: 'provider-stream-dropped' } },
++                                }] });
+                             }
+                             if ((await domain.listMessagesById({ messageIds: [id] })).messages.some(complete)) {
+                                 context.abortSignal?.throwIfAborted();

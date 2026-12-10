@@ -1,0 +1,51 @@
+diff --git a/src/Conversation.svelte b/src/Conversation.svelte
+index 6766117..da96144 100644
+--- a/src/Conversation.svelte
++++ b/src/Conversation.svelte
+@@ -16,7 +16,7 @@
+ 
+   let { messages, busy = false, onSend, onStop, emptyMessage = 'How can I help?',
+     inputLabel = 'Message', inputPlaceholder = 'Write a message…', footer,
+-    title, description, onReset, composer, presentation, userMessage, feedTail,
++    title, description, onReset, composer, presentation, userMessage, feedTail, activityRenderer,
+   }: {
+     messages: readonly ConversationMessage[];
+     busy?: boolean;
+@@ -28,6 +28,7 @@
+     footer?: Snippet;
+     feedTail?: Snippet;
+     userMessage?: {isEditing(id:string):boolean;editor:Snippet<[ConversationMessage]>;actions:Snippet<[ConversationMessage]>};
++    activityRenderer?: {accept:(activity:import("./adapters.js").ConversationActivity)=>boolean;render?:Snippet<[import("./adapters.js").ConversationActivity]>};
+     /** Optional app-authored controlled composer; transport stays with its host. */
+     composer?: Snippet;
+     /** Optional canonical parts and popup scope for authored transcripts. */
+@@ -92,7 +93,7 @@
+         {#if event.kind === 'text'}
+           <div {...presentation?.target('message-text')} class={`vict-ai-markdown ${presentation?.target('message-text').class ?? ''}`}><Markdown content={event.text}/></div>
+         {:else if event.kind === 'activity'}
+-          <div {...presentation?.target('activity')}><ConversationToolCall activity={event.activity}/></div>
++          <div {...presentation?.target('activity')}>{#if activityRenderer?.render&&activityRenderer.accept(event.activity)}{@render activityRenderer.render(event.activity)}{:else}<ConversationToolCall activity={event.activity}/>{/if}</div>
+         {:else}
+           <p {...presentation?.target('event-summary')} class={`vict-ai-event-summary ${presentation?.target('event-summary').class ?? ''}`}>{event.text}</p>
+         {/if}
+diff --git a/src/authoring/Transcript.svelte b/src/authoring/Transcript.svelte
+index 8f5a4d0..95f27bf 100644
+--- a/src/authoring/Transcript.svelte
++++ b/src/authoring/Transcript.svelte
+@@ -2,6 +2,7 @@
+   import type { UiSvelteComponentProps } from '@victframework/ui-svelte';
+   import Conversation from '../Conversation.svelte';
+   import { getContext } from 'svelte';
++  const activityRenderer=getContext<import("svelte").ComponentProps<typeof Conversation>["activityRenderer"]>("vict.ai.transcript.activity-renderer@1");
+   const feedTail=getContext<{ readonly content?: import('svelte').Snippet }>('vict.ai.transcript.feed-tail@1');
+   const userMessage=getContext<import('svelte').ComponentProps<typeof Conversation>['userMessage']>('vict.ai.transcript.user-message@1');
+   import { parseTranscriptData, readChatData } from './chat-extension-data.js';
+@@ -11,7 +12,7 @@
+ </script>
+ <div {...target} class={`${target?.class ?? ''} vict-ai`}>
+   {#if parsed.error}<p role="alert">Invalid transcript data: {parsed.error}</p>{:else}
+-    <Conversation feedTail={feedTail?.content} {userMessage} {presentation} messages={parsed.value ?? []} busy={props.busy === true}
++    <Conversation {activityRenderer} feedTail={feedTail?.content} {userMessage} {presentation} messages={parsed.value ?? []} busy={props.busy === true}
+       title={String(props.title ?? '')} description={String(props.description ?? '')}
+       emptyMessage={String(props.emptyMessage ?? 'How can I help?')}
+       inputLabel={String(props.inputLabel ?? 'Message')}

@@ -1,0 +1,28 @@
+id: chat-management
+resources:
+  - schema: vict.resource@1
+    id: tori.workspace.chat
+    revision: "1"
+    identity: { key: id }
+    fields:
+      - { name: id, type: string }
+      - { name: title, type: string }
+      - { name: archived, type: boolean }
+      - { name: revision, type: number }
+    mutations:
+      - { op: rename, effect: write, inputContractId: tori.chat.rename-input, outputContractId: tori.chat.receipt, permissions: [tori.chat.manage] }
+      - { op: archive, effect: write, inputContractId: tori.chat.lifecycle-input, outputContractId: tori.chat.receipt, permissions: [tori.chat.manage] }
+      - { op: restore, effect: write, inputContractId: tori.chat.lifecycle-input, outputContractId: tori.chat.receipt, permissions: [tori.chat.manage] }
+actions:
+  - { id: tori.chat.rename, revision: "1", kind: mutation, resourceId: tori.workspace.chat, resourceRevision: "1", op: rename, inputContractId: tori.chat.rename-input, inputContractRevision: "1", outputContractId: tori.chat.receipt, outputContractRevision: "1" }
+  - { id: tori.chat.archive, revision: "1", kind: mutation, resourceId: tori.workspace.chat, resourceRevision: "1", op: archive, inputContractId: tori.chat.lifecycle-input, inputContractRevision: "1", outputContractId: tori.chat.receipt, outputContractRevision: "1" }
+  - { id: tori.chat.restore, revision: "1", kind: mutation, resourceId: tori.workspace.chat, resourceRevision: "1", op: restore, inputContractId: tori.chat.lifecycle-input, inputContractRevision: "1", outputContractId: tori.chat.receipt, outputContractRevision: "1" }
+contractRefs:
+  - { id: tori.chat.rename-input, revision: "1" }
+  - { id: tori.chat.lifecycle-input, revision: "1" }
+  - { id: tori.chat.receipt, revision: "1" }
+purposes:
+  resource:tori.workspace.chat@1: Store only the lifecycle metadata of owner chats; transcripts and model settings stay separate.
+  action:tori.chat.rename: Rename the selected owner conversation without changing its identity or history.
+  action:tori.chat.archive: Move an idle owner conversation to Archived without deleting it.
+  action:tori.chat.restore: Return an archived owner conversation to its original active identity.
