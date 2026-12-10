@@ -1,0 +1,32 @@
+---
+name: tori-extension-builder
+description: Build, revise, or verify an extension for VICT-TORI-Agent. Use for extension manifests, native declarations, typed bindings, installation, activation, Settings and chat contributions, workflows, and schedules.
+---
+
+# Build an extension for Tori
+
+Start at this repo's [AGENTS.md](../../../AGENTS.md), [STATE.md](../../../STATE.md) and active stage. Load [VICT App Foundry at CF03 4bfac026](https://github.com/radz2291/vict-02/tree/4bfac02691539cb9f02aef3b7753a1030e99b2cf/.agents/skills/vict-app-foundry) alongside this skill. The [consumer pin receipt](../../../vendor/stage02/README.md) identifies the installed overlay sources and archives. If the stage selects a different pin, follow its matching Foundry source and update affected guidance with the contract change. Do not assume an installed local skill or current VICT main matches the application.
+
+1. **Write the user proof first.** In the [Foundry stage brief](../../../docs/architecture/FOUNDRY-STAGE-GATE.md), identify where the user finds the feature, what it does, what happens when authority is missing, and what must survive a restart. Trace the proposed stock VICT control or trigger to the declared typed action, admitted native run and durable result. Use installed discovery, scaffolder and inspector against the exact checkout; record commands and what each can prove. If a seam is missing, record the unsupported export, proper ownership and required proof before implementing. Do not hide the gap with a private hook, custom look-alike, or second runtime.
+2. **Author the package.** Use [the intake contract](../../../src/extensions/README.md) and [master spec](../../../docs/architecture/MASTER-SPEC.md#tori-owned-extension-builder-skill). A trusted local package under `extensions/` includes a namespaced `extension.yaml`, modular native YAML, schema/revisions, named secret slots where needed, and narrowly scoped requested grants. Author modules with pinned Foundry. Put domain code and UI composition in the package; put generic shell, settings, identity, authority and lifecycle in Tori; leave agent execution to VICT–Mastra. A model or client must not supply executable markup, an implementation path, or its own authority.
+3. **Wire through the trusted host.** Load immutable package bytes using `loadExtensionPackage`. Resolve with `resolveExtensionCandidate`, exact kit and explicitly registered typed bindings. Use the public composite compiler and bind the checked candidate to its release/occurrence. Inspect installed description and App Map against that exact selection. A request or manifest does not grant permission. The browser sends typed intents and reads scoped projections. Handle enable/disable through Settings → Extensions and the shared host, not package-local toggle state. A disabled extension cannot run or expose interactive UI; retain authorized data and normal chat. Show a recoverable failure without pretending the toggle succeeded. Never treat re-enable as approval to replay old work.
+4. **Verify a clean installed path and a refusal.** Start from the commands below. Adapt the actual browser walkthrough to the new user journey. Check applicable install, upgrade, removal, enable/disable, permission, stale/retry and restart paths, preserving saved work and draft/focus where applicable. Capture receipts and sanitized evidence with exact revisions; label fixtures, real browser checks and real provider proof separately. No live test on owner data or with unapproved credentials. Submit for independent Foundry review, not unilateral activation.
+
+## Runnable references
+
+- [Daily Brief package](../../../extensions/daily-brief/README.md) shows Settings and chat dispatch, native schedule, workflow and immutable upgrade; [installed browser and guarded proof](../../../docs/evidence/02/installed-stage02-candidate.md) exercises those paths through Tori.
+- [Scheduled Job Check](../../../extensions/scheduled-job-check/README.md) shows narrow typed workspace metadata and a distinct native schedule.
+- [Stage 3 UI gate](../../../docs/stages/03-scene-review.md#gate-3-real-ui-extension-and-agent-turn-ui-required-for-stage-03-closure) defines standalone and agent-turn UI acceptance; the earlier built-in preview does not qualify as a package. Check current stage evidence before claiming those surfaces are supported.
+
+From the repository root with the Node version in the active evidence:
+
+```sh
+node scripts/verify-stage02-package-pins.mjs vendor/stage02/manifest.json package-lock.json
+npm ci
+npm run build
+node scripts/verify-stage02-composer.mjs candidate
+node --disable-warning=ExperimentalWarning --test test/extensions/resolver.test.ts test/extensions/scheduled-job-check.test.mts
+python scripts/verify-stage02-browser.py
+```
+
+Use the browser proof prerequisites in the installed evidence. This is trusted explicit registration, not automatic discovery, arbitrary ZIP installation, or permission to execute third-party packages. Maintain this skill, runnable references, and affected tests with extension contract or pin changes. Qualification requires two fresh extension builds with real installed proof, plus an unsupported request reported without a bypass; the existence of this file is not that verdict.
