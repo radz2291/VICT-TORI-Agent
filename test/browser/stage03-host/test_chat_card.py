@@ -97,17 +97,34 @@ def run(args):
             expect(page.get_by_text(FIXTURE_REPLY, exact=True)).to_have_count(1)
             assert page.request.post(endpoint, headers=headers, data=exact_answer).status == 409
             toggle(True)
-            expect(cards).to_have_count(0)  # re-grant never resurrects old interactive UI
+            expect(cards).to_have_count(1)
+            expect(cards.get_by_text("Selected: Keep the framing", exact=True)).to_be_visible()
+            assert cards.get_attribute("data-chat-extension-card") == exact_answer["answer"]["cardId"]
+            expect(cards.get_by_role("button")).to_have_count(0)
             process.stdin.write("release\n")
             process.stdin.flush()
             expect(page.get_by_text(FIXTURE_REPLY, exact=True)).to_have_count(2)
-            expect(cards).to_have_count(0)
+            expect(cards).to_have_count(1)  # the held, uncommitted offer never appears
             assert page.request.post(endpoint, headers=headers, data=exact_answer).status == 409
 
             send(PROMPT)
-            expect(cards).to_have_count(1)
+            expect(cards).to_have_count(2)
             expect(page.get_by_text(FIXTURE_REPLY, exact=True)).to_have_count(3)
-            assert cards.get_attribute("data-chat-extension-card") != exact_answer["answer"]["cardId"]
+            fresh_card_id = cards.last.get_attribute("data-chat-extension-card")
+            assert fresh_card_id != exact_answer["answer"]["cardId"]
+            expect(cards.last.get_by_role("button", name="Submit direction")).to_be_visible()
+            toggle(False)
+            expect(cards).to_have_count(0)
+            page.reload()
+            expect(cards).to_have_count(0)
+            toggle(True)
+            expect(cards).to_have_count(2)
+            assert cards.last.get_attribute("data-chat-extension-card") == fresh_card_id
+            expect(cards.last.get_by_text("This choice is no longer available.", exact=True)).to_be_visible()
+            expect(cards.get_by_role("button")).to_have_count(0)
+            page.reload()
+            expect(cards).to_have_count(2)
+            expect(cards.first.get_by_text("Selected: Keep the framing", exact=True)).to_be_visible()
             toggle(False)
             send(PROMPT)
             expect(page.get_by_text(ORDINARY_REPLY, exact=True)).to_have_count(1)

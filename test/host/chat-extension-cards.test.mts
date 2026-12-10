@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {createChatExtensionCards,type RegisteredChatCard} from '../../src/host/chat-extension-cards.ts';
 
 test('typed cards reject malformed proposals, scope answers, and cannot regain a stale activation',async()=>{
@@ -74,13 +77,93 @@ test('typed cards reject malformed proposals, scope answers, and cannot regain a
     hold.resolve();
     assert.equal(await late,false);
     pause=undefined;atFence=undefined;
-    assert.deepEqual(await list('turn-a','late-turn'),[]);
+    const restored=await list('turn-a','late-turn');
+    assert.equal(restored.length,1);
+    assert.equal(restored[0]?.id,card.id);
+    assert.equal(restored[0]?.selected,'keep');
+    assert.equal(restored[0]?.options[0]?.label,'Keep');
+    assert.equal(restored[0]?.historical,true);
+    assert.equal(restored[0]?.document,undefined);
+    assert.equal(restored[0]?.answerActionId,undefined);
+    assert.deepEqual(await cards.read(other.actorId,other.workspaceId,other.sessionId,[{role:'assistant',replyToRun:'turn-a'}]),[]);
     assert.equal(await cards.answer(scope.actorId,scope.workspaceId,scope.sessionId,answer),false);
     assert.equal(await offer(a,'fresh-turn'),true);
     assert.equal(await offer(b,'different-fixture'),true);
     assert.equal((await list('fresh-turn','different-fixture')).length,2);
     state.set(first,{epoch:4,enabled:false});
-    assert.deepEqual((await list('fresh-turn','different-fixture')).map(row=>row.turnId),['different-fixture']);
+    assert.deepEqual((await list('turn-a','fresh-turn','different-fixture')).map(row=>row.turnId),['different-fixture']);
+    state.set(first,{epoch:5,enabled:true});
+    state.set(second,{epoch:2,enabled:false});
+    const [answered,pending]=await list('turn-a','fresh-turn','different-fixture');
+    assert.equal(answered?.selected,'keep');
+    assert.equal(pending?.turnId,'fresh-turn');
+    assert.equal(pending?.historical,true);
+    assert.equal(pending?.selected,undefined);
+    assert.equal(await cards.answer(scope.actorId,scope.workspaceId,scope.sessionId,{
+      cardId:pending!.id,requestId:'no-stale-answer',expectedRevision:pending!.revision,optionId:'keep'}),false);
+    state.set(second,{epoch:3,enabled:true});
+    const [otherRestored]=await list('different-fixture');
+    assert.equal(otherRestored?.turnId,'different-fixture');
+    assert.equal(otherRestored?.historical,true);
   }finally{cards.close();}
 });
 
+
+test('compatible registered revision restores original committed payload on a new mount and store reopen',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'tori-committed-card-'));
+  const scope={actorId:'owner',workspaceId:'workspace',sessionId:'conversation',threadId:'thread'};
+  const revision1:RegisteredChatCard={extensionId:'test.audit',contributionId:'test.audit.card',revision:'1',
+    documentId:'test.audit.ui',documentRevision:'1',offerActionId:'test.audit.offer',answerActionId:'test.audit.answer',
+    parseOffer(v){return v as {prompt:string;options:{id:string;label:string}[]};}};
+  let registrations:readonly RegisteredChatCard[]=[revision1];
+  let selection={releaseVersion:'release-one',occurrence:1};
+  const host={async dispatch(){throw Error('Restoring a card must not dispatch');}};
+  let mount={appId:'app',workspaceId:scope.workspaceId,generation:'first',selection,host};
+  let enabled=true,epoch=1;
+  const capture=(id:string)=>enabled&&id===revision1.extensionId ?
+    {extensionId:id,releaseVersion:selection.releaseVersion,selectionOccurrence:selection.occurrence,epoch}:undefined;
+  const isCurrent=(activation:NonNullable<ReturnType<typeof capture>>)=>JSON.stringify(activation)===JSON.stringify(capture(activation.extensionId));
+  const setup=()=>createChatExtensionCards({
+    storePath:join(dir,'cards.sqlite'),registrations,current:()=>mount,questionLifetimeMs:1000,now:()=>0,
+    lifecycle:{capture,isCurrent,async authorizes(activation){return isCurrent(activation);}},
+    authorizeSession(actor,workspace,session){
+      if(actor===scope.actorId&&workspace===scope.workspaceId&&session===scope.sessionId)
+        return {id:session,workspaceId:workspace,threadId:scope.threadId};
+    },
+    document:()=>({plan:{},localState:{}} as never),
+  });
+  let cards=setup();
+  try{
+    assert.equal(await cards.recordOffer({...scope,registration:revision1,activation:capture(revision1.extensionId)!,
+      turnId:'original-turn',nativeRunId:'original-offer',value:{prompt:'Original wording',options:[{id:'yes',label:'Original label'}]}}),true);
+    const history=[{role:'assistant',replyToRun:'original-turn'}];
+    const read=()=>cards.read(scope.actorId,scope.workspaceId,scope.sessionId,history);
+    const [original]=await read();
+    assert.ok(original);
+    cards.close();
+    const revision2={...revision1,revision:'2',documentRevision:'2',parseOffer(){return undefined;}};
+    registrations=[revision2];
+    selection={releaseVersion:'release-two',occurrence:2};
+    mount={...mount,generation:'second',selection};
+    epoch=2;
+    cards=setup();
+    const [restored]=await read();
+    assert.equal(restored?.id,original.id);
+    assert.equal(restored?.turnId,'original-turn');
+    assert.equal(restored?.prompt,'Original wording');
+    assert.equal(restored?.options[0]?.label,'Original label');
+    assert.equal(restored?.historical,true);
+    assert.equal(restored?.document,undefined);
+    enabled=false;
+    assert.deepEqual(await read(),[]);
+    enabled=true;epoch=3;
+    assert.equal((await read())[0]?.id,original.id);
+    cards.close();
+    registrations=[{...revision2,contributionId:'test.audit.replacement'}];
+    cards=setup();
+    assert.deepEqual(await read(),[],'A removed contribution ID cannot regain presentation');
+  }finally{
+    cards.close();
+    rmSync(dir,{recursive:true,force:true});
+  }
+});

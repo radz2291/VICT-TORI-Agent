@@ -105,6 +105,10 @@ The VICT Mastra adapter and VICT UI own the mapping. Tori binds the native proje
 
 ## 4. Extension contract and lifecycle
 
+### Tori UI extension visibility and durable history
+
+Disable is an availability change, not a data change. Tori core hides UI belonging to a disabled UI extension, revokes its authority, and keeps persisted data and transcript order unchanged. Re-enable restores supported, authorized UI in its original workspace or turn, with the same recorded input or answer, without redispatching work. A compatible selected contribution can display the saved presentation from an older activation or release. Never run old code or reauthorize an old command to display it. A past interaction that cannot act under the current policy is read-only when visible; an uncommitted pre-disable result stays rejected. This rule applies to the shared extension boundary, not to a particular extension.
+
 ### Tori-owned extension builder skill
 
 Tori owns and maintains a repo-local `tori-extension-builder` skill at `.agents/skills/tori-extension-builder/SKILL.md`. The skill is for development agents building Tori extensions, whether invoked through Codex or, when supported, through Tori's own build pipeline. It is not an installable extension and does not grant runtime permissions by itself. VICT Foundry remains the source of truth for the pinned framework, native authoring tools and compliance checks. The Tori skill complements it by teaching Tori's supported extension seams and end-to-end workflow, without copying or replacing Foundry.

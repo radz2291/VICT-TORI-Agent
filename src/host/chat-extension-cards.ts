@@ -11,11 +11,12 @@ export type RegisteredChatCard=Readonly<{
   offerActionId:string; answerActionId:string;
   parseOffer(value:unknown):ChatCardChoice|undefined;
 }>;
+type CardDocument=Readonly<{plan:UiRenderPlan;localState:Readonly<Record<string,UiLocalStateDecl>>}>;
 export type ChatExtensionCardView=Readonly<{
   id:string; turnId:string; revision:number; prompt:string; options:ChatCardChoice['options'];
-  selected?:string; answerActionId:string;
-  document:Readonly<{plan:UiRenderPlan;localState:Readonly<Record<string,UiLocalStateDecl>>}>;
-}>;
+  selected?:string;
+}> & (Readonly<{historical:true;answerActionId?:never;document?:never}> |
+  Readonly<{historical?:false;answerActionId:string;document:CardDocument}>);
 export type ChatExtensionAnswer=Readonly<{cardId:string;requestId:string;expectedRevision:number;optionId:string}>;
 type Scope=Readonly<{actorId:string;workspaceId:string;sessionId:string;threadId:string}>;
 type CardRow={
@@ -28,7 +29,7 @@ type Options={
   storePath:string; lifecycle:ExtensionLifecycle; registrations:readonly RegisteredChatCard[];
   current():WorkspaceExtensionMount|undefined;
   authorizeSession(actorId:string,workspaceId:string,sessionId:string):Promise<Readonly<{id:string;workspaceId:string;threadId:string}>|undefined>|Readonly<{id:string;workspaceId:string;threadId:string}>|undefined;
-  document(id:string,revision:string):ChatExtensionCardView['document']|undefined;
+  document(id:string,revision:string):CardDocument|undefined;
   questionLifetimeMs:number;now?:()=>number;onChanged?:()=>void;
 };
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9._:-]{1,128}$/.test(v);
@@ -45,13 +46,21 @@ export function parseChatExtensionAnswer(v:unknown):ChatExtensionAnswer|undefine
     typeof r.expectedRevision==='number'&&Number.isSafeInteger(r.expectedRevision)&&r.expectedRevision>0)
     return {cardId:r.cardId,requestId:r.requestId,expectedRevision:r.expectedRevision,optionId:r.optionId};
 }
+function normalizeChoice(value:unknown):ChatCardChoice|undefined {
+  const r=record(value);
+  if(!r||!exactText(r.prompt)||!Array.isArray(r.options)||!r.options.length)return;
+  const normalized:{id:string;label:string}[]=[];
+  const seen=new Set<string>();
+  for(const item of r.options){
+    const o=record(item);
+    if(!o||!id(o.id)||!exactText(o.label)||seen.has(o.id))return;
+    seen.add(o.id);
+    normalized.push({id:o.id,label:o.label});
+  }
+  return {prompt:r.prompt,options:normalized};
+}
 function normalize(registration:RegisteredChatCard,value:unknown):ChatCardChoice|undefined{
-  try {
-    const r=registration.parseOffer(value);
-    if(!r||!exactText(r.prompt)||!Array.isArray(r.options)||!r.options.length||new Set(r.options.map(o=>o.id)).size!==r.options.length)return;
-    if(r.options.some(o=>!id(o.id)||!exactText(o.label)))return;
-    return {prompt:r.prompt,options:r.options.map(({id,label})=>({id,label}))};
-  }catch{return;}
+  try {return normalizeChoice(registration.parseOffer(value));}catch{return;}
 }
 const scopeValues=(s:Scope)=>[s.actorId,s.workspaceId,s.sessionId,s.threadId] as const;
 type ActiveAnswer={scope:Scope; mount:WorkspaceExtensionMount; row:CardRow;input:ChatExtensionAnswer;registration:RegisteredChatCard};
@@ -127,25 +136,35 @@ export function createChatExtensionCards(options:Options){
       const scope=await scoped(actorId,workspaceId,sessionId,m);
       if(!scope)return [];
       const origins=new Set(history.filter(x=>x.role==='assistant'&&!x.completion&&x.replyToRun).map(x=>x.replyToRun));
+      // Saved presentation belongs to the transcript. A current activation
+      // gates visibility, while only the originating activation can act.
       const rows=db.prepare(`SELECT * FROM tori_chat_extension_card WHERE actor_id=? AND workspace_id=? AND session_id=? AND thread_id=?
-        AND release_version=? AND occurrence=? ORDER BY rowid`).all(...scopeValues(scope),m.selection.releaseVersion,m.selection.occurrence) as unknown as CardRow[];
-      const projected:ChatExtensionCardView[]=[];
+        ORDER BY rowid`).all(...scopeValues(scope)) as unknown as CardRow[];
+      const projected:{view:ChatExtensionCardView;visibleWith:ExtensionActivation}[]=[];
+      const visibility=new Map<string,ExtensionActivation|undefined>();
       for(const r of rows){
-        if(!open||!origins.has(r.turn_id)||(!r.selected&&r.expires_at<=now()))continue;
-        const a=activationOf(r);
-        if(!options.lifecycle.isCurrent(a)||!await options.lifecycle.authorizes(a)||!currentMount(m,scope))continue;
-        const registration=registrationFor(r);
-        const choice=registration&&parseRow(r,registration);
-        const document=registration&&options.document(registration.documentId,registration.documentRevision);
-        if(!registration||!choice||!document)continue;
+        if(!open||!origins.has(r.turn_id))continue;
+        if(!options.registrations.some(reg=>reg.extensionId===r.extension_id&&reg.contributionId===r.contribution_id))continue;
+        if(!visibility.has(r.extension_id)){
+          const enabled=options.lifecycle.capture(r.extension_id);
+          visibility.set(r.extension_id,enabled&&await options.lifecycle.authorizes(enabled)?enabled:undefined);
+        }
+        const enabled=visibility.get(r.extension_id);
+        if(!enabled||!currentMount(m,scope)||!options.lifecycle.isCurrent(enabled))continue;
         const fresh=row(r.id);
-        if(!fresh||!options.lifecycle.isCurrent(a))continue;
-        projected.push({id:fresh.id,turnId:fresh.turn_id,revision:fresh.revision,prompt:choice.prompt,options:choice.options,
-          ...(fresh.selected?{selected:fresh.selected}:{}),answerActionId:registration.answerActionId,document});
+        if(!fresh)continue;
+        let choice:ChatCardChoice|undefined;
+        try{choice=normalizeChoice(JSON.parse(fresh.payload));}catch{continue;}
+        if(!choice||(fresh.selected&&!choice.options.some(option=>option.id===fresh.selected)))continue;
+        const view={id:fresh.id,turnId:fresh.turn_id,revision:fresh.revision,prompt:choice.prompt,options:choice.options,
+          ...(fresh.selected?{selected:fresh.selected}:{})};
+        const registration=options.lifecycle.isCurrent(activationOf(fresh))?registrationFor(fresh):undefined;
+        const document=registration&&options.document(registration.documentId,registration.documentRevision);
+        projected.push({visibleWith:enabled,view:registration&&document&&(fresh.selected||fresh.expires_at>now())
+          ?{...view,answerActionId:registration.answerActionId,document}:{...view,historical:true}});
       }
-      return await currentScope(scope,m)?projected.filter(card=>{
-        const r=row(card.id);return !!r&&options.lifecycle.isCurrent(activationOf(r));
-      }):[];
+      return await currentScope(scope,m)?projected.flatMap(({view,visibleWith})=>
+        options.lifecycle.isCurrent(visibleWith)?[view]:[]):[];
     },
     async answer(actorId:string,workspaceId:string,sessionId:string,input:unknown){
       const request=parseChatExtensionAnswer(input),m=options.current();

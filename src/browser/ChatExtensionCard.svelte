@@ -11,7 +11,7 @@
   let busy=$state(false);
   let error=$state(false);
   let attempt: {option:string;revision:number;key:string}|undefined;
-  const trusted=$derived(card.document.plan.schema==='vict.ui-render-plan@1'&&
+  const trusted=$derived(card.document?.plan.schema==='vict.ui-render-plan@1'&&
     !!card.document.plan.sourceDigest&&card.document.plan.diagnostics.every(x=>x.severity!=='error')&&
     card.document.plan.extensions.every(x=>allowed.has(x.extensionId+'@'+x.revision)));
   const selection=$derived(card.options.find(item=>item.id===card.selected));
@@ -37,7 +37,7 @@
 </script>
 
 <div class="tori-chat-extension-card" data-chat-extension-card={card.id}>
-  {#if trusted && answer && !card.selected}
+  {#if card.document && trusted && answer && !card.selected}
     <DocumentHost plan={card.document.plan} localState={card.document.localState} view={{options:card.options.map(({id,label})=>({value:id,label}))}}
       extensionDescriptors={descriptors} extensionImplementations={implementations}
       stateValues={{prompt:card.prompt,choice,busy,answered:false,answerEnabled:!!choice&&!busy}}
@@ -48,6 +48,7 @@
     <p role="status">Selected: {selection.label}</p>
   {:else}
     <p>{card.prompt}</p>
+    {#if card.historical}<p role="status">This choice is no longer available.</p>{/if}
   {/if}
 </div>
 
