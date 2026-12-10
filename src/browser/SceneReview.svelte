@@ -100,12 +100,15 @@
   let lastFocusedQuestion: string | undefined;
   $effect(() => {
     const key = questionKey;
-    if (!key || key === lastFocusedQuestion) return;
-    lastFocusedQuestion = key;
+    if (!key || key === lastFocusedQuestion || busy === scope) return;
     // The DOM isn't changed by responsive layout. At either width the same
     // occurrence owns focus and the same request/revision owns the answer.
     void tick().then(() => {
-      if (!destroyed && questionKey === key) panel?.querySelector<HTMLElement>('[role="radio"]')?.focus();
+      if (destroyed || questionKey !== key || busy === scope) return;
+      const radio = panel?.querySelector<HTMLElement>('[role="radio"]');
+      if (!radio) return;
+      radio.focus();
+      if (radio.ownerDocument.activeElement === radio) lastFocusedQuestion = key;
     });
   });
 
