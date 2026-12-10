@@ -1,6 +1,6 @@
 # Stage 03 — Scene Review
 
-Status: Gates 1–3 technically qualified on the reviewed candidate, including the installed extension lifecycle, isolated live GLM chat card, independent VICT Foundry check, and the [builder skill's two cold qualification trials](../evidence/03/extension-builder-qualification.md). See [Gate 3 evidence](../evidence/03/gate3-candidate.md#final-independent-foundry-delta-pass) and [Gates 1–2 verification](../evidence/03/qualification.md) for the scope and Windows limitations. Ready for owner review; not merged or deployed. This execution brief implements Master Specification §5 and Stage 03, not a replacement for those contracts.
+Status: Stage 03 accepted and closed in Rolladice Work. All 11 tickets are Done; the [final independent Stage 03 and whole-app Foundry evidence](../docs/evidence/03/foundry-rerun-restored-ui.md) covers the revised candidate. App Map coverage remains partial. No main merge, deployment, owner workspace activation, or Stage 04 work. This brief implements Master Specification §5, not a replacement for those contracts.
 
 ## What Radzi should be able to do
 
