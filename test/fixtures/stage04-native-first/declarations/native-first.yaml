@@ -1,0 +1,35 @@
+id: native-first
+actions:
+  - id: tori.native-first.record
+    revision: "1"
+    kind: capability
+    capabilityId: tori.native-first.record.effect
+    capabilityRevision: "1"
+    inputContractId: tori.native-first.record.input
+    inputContractRevision: "1"
+    outputContractId: tori.native-first.record.result
+    outputContractRevision: "1"
+workflows:
+  - id: tori.native-first.record.workflow
+    revision: "1"
+    actionId: tori.native-first.record
+    agent:
+      id: tori
+      revision: "1"
+    graph:
+      id: tori.native-first.record.workflow
+      entry: record
+      nodes:
+        - id: record
+          capability: tori.native-first.record.effect
+      edges: []
+contractRefs:
+  - id: tori.native-first.record.input
+    revision: "1"
+  - id: tori.native-first.record.result
+    revision: "1"
+capabilityRefs:
+  - id: tori.native-first.record.effect
+    revision: "1"
+purposes:
+  action:tori.native-first.record: Read one fictional detail via the isolated typed effect.
