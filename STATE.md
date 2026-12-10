@@ -13,7 +13,7 @@ The owner accepted the architecture subject to five amendments and added native 
 
 ## Stage 01 owner review follow-up (10 December 2026 MYT)
 
-The [ordered trace candidate](docs/evidence/01/owner-review-ordered-trace.md) corrected Thinking placement and passed the owner diagnostic lifecycle proof. The original Stage 01 baseline below remains recorded; the amended candidate is not closed while fresh ChatGPT verification and owner review remain. Stage 02 is held.
+The [final Stage 01 local review candidate](docs/evidence/01/owner-review-ordered-trace.md) passed the ordered live ChatGPT and GLM checks as well as the owner diagnostic lifecycle and forced disconnect recovery. The final workspace was reopened with both saved traces. Owner review remains pending; Stage 02 is held. The earlier package qualification stays recorded separately.
 
 ## Earlier Stage 01 qualification
 
