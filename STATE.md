@@ -1,6 +1,6 @@
 # Project state
 
-**10 December 2026 (MYT) · Stage 00 accepted · Stage 01 closed**
+**10 December 2026 (MYT) · Stage 00 accepted · Stage 01 closed · Stage 02 closed for reviewed scope**
 
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
@@ -16,7 +16,11 @@ The accepted Stage 00 architecture and original six amendments are recorded in [
 
 Owner authorized closure, push and merge without another review. The [final live and recovery proof](docs/evidence/01/owner-review-ordered-trace.md) and [combined revision evidence](docs/evidence/01/combined-live-review.md) cover the reviewed scope: provider settings, agent/chat management, message versions, private ordered Thinking, and interruption recovery. The App Map redesign, production deployment, and Stage 02 are out of scope.
 
-The exact-release Foundry rerun caught a missing stock transcript action outlet after the Stage 01 merge. The [repair and final review](docs/evidence/01/final-foundry-transcript-review.md) record the restored controls and clean-consumer acceptance. Stage 02 was not started.
+The exact-release Foundry rerun caught a missing stock transcript action outlet after the Stage 01 merge. The [repair and final review](docs/evidence/01/final-foundry-transcript-review.md) record the restored controls and clean-consumer acceptance. Stage 02 work began separately from this closed release.
+
+## Stage 02 · Owner accepted and closed (10 December 2026 MYT)
+
+The owner accepted the installed extension lifecycle and the Agents-style Tori controls after independent VICT Foundry review. See the [Stage 02 closure](docs/stages/02-extensions.md#owner-accepted-closure--10-december-2026-myt) and [control evidence](docs/evidence/02/tori-extension-controls.md). TORIS2-001 and TORIS2-010 capture the handoff. The Windows cleanup and workflow-store disposal fixes are recorded in the [release follow-up](docs/stages/02-extensions.md#windows-release-follow-up). No deployment, live-provider cutover, or owner workspace change is claimed. Stage 03 has not started.
 
 ## Earlier Stage 01 core qualification (historical)
 

@@ -1,0 +1,1267 @@
+diff --git a/.agents/skills/vict-app-foundry/references/composite-yaml.md b/.agents/skills/vict-app-foundry/references/composite-yaml.md
+index a84ad0b..ad078a8 100644
+--- a/.agents/skills/vict-app-foundry/references/composite-yaml.md
++++ b/.agents/skills/vict-app-foundry/references/composite-yaml.md
+@@ -59,5 +59,26 @@ to `prepareNativeAgentApplicationAssembly`; a generic app compiler pass does not
+ prove the activations were mounted. Read the native selected generation, release and
+ assembly stamps and match the real governed run receipts. Do not use profile stamps
+ to authorize execution or put executable policy in App Map. Qualify the actual
+-installed consumer before relying on this lane. The existing workflow and schedule
+-YAML lane retains its previous singleton restriction.
++installed consumer before relying on this lane. Older selected closures retain the previous workflow and schedule singleton
++restriction; do not assume the collection lane is installed.
++
++### Exact local collection candidate
++
++When the selected closure exports `prepareNativeComposedApplicationAssembly`, a
++composite YAML package can contribute multiple distinct workflow actions,
++graphs, schedules and agent profiles. Validate every exact link through the
++composite checker. Pass the compiled plan, registered graph providers, exact
++activated agent registry results, schedules, and the trusted contribution-set
++SHA-256 to the preparer. The bindings (graph pin set, schedule configuration,
++profiles and contribution-set digest) change the native release identity.
++Profiles, workflow actions and schedule IDs are scoped and duplicates or
++dangling references fail closed. The existing zero-graph and one-schedule APIs
++remain available.
++
++Check the actual installed candidate through the native Inspector and runtime
++receipts: a source-backed link reports the selected declaration, not a dispatch
++or effect. The included local host's `publish` is a generation-checked mount,
++not owner approval. Bind the exact composition identity and lock in the
++separately governed release record and reconcile its selected occurrence
++before serving traffic. An Inspector result, an extension manifest, and a
++locally assembled release grant no permission on their own.
+diff --git a/.agents/skills/vict-app-foundry/references/native-host-proof.md b/.agents/skills/vict-app-foundry/references/native-host-proof.md
+index 24389b1..c416f5e 100644
+--- a/.agents/skills/vict-app-foundry/references/native-host-proof.md
++++ b/.agents/skills/vict-app-foundry/references/native-host-proof.md
+@@ -25,3 +25,16 @@ If public components need a bounded wrapper, read the installed component regist
+ For a bounded local application with a pinned workflow capability and a governed resource mutation, use `createNativeApplicationHost` from `@victframework/application`. This host only selects a genuine plan produced by the compiler in the same process and checks the mounted provider, contracts, and selected activation before publishing it. Give the browser a narrow renderer/transport; the server resolves actor grants, and the generation sent by the browser is only a stale-request precondition. The host's normal dispatch and installed description draw from the same checked release selection. A direct-mutation-only app still supplies a valid release selection policy and runtime evidence adapter for its empty graph inventory; an omitted policy is not a valid “no workflow” shorthand. See the standalone Calibration Bench binding and launcher in `examples/cf03-instruments/authoring/CALIBRATION.md`.
+ 
+ Use the Relay Desk proof in the repository at `examples/cf03-native-binding-proof/README.md` to reproduce a workflow and a direct mutation. An installed relationship is not a record write. For a workflow, a completed VICT run is separately readable under receipt authority, and a domain effect is uncertain without its own trusted acknowledgement. Keep the proof's local synthetic-role selector out of real application authentication; registration and renderer metadata do not grant permission.
++
++## Phased UTC occurrence candidate
++
++The native schedule candidate accepts a positive whole-second `phaseSeconds`
++smaller than `intervalSeconds`; omit it to retain existing UTC epoch alignment
++and identity. For a daily 08:30 Asia/Kuching proof, declare `intervalSeconds:
++86400` and `phaseSeconds: 1800` (00:30 UTC). This is a fixed UTC schedule, not
++a daylight-saving or arbitrary time-zone recurrence engine. The trusted host
++may call `currentNativeScheduleTick` to propose only the current open window;
++it does not dispatch, grant authority, backfill missed ticks, or prove effects.
++Pass the proposal to `createNativeScheduleRunner` with durable occurrence
++claims and a distinct producer grant. An uncertain claimed occurrence must not
++be presented as completed or retried merely because no receipt is visible.
+diff --git a/packages/application/src/app-inspector.ts b/packages/application/src/app-inspector.ts
+index e48986c..2d04364 100644
+--- a/packages/application/src/app-inspector.ts
++++ b/packages/application/src/app-inspector.ts
+@@ -58,6 +58,7 @@ export type AppInspectorEntity = DescriptionEntity & {
+     | {
+         readonly kind: 'schedule';
+         readonly intervalSeconds: number;
++        readonly phaseSeconds?: number;
+         readonly windowSeconds: number;
+       }
+     | { readonly kind: 'agent-profile'; readonly profileVersion: string };
+@@ -396,40 +397,53 @@ function appendAssembly(
+   )
+     return miss('unavailable');
+ 
+-  let flowKey: string | undefined;
++  const selectedFlow = (graphId: string, activationVersion: string): string | undefined => {
++    const key = structuralKey(appId, 'workflow', 'app', graphId);
++    const flow = byKey.get(key);
++    return flow?.revision === activationVersion &&
++      flow.evidence.some((item) => item.level === 'installed') &&
++      snapshot.selections.some((stamp) => stamp.graphKey === key &&
++        stamp.state === 'selected' && stamp.activationVersion === activationVersion) ? key : undefined;
++  };
++  const matchesAgentActivation = (
++    profiles: readonly {id: string; revision: string; profileVersion: string}[],
++    bindings: readonly {id: string; revision: string; profileVersion: string; activationVersion: string}[],
++  ) => bindings.length === profiles.length && profiles.every((profile, index) => {
++    const binding = bindings[index];
++    return binding && binding.id === profile.id && binding.revision === profile.revision &&
++      binding.profileVersion === profile.profileVersion && tokenOK(binding.activationVersion);
++  });
++  const workflowBindings: {flowKey: string; agent: {id: string; revision: string; profileVersion: string}}[] = [];
+   if (assembly.schema === 'vict.native-application-assembly@1') {
+-    const { graphId, activationVersion } = assembly.activation;
+-    flowKey = structuralKey(appId, 'workflow', 'app', graphId);
+-    const flow = byKey.get(flowKey);
+-    if (
+-      flow?.revision !== activationVersion ||
+-      !flow.evidence.some((item) => item.level === 'installed') ||
+-      !snapshot.selections.some(
+-        (stamp) =>
+-          stamp.graphKey === flowKey &&
+-          stamp.state === 'selected' &&
+-          stamp.activationVersion === activationVersion,
+-      )
+-    )
+-      return miss('unavailable');
++    const flowKey = selectedFlow(assembly.activation.graphId, assembly.activation.activationVersion);
++    if (!flowKey) return miss('unavailable');
++    if (assembly.workflowAgent) workflowBindings.push({ flowKey, agent: assembly.workflowAgent });
++  } else if (assembly.schema === 'vict.native-composed-application-assembly@1') {
++    if (!matchesAgentActivation(assembly.agentProfiles, assembly.agentActivations) ||
++        !/^sha256:[a-f0-9]{64}$/u.test(assembly.contributionSetDigest)) return miss('unavailable');
++    const distinctGraphs = new Set<string>(), distinctActions = new Set<string>();
++    for (const {graphId, actionId, activationVersion, agent} of assembly.workflows) {
++      const flowKey = selectedFlow(graphId, activationVersion);
++      if (!flowKey || distinctGraphs.has(graphId) || distinctActions.has(actionId)) return miss('unavailable');
++      distinctGraphs.add(graphId); distinctActions.add(actionId);
++      const actionKey = structuralKey(appId, 'action', 'app', actionId);
++      if (!relations.some(({kind, from, to}) => kind === 'invokes' && from === actionKey && to === flowKey))
++        return miss('unavailable');
++      if (agent) {
++        const matched = assembly.agentActivations.some(({id, revision, profileVersion, activationVersion}) =>
++          id === agent.id && revision === agent.revision && profileVersion === agent.profileVersion &&
++          activationVersion === agent.activationVersion);
++        if (!matched) return miss('unavailable');
++        workflowBindings.push({ flowKey, agent });
++      }
++    }
++    if (snapshot.selections.filter(({state}) => state === 'selected').length !== distinctGraphs.size ||
++        assembly.schedules.some(({actionId}) => !distinctActions.has(actionId))) return miss('unavailable');
+   } else if (
+     assembly.schema !== 'vict.native-agent-application-assembly@1' ||
+-    snapshot.selections.length !== 0 ||
+-    assembly.schedules.length !== 0 ||
+-    !assembly.agentProfiles.length ||
+-    assembly.agentActivations.length !== assembly.agentProfiles.length ||
+-    !assembly.agentProfiles.every((profile, index) => {
+-      const binding = assembly.agentActivations[index];
+-      return (
+-        binding &&
+-        binding.id === profile.id &&
+-        binding.revision === profile.revision &&
+-        binding.profileVersion === profile.profileVersion &&
+-        tokenOK(binding.activationVersion)
+-      );
+-    })
+-  )
+-    return miss('unavailable');
++    snapshot.selections.length !== 0 || assembly.schedules.length !== 0 ||
++    !assembly.agentProfiles.length || !matchesAgentActivation(assembly.agentProfiles, assembly.agentActivations)
++  ) return miss('unavailable');
+ 
+   // Contribute selected structure only; never serialize executable activations,
+   // producer authority, or runtime payloads.
+@@ -495,18 +509,11 @@ function appendAssembly(
+       });
+       link('contains', appKey, key, 'Selected assembly declares this agent profile.');
+     }
+-    const bound =
+-      assembly.schema === 'vict.native-application-assembly@1' ? assembly.workflowAgent : undefined;
+-    if (bound) {
+-      const profile = profiles.get(JSON.stringify([bound.id, bound.revision]));
+-      if (!flowKey || !profile || profile.profileVersion !== bound.profileVersion)
++    for (const {flowKey, agent} of workflowBindings) {
++      const profile = profiles.get(JSON.stringify([agent.id, agent.revision]));
++      if (!profile || profile.profileVersion !== agent.profileVersion)
+         throw new Error('Invalid workflow agent profile');
+-      link(
+-        'binds',
+-        flowKey,
+-        profile.key,
+-        'Selected workflow binds this exact declared agent profile.',
+-      );
++      link('binds', flowKey, profile.key, 'Selected workflow binds this exact declared agent profile.');
+     }
+     for (const schedule of assembly.schedules) {
+       const actionKey = structuralKey(appId, 'action', 'app', schedule.actionId);
+@@ -515,6 +522,8 @@ function appendAssembly(
+         !byKey.has(actionKey) ||
+         !Number.isSafeInteger(schedule.intervalSeconds) ||
+         schedule.intervalSeconds < 1 ||
++        (schedule.phaseSeconds !== undefined && (!Number.isSafeInteger(schedule.phaseSeconds) ||
++          schedule.phaseSeconds <= 0 || schedule.phaseSeconds >= schedule.intervalSeconds)) ||
+         !Number.isSafeInteger(schedule.windowSeconds) ||
+         schedule.windowSeconds < 1
+       )
+@@ -527,6 +536,7 @@ function appendAssembly(
+         {
+           kind: 'schedule',
+           intervalSeconds: schedule.intervalSeconds,
++          ...(schedule.phaseSeconds !== undefined ? { phaseSeconds: schedule.phaseSeconds } : {}),
+           windowSeconds: schedule.windowSeconds,
+         },
+       );
+diff --git a/packages/application/src/index.ts b/packages/application/src/index.ts
+index ef068f9..0bb6be4 100644
+--- a/packages/application/src/index.ts
++++ b/packages/application/src/index.ts
+@@ -76,14 +76,18 @@ export type {
+ } from './native-binding.js';
+ export {
+   createNativeScheduleRunner,
++  currentNativeScheduleTick,
+   prepareNativeApplicationAssembly,
+   prepareNativeAgentApplicationAssembly,
++  prepareNativeComposedApplicationAssembly,
+   NATIVE_AGENT_PROFILE_LIMIT,
+   validateNativeScheduleDeclaration,
+ } from './native-application-assembly.js';
+ export type {
+   NativeApplicationAssembly,
+   NativeAgentApplicationAssembly,
++  NativeComposedApplicationAssembly,
++  NativeComposedWorkflowStamp,
+   NativeSelectedApplicationAssembly,
+   NativeAssemblyReference,
+   NativeAgentProfileStamp,
+diff --git a/packages/application/src/local-description-slot.ts b/packages/application/src/local-description-slot.ts
+index b0cea74..78c6f80 100644
+--- a/packages/application/src/local-description-slot.ts
++++ b/packages/application/src/local-description-slot.ts
+@@ -59,8 +59,8 @@ export function createLocalDescriptionSlot<Host>(options: {
+       throw new DescriptionError('SOURCE_CONFLICT');
+     }
+     const deploymentRef = structuralToken(mounted.deploymentRef);
+-    const { renderer, dataAdapter, componentRegistry, selectedActivationVersion } =
+-      mounted.bindings;
++    const { renderer, dataAdapter, componentRegistry, selectedActivationVersion,
++      selectedActivationReferences, selectedCompositionVersion } = mounted.bindings;
+     const context: CompileReleaseContext = Object.freeze({
+       renderer: Object.freeze({ id: renderer.id, revision: renderer.revision }),
+       dataAdapter: Object.freeze({ id: dataAdapter.id, revision: dataAdapter.revision }),
+@@ -78,6 +78,11 @@ export function createLocalDescriptionSlot<Host>(options: {
+           }
+         : {}),
+       ...(selectedActivationVersion === undefined ? {} : { selectedActivationVersion }),
++      ...(selectedActivationReferences === undefined ? {} : {
++        selectedActivationReferences: Object.freeze(selectedActivationReferences.map((ref) =>
++          Object.freeze({ graphId: ref.graphId, activationVersion: ref.activationVersion }))),
++      }),
++      ...(selectedCompositionVersion === undefined ? {} : { selectedCompositionVersion }),
+     });
+     const { plan, host, runtime, nativeEvidence } = mounted;
+     const bound = compileApplicationRelease(mounted.releaseManifest, plan, context);
+diff --git a/packages/application/src/native-application-assembly.ts b/packages/application/src/native-application-assembly.ts
+index ced43d6..e16227c 100644
+--- a/packages/application/src/native-application-assembly.ts
++++ b/packages/application/src/native-application-assembly.ts
+@@ -18,6 +18,8 @@ export interface NativeScheduleDeclaration extends NativeAssemblyReference {
+   readonly permission: string;
+   readonly producer: NativeAssemblyReference;
+   readonly intervalSeconds: number;
++  /** Optional positive UTC phase within the interval, in whole seconds. */
++  readonly phaseSeconds?: number;
+   readonly windowSeconds: number;
+ }
+ 
+@@ -71,8 +73,32 @@ export interface NativeAgentApplicationAssembly {
+   readonly capabilityRefs: readonly NativeAssemblyReference[];
+ }
+ 
++export interface NativeComposedWorkflowStamp {
++  readonly actionId: string;
++  readonly graphId: string;
++  readonly activationVersion: string;
++  readonly agent?: NativeWorkflowAgentStamp;
++}
++
++/** A local, exact native collection. It is a binding, not owner approval. */
++export interface NativeComposedApplicationAssembly {
++  readonly schema: 'vict.native-composed-application-assembly@1';
++  readonly assemblyVersion: string;
++  readonly appId: string;
++  readonly applicationVersion: string;
++  readonly contributionSetDigest: string;
++  readonly activation?: never;
++  readonly workflowAgent?: never;
++  readonly workflows: readonly NativeComposedWorkflowStamp[];
++  readonly agentProfiles: readonly NativeAgentProfileStamp[];
++  readonly agentActivations: readonly NativeWorkflowAgentStamp[];
++  readonly schedules: readonly NativeScheduleDeclaration[];
++  readonly contractRefs: readonly NativeAssemblyReference[];
++  readonly capabilityRefs: readonly NativeAssemblyReference[];
++}
++
+ export type NativeSelectedApplicationAssembly =
+-  NativeApplicationAssembly | NativeAgentApplicationAssembly;
++  NativeApplicationAssembly | NativeAgentApplicationAssembly | NativeComposedApplicationAssembly;
+ 
+ export const NATIVE_AGENT_PROFILE_LIMIT = 16;
+ 
+@@ -109,6 +135,7 @@ function reference(value: unknown): NativeAssemblyReference {
+ 
+ /** Closed, intentionally narrow UTC grammar shared by YAML and trusted host preparation. */
+ export function validateNativeScheduleDeclaration(value: unknown): NativeScheduleDeclaration {
++  const phased = typeof value === 'object' && value !== null && Object.hasOwn(value, 'phaseSeconds');
+   const s = fields(value, [
+     'id',
+     'revision',
+@@ -118,8 +145,9 @@ export function validateNativeScheduleDeclaration(value: unknown): NativeSchedul
+     'producer',
+     'intervalSeconds',
+     'windowSeconds',
++    ...(phased ? ['phaseSeconds'] : []),
+   ]);
+-  const { intervalSeconds, windowSeconds } = s;
++  const { intervalSeconds, windowSeconds, phaseSeconds } = s;
+   if (
+     s.kind !== 'utc-interval' ||
+     typeof intervalSeconds !== 'number' ||
+@@ -127,6 +155,8 @@ export function validateNativeScheduleDeclaration(value: unknown): NativeSchedul
+     intervalSeconds < 60 ||
+     intervalSeconds > DAY_SECONDS ||
+     DAY_SECONDS % intervalSeconds !== 0 ||
++    (phased && (typeof phaseSeconds !== 'number' || !Number.isSafeInteger(phaseSeconds) ||
++      phaseSeconds <= 0 || phaseSeconds >= intervalSeconds)) ||
+     typeof windowSeconds !== 'number' ||
+     !Number.isSafeInteger(windowSeconds) ||
+     windowSeconds < 1 ||
+@@ -141,6 +171,7 @@ export function validateNativeScheduleDeclaration(value: unknown): NativeSchedul
+     permission: token(s.permission),
+     producer: reference(s.producer),
+     intervalSeconds,
++    ...(typeof phaseSeconds === 'number' ? { phaseSeconds } : {}),
+     windowSeconds,
+   });
+ }
+@@ -273,41 +304,20 @@ export function prepareNativeApplicationAssembly(options: {
+   return prepared;
+ }
+ 
+-/**
+- * Prepare a graph-free mount using activations produced by the same trusted
+- * runtime registry that will serve admission. An app initializer must supply
+- * both the exact composed declarations and the registry's immutable results.
+- * Provider objects and executable policy are never exposed by this projection.
+- */
+-export function prepareNativeAgentApplicationAssembly(options: {
+-  readonly mount: NativeApplicationMount;
+-  readonly declaredAgentProfiles: readonly NativeAssemblyReference[];
+-  readonly agentActivations: readonly NativeAgentActivation[];
+-  readonly contractRefs: readonly NativeAssemblyReference[];
+-  readonly capabilityRefs: readonly NativeAssemblyReference[];
+-}): NativeApplicationMount {
+-  const { mount } = options;
+-  if (
+-    !isCompiledApplicationPlan(mount.plan) ||
+-    mount.workflows.length !== 0 ||
+-    mount.releaseManifest.activation?.kind !== 'policy' ||
+-    mount.releaseManifest.activation.selection !== 'latest' ||
+-    !Array.isArray(options.declaredAgentProfiles) ||
+-    !Array.isArray(options.agentActivations) ||
+-    !options.declaredAgentProfiles.length ||
+-    options.declaredAgentProfiles.length > NATIVE_AGENT_PROFILE_LIMIT ||
+-    options.agentActivations.length !== options.declaredAgentProfiles.length
+-  )
+-    return invalid();
+-
++function exactAgentActivations(
++  declaredAgentProfiles: readonly NativeAssemblyReference[],
++  agentActivations: readonly NativeAgentActivation[],
++): readonly NativeWorkflowAgentStamp[] {
++  if (!Array.isArray(declaredAgentProfiles) || !Array.isArray(agentActivations) ||
++      agentActivations.length !== declaredAgentProfiles.length) return invalid();
+   const declared = new Map<string, string>();
+-  for (const raw of options.declaredAgentProfiles) {
++  for (const raw of declaredAgentProfiles) {
+     const { id, revision } = reference(raw);
+     if (declared.has(id)) return invalid();
+     declared.set(id, revision);
+   }
+   const seen = new Set<string>();
+-  const activations = options.agentActivations.map((activated) => {
++  const activations = agentActivations.map((activated) => {
+     if (
+       !activated ||
+       !Object.isFrozen(activated) ||
+@@ -332,6 +342,37 @@ export function prepareNativeAgentApplicationAssembly(options: {
+   if (new Set(activations.map((entry) => entry.activationVersion)).size !== activations.length)
+     return invalid();
+   activations.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
++  return Object.freeze(activations);
++}
++
++/**
++ * Prepare a graph-free mount using activations produced by the same trusted
++ * runtime registry that will serve admission. An app initializer must supply
++ * both the exact composed declarations and the registry's immutable results.
++ * Provider objects and executable policy are never exposed by this projection.
++ */
++export function prepareNativeAgentApplicationAssembly(options: {
++  readonly mount: NativeApplicationMount;
++  readonly declaredAgentProfiles: readonly NativeAssemblyReference[];
++  readonly agentActivations: readonly NativeAgentActivation[];
++  readonly contractRefs: readonly NativeAssemblyReference[];
++  readonly capabilityRefs: readonly NativeAssemblyReference[];
++}): NativeApplicationMount {
++  const { mount } = options;
++  if (
++    !isCompiledApplicationPlan(mount.plan) ||
++    mount.workflows.length !== 0 ||
++    mount.releaseManifest.activation?.kind !== 'policy' ||
++    mount.releaseManifest.activation.selection !== 'latest' ||
++    !Array.isArray(options.declaredAgentProfiles) ||
++    !Array.isArray(options.agentActivations) ||
++    !options.declaredAgentProfiles.length ||
++    options.declaredAgentProfiles.length > NATIVE_AGENT_PROFILE_LIMIT ||
++    options.agentActivations.length !== options.declaredAgentProfiles.length
++  )
++    return invalid();
++
++  const activations = exactAgentActivations(options.declaredAgentProfiles, options.agentActivations);
+   const descriptor = {
+     schema: 'vict.native-agent-application-assembly@1' as const,
+     appId: token(mount.plan.applicationId),
+@@ -361,12 +402,123 @@ export function prepareNativeAgentApplicationAssembly(options: {
+   return prepared;
+ }
+ 
++/**
++ * Bind the exact graph set, activated agent profiles, schedules and package
++ * lock digest as one release candidate. No release is selected by this call.
++ */
++export function prepareNativeComposedApplicationAssembly(options: {
++  readonly mount: Omit<NativeApplicationMount, 'releaseManifest'> & {
++    readonly releaseManifest: Omit<NativeApplicationMount['releaseManifest'], 'activation'>;
++  };
++  readonly contributionSetDigest: string;
++  readonly declaredAgentProfiles: readonly NativeAssemblyReference[];
++  readonly agentActivations: readonly NativeAgentActivation[];
++  readonly schedules: readonly NativeScheduleDeclaration[];
++  readonly contractRefs: readonly NativeAssemblyReference[];
++  readonly capabilityRefs: readonly NativeAssemblyReference[];
++  readonly workflowAgents?: readonly Readonly<{ actionId: string; agent: NativeAssemblyReference }>[];
++}): NativeApplicationMount {
++  const { mount, contributionSetDigest } = options;
++  if (!isCompiledApplicationPlan(mount.plan) ||
++      !/^sha256:[a-f0-9]{64}$/u.test(contributionSetDigest) ||
++      !Array.isArray(mount.workflows) || !Array.isArray(options.schedules) ||
++      (options.workflowAgents !== undefined && !Array.isArray(options.workflowAgents))) return invalid();
++  const agentActivations = exactAgentActivations(options.declaredAgentProfiles, options.agentActivations);
++  const workflowAgents = new Map<string, NativeWorkflowAgentStamp>();
++  for (const value of options.workflowAgents ?? []) {
++    const row = fields(value, ['actionId', 'agent']);
++    const actionId = token(row.actionId);
++    const ref = reference(row.agent);
++    const agent = agentActivations.find(({ id, revision }) => id === ref.id && revision === ref.revision);
++    if (!agent || workflowAgents.has(actionId)) return invalid();
++    workflowAgents.set(actionId, agent);
++  }
++  const actionIds = new Set<string>();
++  const graphIds = new Set<string>();
++  const registrations = [...mount.workflows].sort((a, b) => a.graphId < b.graphId ? -1 : a.graphId > b.graphId ? 1 : 0);
++  const workflows = Object.freeze(registrations.map((row) => {
++    const actionId = token(row.actionId), graphId = token(row.graphId);
++    if (actionIds.has(actionId) || graphIds.has(graphId) || mount.plan.actions[actionId]?.kind !== 'capability')
++      return invalid();
++    actionIds.add(actionId);
++    graphIds.add(graphId);
++    const agent = workflowAgents.get(actionId);
++    workflowAgents.delete(actionId);
++    return Object.freeze({
++      actionId, graphId, activationVersion: token(row.activationVersion), ...(agent ? { agent } : {}),
++    });
++  }));
++  if (workflowAgents.size > 0) return invalid();
++  const scheduleIds = new Set<string>();
++  const schedules = options.schedules.map((value) => {
++    const schedule = validateNativeScheduleDeclaration(value);
++    if (scheduleIds.has(schedule.id) || !actionIds.has(schedule.actionId)) return invalid();
++    scheduleIds.add(schedule.id);
++    return schedule;
++  });
++  schedules.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
++  const descriptor = {
++    schema: 'vict.native-composed-application-assembly@1' as const,
++    appId: token(mount.plan.applicationId),
++    applicationVersion: token(mount.plan.applicationVersion),
++    contributionSetDigest,
++    workflows,
++    agentProfiles: Object.freeze(agentActivations.map(({ id, revision, profileVersion }) =>
++      Object.freeze({ id, revision, profileVersion }))),
++    agentActivations,
++    schedules: Object.freeze(schedules),
++    contractRefs: references(options.contractRefs, true),
++    capabilityRefs: references(options.capabilityRefs, true),
++  };
++  const assembly = Object.freeze({ ...descriptor, assemblyVersion: 'ncasm1_' + sha256(JSON.stringify(descriptor)) });
++  const manifest = structuredClone(mount.releaseManifest);
++  const prepared: NativeApplicationMount = Object.freeze({
++    ...mount,
++    releaseManifest: Object.freeze({
++      ...manifest,
++      activation: Object.freeze({
++        kind: 'references' as const,
++        references: Object.freeze(workflows.map(({ graphId, activationVersion }) =>
++          Object.freeze({ graphId, activationVersion }))),
++        compositionVersion: assembly.assemblyVersion,
++      }),
++    }),
++    workflows: Object.freeze(registrations.map((row) => Object.freeze({ ...row }))),
++  });
++  issuedAssemblies.set(prepared, assembly);
++  return prepared;
++}
++
+ export interface NativeScheduleTick {
+   readonly generation: string;
+   readonly scheduleId: string;
+   readonly scheduleRevision: string;
+   readonly scheduledAt: string;
+ }
++/**
++ * Trusted clock helper. Propose only the current open occurrence; never backfill
++ * or infer admission from a proposal. The runner still rechecks selection,
++ * permission, UTC window and durable claim.
++ */
++export function currentNativeScheduleTick(
++  generation: string,
++  input: NativeScheduleDeclaration,
++  now: Date,
++): NativeScheduleTick | undefined {
++  const schedule = validateNativeScheduleDeclaration(input);
++  const clock = now.getTime();
++  if (!Number.isFinite(clock) || clock < 0) return;
++  const interval = schedule.intervalSeconds * 1000;
++  const phase = (schedule.phaseSeconds ?? 0) * 1000;
++  const due = Math.floor((clock - phase) / interval) * interval + phase;
++  if (due < 0 || clock - due >= schedule.windowSeconds * 1000) return;
++  const scheduledAt = new Date(due).toISOString();
++  if (!/^\d{4}-/u.test(scheduledAt)) return;
++  return Object.freeze({
++    generation: token(generation), scheduleId: schedule.id,
++    scheduleRevision: schedule.revision, scheduledAt,
++  });
++}
+ export interface NativeScheduleClaim {
+   readonly occurrenceKey: string;
+   readonly appId: string;
+@@ -475,7 +627,7 @@ export function createNativeScheduleRunner<TickContext, DispatchContext>(options
+       const clock = now().getTime();
+       return (
+         Number.isFinite(clock) &&
+-        due % (schedule!.intervalSeconds * 1000) === 0 &&
++        due % (schedule!.intervalSeconds * 1000) === (schedule!.phaseSeconds ?? 0) * 1000 &&
+         clock >= due &&
+         clock - due < schedule!.windowSeconds * 1000
+       );
+diff --git a/packages/application/src/native-binding.ts b/packages/application/src/native-binding.ts
+index ba58465..71e0b9a 100644
+--- a/packages/application/src/native-binding.ts
++++ b/packages/application/src/native-binding.ts
+@@ -200,6 +200,8 @@ export function createNativeApplicationHost<Context>(options: {
+       mounted;
+     if (!isCompiledApplicationPlan(plan)) return invalid();
+     const assembly = readNativeApplicationAssembly(mounted);
++    const composition = assembly?.schema === 'vict.native-composed-application-assembly@1' ? assembly : undefined;
++    if ((releaseManifest.activation?.kind === 'references') !== (composition !== undefined)) return invalid();
+     const readSelection = mounted.runtime.readSelection.bind(mounted.runtime);
+     const readActivationIdentity = mounted.runtime.readActivationIdentity.bind(mounted.runtime);
+     const mutate = dataAdapter.mutate.bind(dataAdapter);
+@@ -314,8 +316,11 @@ export function createNativeApplicationHost<Context>(options: {
+       const version = structuralToken(provider.activationVersion);
+       const graphId = structuralToken(provider.graphId);
+       if (
+-        releaseManifest.activation?.kind !== 'reference' ||
+-        releaseManifest.activation.activationVersion !== version
++        composition
++          ? !composition.workflows.some((row) => row.actionId === action.id &&
++              row.graphId === graphId && row.activationVersion === version)
++          : releaseManifest.activation?.kind !== 'reference' ||
++            releaseManifest.activation.activationVersion !== version
+       )
+         return invalid();
+       const stored = await provider.catalog.get(version);
+@@ -397,7 +402,10 @@ export function createNativeApplicationHost<Context>(options: {
+       );
+     }
+     if (workflowByAction.size) return invalid();
+-    const pinned = [...bindings.values()].filter((value) => value.kind === 'workflow');
++    const pinned = [...bindings.values()].filter((value) => value.kind === 'workflow')
++      .sort((a, b) => a.graphId < b.graphId ? -1 : a.graphId > b.graphId ? 1 : 0);
++    if (composition && (pinned.length !== composition.workflows.length ||
++        new Set(pinned.map(({ graphId }) => graphId)).size !== pinned.length)) return invalid();
+     const selectionRevisions = new Map<string, string>();
+     for (const binding of pinned) {
+       const evidence = await readSelection(
+@@ -457,10 +465,16 @@ export function createNativeApplicationHost<Context>(options: {
+           renderer,
+           dataAdapter,
+           ...(componentRegistry ? { componentRegistry: componentRegistry.identity() } : {}),
+-          ...(first ? { selectedActivationVersion: first.activationVersion } : {}),
++          ...(composition ? {
++            selectedActivationReferences: pinned.map(({ graphId, activationVersion }) => ({ graphId, activationVersion })),
++            selectedCompositionVersion: composition.assemblyVersion,
++          } : first ? { selectedActivationVersion: first.activationVersion } : {}),
+         },
+         runtime: {
+           async readSelection(graph, scope, signal) {
++            // Graph catalogue identities not mounted in this composed release
++            // cannot leak as selected via a retained catalogue/adapter.
++            if (composition && !selectionRevisions.has(graph)) return { state: 'unknown' };
+             const result = await readSelection(graph, scope, signal);
+             if (
+               pinned.some(
+diff --git a/packages/application/src/release.ts b/packages/application/src/release.ts
+index d1fc14b..3f748a3 100644
+--- a/packages/application/src/release.ts
++++ b/packages/application/src/release.ts
+@@ -1,8 +1,9 @@
+-import type { ApplicationRelease } from '@victframework/sdk';
++import type { ApplicationRelease, ReleaseGraphActivationReference } from '@victframework/sdk';
+ import { satisfiesCompatibilityRange, VICT_AUTHORING_COMPAT_VERSION } from '@victframework/sdk';
+ import { sha256 as sha256Pure } from './sha256.js';
+ import type { ApplicationPlan } from './compile.js';
+ import { stableJson } from './compile.js';
++import { structuralToken } from './description.js';
+ 
+ /**
+  * Application Release compilation (Stage 04).
+@@ -98,6 +99,11 @@ export interface CompileReleaseContext {
+    * exact activation references).
+    */
+   readonly selectedActivationVersion?: string;
++  /** Exact graph activations observed in the mounted composition, ordered by graph id. */
++  readonly selectedActivationReferences?: readonly ReleaseGraphActivationReference[];
++  /** Composition identity obtained from the actual issued assembly. */
++  readonly selectedCompositionVersion?: string;
++
+ }
+ 
+ export interface ReleaseIssue {
+@@ -520,6 +526,23 @@ function compileReleaseChecked(
+         `Release binds activation '${String(activation.activationVersion)}' but the selected activation is '${String(bindingContext.selectedActivationVersion)}'.`,
+         'release.activation.activationVersion',
+       );
++    } else if (activation.kind === 'references') {
++      const references = exactGraphReferences(activation.references);
++      check(
++        exactKeys(activation, ['kind', 'references', 'compositionVersion']) &&
++          references !== undefined && compositionVersionOK(activation.compositionVersion),
++        'RELEASE_UNKNOWN_FIELD',
++        'Expected an exact, canonically ordered native composition activation binding.',
++        'release.activation',
++      );
++      check(
++        references !== undefined &&
++          stableJson(references) === stableJson(bindingContext.selectedActivationReferences) &&
++          activation.compositionVersion === bindingContext.selectedCompositionVersion,
++        'RELEASE_ACTIVATION_MISMATCH',
++        'The release composition does not match the actual selected graph references and composition.',
++        'release.activation',
++      );
+     } else if (activation.kind === 'policy') {
+       check(
+         activation.selection === 'latest',
+@@ -610,6 +633,8 @@ interface NormalizedBindingContext {
+     | undefined;
+   readonly dataAdapter: { readonly id: string; readonly revision: string };
+   readonly selectedActivationVersion: string | undefined;
++  readonly selectedActivationReferences: readonly ReleaseGraphActivationReference[] | undefined;
++  readonly selectedCompositionVersion: string | undefined;
+ }
+ 
+ type BindingContextValidation =
+@@ -619,6 +644,33 @@ type BindingContextValidation =
+ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+   typeof value === 'object' && value !== null;
+ 
++const exactKeys = (object: object, expected: readonly string[]): boolean => {
++  const keys = Reflect.ownKeys(object);
++  return keys.length === expected.length && expected.every((key) => {
++    const descriptor = Object.getOwnPropertyDescriptor(object, key);
++    return descriptor !== undefined && 'value' in descriptor;
++  });
++};
++const compositionVersionOK = (value: unknown): value is string =>
++  typeof value === 'string' && /^ncasm1_[a-f0-9]{64}$/u.test(value);
++function safeBindingId(value: unknown): value is string {
++  if (typeof value !== 'string') return false;
++  try { structuralToken(value); return true; } catch { return false; }
++}
++
++function exactGraphReferences(value: unknown): readonly ReleaseGraphActivationReference[] | undefined {
++  if (!Array.isArray(value)) return;
++  const out: ReleaseGraphActivationReference[] = [];
++  for (const row of value) {
++    if (!isPlainObject(row) || !exactKeys(row, ['graphId', 'activationVersion']) ||
++        !safeBindingId(row.graphId) || !safeBindingId(row.activationVersion) ||
++        (out.length > 0 && out.at(-1)!.graphId >= row.graphId)) return;
++    out.push(Object.freeze({ graphId: row.graphId, activationVersion: row.activationVersion }));
++  }
++  return Object.freeze(out);
++}
++
++
+ /**
+  * Stable fail-closed diagnostic for an omitted, partial, or invalid binding
+  * context. The message NEVER echoes the received value (a hostile or
+@@ -718,6 +770,18 @@ function validateBindingContext(
+     }
+   }
+ 
++  let selectedActivationReferences: readonly ReleaseGraphActivationReference[] | undefined;
++  let selectedCompositionVersion: string | undefined;
++  const requiresComposition = isPlainObject(activation) && activation.kind === 'references';
++  if (requiresComposition || context.selectedActivationReferences !== undefined ||
++      context.selectedCompositionVersion !== undefined) {
++    selectedActivationReferences = exactGraphReferences(context.selectedActivationReferences);
++    if (!selectedActivationReferences) issues.push(contextRequired('context.selectedActivationReferences'));
++    if (!compositionVersionOK(context.selectedCompositionVersion))
++      issues.push(contextRequired('context.selectedCompositionVersion'));
++    else selectedCompositionVersion = context.selectedCompositionVersion;
++  }
++
+   if (issues.length > 0) {
+     issues.sort((a, b) => ((a.path ?? '') < (b.path ?? '') ? -1 : 1));
+     return { ok: false, issues };
+@@ -729,6 +793,8 @@ function validateBindingContext(
+       componentRegistry,
+       dataAdapter: dataAdapter as { readonly id: string; readonly revision: string },
+       selectedActivationVersion,
++      selectedActivationReferences,
++      selectedCompositionVersion,
+     },
+   };
+ }
+diff --git a/packages/application/test/cf03-native-application-assembly.test.ts b/packages/application/test/cf03-native-application-assembly.test.ts
+index b234ac8..e61b887 100644
+--- a/packages/application/test/cf03-native-application-assembly.test.ts
++++ b/packages/application/test/cf03-native-application-assembly.test.ts
+@@ -23,7 +23,10 @@ import {
+   createInMemoryApplicationData,
+   createNativeApplicationHost,
+   createNativeScheduleRunner,
++  currentNativeScheduleTick,
+   prepareNativeApplicationAssembly,
++  prepareNativeComposedApplicationAssembly,
++  projectAppInspector,
+   validateNativeScheduleDeclaration,
+   type ApplicationRenderer,
+   type NativeApplicationMount,
+@@ -79,8 +82,9 @@ const renderer: ApplicationRenderer = {
+   },
+ };
+ 
+-async function fixture() {
+-  let invocations = 0;
++async function fixture(collection = false) {
++  const definitions = [{actionId, graphId}, ...(collection ? [{actionId: 'cf03.check', graphId: 'cf03.check-graph'}] : [])];
++  const observed: string[] = [];
+   const dataAdapter = createInMemoryApplicationData([], { contracts: [input] });
+   const compiled = compileApplication({
+     application: {
+@@ -90,9 +94,8 @@ async function fixture() {
+       routes: [{ id: 'home', path: '/', screenId: 'desk' }],
+       screens: [{ id: 'desk', title: 'Desk', layout: [] }],
+       resources: [],
+-      actions: [
+-        {
+-          kind: 'capability',
++      actions: definitions.map(({actionId}) => ({
++          kind: 'capability' as const,
+           id: actionId,
+           revision: '1',
+           capabilityId: 'cf03.save-follow-up',
+@@ -101,8 +104,7 @@ async function fixture() {
+           inputContractRevision: '1',
+           outputContractId: neutralJsonContract.id,
+           outputContractRevision: neutralJsonContract.revision,
+-        },
+-      ],
++      })),
+     },
+     resources: [],
+     contracts: [input, neutralJsonContract].map(({ id, revision }) => ({ id, revision })),
+@@ -113,29 +115,33 @@ async function fixture() {
+   async function mount(deploymentRef: string) {
+     // Candidate preparation uses a separate graph catalog/runtime; only the
+     // record data/occurrence adapter is reused across staged releases.
+-    const stores = createInMemoryStores();
+-    const runtime = createRuntime({ stores, authority: { grants: [dispatchPermission] } });
+-    runtime.registerCapability({
+-      id: 'cf03.save-follow-up',
+-      revision: '1',
+-      effect: 'write',
+-      permissions: [dispatchPermission],
+-      input,
+-      output: neutralJsonContract,
+-      async invoke(value) {
+-        invocations++;
+-        return value;
+-      },
+-    });
+-    const graph = {
+-      id: graphId,
+-      entry: 'follow-up',
+-      nodes: [{ id: 'follow-up', capability: 'cf03.save-follow-up' }],
+-      edges: [],
+-    };
+-    const activated = await runtime.activate(graph);
+-    if (!activated.ok) throw Error('Cannot activate fixture');
+-    const { activationVersion } = activated;
++    const workflows = await Promise.all(definitions.map(async ({actionId, graphId}) => {
++      const stores = createInMemoryStores();
++      const runtime = createRuntime({ stores, authority: { grants: [dispatchPermission] } });
++      runtime.registerCapability({
++        id: 'cf03.save-follow-up',
++        revision: '1',
++        effect: 'write',
++        permissions: [dispatchPermission],
++        input,
++        output: neutralJsonContract,
++        async invoke(value) {
++          observed.push(actionId);
++          return value;
++        },
++      });
++      const graph = {
++        id: graphId,
++        entry: 'follow-up',
++        nodes: [{ id: 'follow-up', capability: 'cf03.save-follow-up' }],
++        edges: [],
++      };
++      const activated = await runtime.activate(graph);
++      if (!activated.ok) throw Error('Cannot activate fixture');
++      const { activationVersion } = activated;
++      return { actionId, graphId, activationVersion, runtime, catalog: stores.catalog };
++    }));
++    const { activationVersion } = workflows[0]!;
+     const releaseManifest: ApplicationRelease = {
+       schema: APPLICATION_RELEASE_SCHEMA,
+       applicationId: appId,
+@@ -153,11 +159,16 @@ async function fixture() {
+       renderer,
+       dataAdapter,
+       contracts: [input, neutralJsonContract],
+-      workflows: [{ actionId, graphId, activationVersion, runtime, catalog: stores.catalog }],
++      workflows,
+       runtime: {
+-        readSelection: (id) => readDescriptionDefault(stores.catalog, id),
++        readSelection: (id) => {
++          const flow = workflows.find(({graphId}) => graphId === id);
++          return flow ? readDescriptionDefault(flow.catalog, id) : {state:'unknown'} as const;
++        },
+         async readActivationIdentity(version) {
+-          const structure = await readDescriptionActivation(stores.catalog, version);
++          const flow = workflows.find(({activationVersion}) => activationVersion === version);
++          if (!flow) return;
++          const structure = await readDescriptionActivation(flow.catalog, version);
+           return structure && { graphId: structure.graphId, activationVersion: version, structure };
+         },
+       },
+@@ -166,13 +177,13 @@ async function fixture() {
+   const host = createNativeApplicationHost<string>({
+     appId,
+     alias: 'stage03-schedule',
+-    graphIds: [graphId],
++    graphIds: definitions.map(({graphId}) => graphId),
+     authorize: (context) =>
+       context === 'assistant-worker'
+         ? { actor: context, permissions: [dispatchPermission] }
+         : undefined,
+   });
+-  return { host, mount, invocations: () => invocations };
++  return { host, mount, observed, invocations: () => observed.length };
+ }
+ 
+ const pins = {
+@@ -400,6 +411,136 @@ describe('CF03 native application assembly and occurrence admission', () => {
+     }
+   });
+ 
++  it('uses the declared phase for 08:30 in Asia/Kuching and does not replay after reopening', async () => {
++    const path = mkdtempSync(join(tmpdir(), 'vict-cf03-phased-occurrence-'));
++    const filename = join(path, 'claims.sqlite');
++    let store = durable(filename);
++    try {
++      const { host, mount, invocations } = await fixture();
++      const phased = validateNativeScheduleDeclaration({
++        ...scheduleA, intervalSeconds: 86400, phaseSeconds: 1800,
++      });
++      const selected = await host.publish(prepareNativeApplicationAssembly({
++        ...pins, mount: await mount('mount-phased'), schedules: [phased], agentProfiles: [agent],
++      }), null);
++      const due = '2026-12-06T00:30:00.000Z';
++      expect(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kuching', hour: '2-digit', minute: '2-digit' }).format(new Date(due))).toBe('08:30');
++      let now = new Date('2026-12-06T00:00:05.000Z');
++      const opts = { host, authorizeTick: authorized, now: () => now };
++      let runner = createNativeScheduleRunner({ ...opts, claimStore: store.claimStore });
++      expect(await runner.tick(tickFor(selected.generation, '2026-12-06T00:00:00.000Z'), 'scheduler'))
++        .toEqual({ ok: false, code: 'NATIVE_SCHEDULE_WINDOW' });
++      expect(invocations()).toBe(0);
++      now = new Date('2026-12-06T00:30:02.000Z');
++      const tick = currentNativeScheduleTick(selected.generation, phased, now)!;
++      expect(tick).toEqual(tickFor(selected.generation, due));
++      expect(currentNativeScheduleTick(selected.generation, phased, new Date('2026-12-06T00:31:00.000Z'))).toBeUndefined();
++      const first = await runner.tick(tick, 'scheduler');
++      expect(first).toMatchObject({ ok: true, result: { ok: true, receipt: { runStatus: 'completed' } } });
++      store.close();
++      store = durable(filename);
++      runner = createNativeScheduleRunner({ ...opts, claimStore: store.claimStore });
++      expect(await runner.tick(tick, 'scheduler')).toMatchObject({
++        ok: false, code: 'NATIVE_SCHEDULE_REPLAY', occurrenceKey: first.occurrenceKey,
++      });
++      expect(invocations()).toBe(1);
++    } finally {
++      store.close();
++      rmSync(path, { recursive: true, force: true });
++    }
++  });
++
++  it('installs exact two workflow and schedule bindings with two real registry profiles and independent receipts', async () => {
++    const {host, mount, observed} = await fixture(true);
++    const firstMount = await mount('composition-first');
++    const registry = new AgentProfileRegistry();
++    registry.installArtifacts([
++      {kind:'instructions', id:'collection.instructions', revision:'1', text:'Private fixture instructions'},
++      {kind:'memory-policy', id:'collection.memory', revision:'1', config:{
++        lastMessages:4, workingMemory:{enabled:false}, semanticRecall:false,
++      }},
++    ]);
++    const declaredAgentProfiles = [{id:'collection.first',revision:'1'},{id:'collection.second',revision:'1'}];
++    for (const profile of declaredAgentProfiles) registry.registerProfile({
++      schema:AGENT_PROFILE_SCHEMA, ...profile,
++      instructions:{id:'collection.instructions',revision:'1'},
++      modelProfile:{id:'collection.model',revision:'1',provider:'offline-fixture',routerModel:'offline-fixture/model'},
++      generation:{}, turnPolicy:{maxSteps:4,maxToolCalls:1,onLimit:'fail-closed'},
++      memoryPolicy:{id:'collection.memory',revision:'1'},
++      adapter:{id:'@victframework/mastra',revision:'1',runtimePackages:{}},
++    });
++    const agentActivations = declaredAgentProfiles.map((profile) => registry.activateAgentProfile(profile));
++    const secondarySchedule = {...scheduleA,id:'cf03.second-clock',actionId:'cf03.check'};
++    const contributionSetDigest = 'sha256:' + 'a'.repeat(64);
++    const options = {...pins, mount:firstMount, declaredAgentProfiles, agentActivations,
++      schedules:[scheduleA,secondarySchedule], contributionSetDigest,
++      workflowAgents:[
++        {actionId,agent:declaredAgentProfiles[0]!},
++        {actionId:'cf03.check',agent:declaredAgentProfiles[1]!},
++      ],
++    };
++    expect(() => prepareNativeComposedApplicationAssembly({...options,schedules:[scheduleA,scheduleA]}))
++      .toThrow('NATIVE_ASSEMBLY_INVALID');
++    expect(() => prepareNativeComposedApplicationAssembly({...options,schedules:[{...scheduleA,actionId:'missing'}]}))
++      .toThrow('NATIVE_ASSEMBLY_INVALID');
++    const prepared = prepareNativeComposedApplicationAssembly(options);
++    await expect(host.publish({...prepared},null)).rejects.toThrow('SOURCE_CONFLICT');
++    const published = await host.publish(prepared,null);
++    const selected = host.current()!;
++    const assembly = selected.assembly!;
++    expect(assembly).toMatchObject({
++      schema:'vict.native-composed-application-assembly@1',contributionSetDigest,
++      workflows:[
++        {actionId:'cf03.check',graphId:'cf03.check-graph',agent:{id:'collection.second'}},
++        {actionId,graphId,agent:{id:'collection.first'}},
++      ],
++      agentProfiles:declaredAgentProfiles, schedules:[scheduleA,secondarySchedule],
++    });
++    const captured = await host.inspect();
++    expect(captured.ok).toBe(true);
++    if (!captured.ok) throw Error('missing actual selected inspection');
++    const projection = projectAppInspector({
++      descriptionJson:JSON.stringify(captured.artifact),
++      installed:{freshness:'current',observedGeneration:selected.generation,generation:selected.generation,
++        releaseVersion:selected.releaseVersion,appVersion:selected.plan.applicationVersion,
++        structureDigest:captured.artifact.structureDigest,assembly},
++    });
++    expect(projection.layers.assembly.state).toBe('matched');
++    expect(projection.relations.filter((r) => r.kind === 'triggers')).toHaveLength(2);
++    expect(projection.relations.filter((r) => r.kind === 'binds' && r.from.includes('"workflow"') && r.to.includes('"agent"')))
++      .toHaveLength(2);
++    const path = mkdtempSync(join(tmpdir(),'vict-composed-claims-'));
++    const file = join(path,'claims.sqlite');
++    let store = durable(file);
++    try {
++      const date = new Date('2026-12-06T12:00:03.000Z');
++      const config = {host,now:() => date,authorizeTick:authorized};
++      let runner = createNativeScheduleRunner({...config,claimStore:store.claimStore});
++      const first = currentNativeScheduleTick(published.generation,scheduleA,date)!;
++      const second = currentNativeScheduleTick(published.generation,secondarySchedule,date)!;
++      for (const [tick, action, graph] of [[first,actionId,graphId],[second,'cf03.check','cf03.check-graph']] as const) {
++        const registration = firstMount.workflows.find(({graphId}) => graphId === graph)!;
++        expect(await runner.tick(tick,'scheduler')).toMatchObject({
++          ok:true,result:{receipt:{releaseVersion:published.releaseVersion,actionId:action,
++            activationVersion:registration.activationVersion,runStatus:'completed'}},
++        });
++      }
++      expect(observed).toEqual([actionId,'cf03.check']);
++      store.close(); store = durable(file);
++      runner = createNativeScheduleRunner({...config,claimStore:store.claimStore});
++      expect(await runner.tick(second,'scheduler')).toMatchObject({ok:false,code:'NATIVE_SCHEDULE_REPLAY'});
++      const changed = prepareNativeComposedApplicationAssembly({
++        ...options, contributionSetDigest:'sha256:'+'b'.repeat(64),
++      });
++      const changedSelection = await host.publish(changed,published.generation);
++      expect(changedSelection.releaseVersion).not.toBe(published.releaseVersion);
++      expect(await runner.tick(first,'scheduler')).toMatchObject({ok:false,code:'NATIVE_SCHEDULE_STALE'});
++      expect(observed).toHaveLength(2);
++    } finally {
++      store.close(); rmSync(path,{recursive:true,force:true});
++    }
++  });
++
+   it('fails closed after a durable claim if the producer loses authority', async () => {
+     const { host, mount, invocations } = await fixture();
+     const prepared = prepareNativeApplicationAssembly({
+@@ -436,6 +577,10 @@ describe('CF03 native application assembly and occurrence admission', () => {
+       { ...scheduleA, kind: 'cron' },
+       { ...scheduleA, intervalSeconds: 59 },
+       { ...scheduleA, intervalSeconds: 61 },
++      { ...scheduleA, phaseSeconds: 0 },
++      { ...scheduleA, phaseSeconds: 60 },
++      { ...scheduleA, phaseSeconds: 1.5 },
++      { ...scheduleA, phaseSeconds: undefined },
+       { ...scheduleA, windowSeconds: 61 },
+       { ...scheduleA, producer: { ...producer, untrusted: true } },
+       { ...scheduleA, extra: true },
+diff --git a/packages/scaffolder/src/composite.ts b/packages/scaffolder/src/composite.ts
+index d2e0a7b..5fb3098 100644
+--- a/packages/scaffolder/src/composite.ts
++++ b/packages/scaffolder/src/composite.ts
+@@ -412,31 +412,18 @@ export function compose(root: string, override?: Map<string, string>) {
+       }
+     }
+   }
+-  if (workflows.length > 1)
++  if (agents.length > NATIVE_AGENT_PROFILE_LIMIT)
+     error(
+-      identities.get('workflow:' + workflows[1]!.id)!,
+-      'Only one native workflow per release is supported.',
+-    );
+-  // Multiple profiles currently qualify only through the graph-free native
+-  // agent mount. Keep the scheduled/workflow lane's existing scope intact.
+-  const agentLimit = workflows.length || triggers.length ? 1 : NATIVE_AGENT_PROFILE_LIMIT;
+-  if (agents.length > agentLimit)
+-    error(
+-      identities.get('agent:' + agents[agentLimit]!.id)!,
+-      workflows.length || triggers.length
+-        ? 'Only one agent profile per release is supported with a workflow or schedule.'
+-        : `At most ${NATIVE_AGENT_PROFILE_LIMIT} agent profiles are supported in a graph-free release.`,
+-    );
+-  if (triggers.length > 1)
+-    error(
+-      identities.get('trigger:' + triggers[1]!.id)!,
+-      'Only one schedule per release is supported.',
++      identities.get('agent:' + agents[NATIVE_AGENT_PROFILE_LIMIT]!.id)!,
++      `At most ${NATIVE_AGENT_PROFILE_LIMIT} agent profiles are supported in this composer.`,
+     );
+   const declaredRef = (refs: readonly ExactRef[], value: unknown, revision?: unknown) =>
+     refs.some((ref) => ref.id === value && (revision === undefined || ref.revision === revision));
+-  const workflow = workflows[0];
+-  if (workflow) {
++  const actionIds = new Set<string>();
++  for (const workflow of workflows) {
+     const where = identities.get('workflow:' + workflow.id)!;
++    if (actionIds.has(workflow.actionId)) error(where, 'A capability action can bind only one native workflow.');
++    actionIds.add(workflow.actionId);
+     const action = actions.find((entry) => entry.id === workflow.actionId);
+     if (!action || action.kind !== 'capability')
+       error(where, 'Expected a declared capability action for the workflow.');
+@@ -489,8 +476,7 @@ export function compose(root: string, override?: Map<string, string>) {
+         error(where, 'Agent output must have a declared exact contract reference.');
+     }
+   }
+-  const trigger = triggers[0];
+-  if (trigger && (!workflow || trigger.actionId !== workflow.actionId))
++  for (const trigger of triggers) if (!actionIds.has(trigger.actionId))
+     error(
+       identities.get('trigger:' + trigger.id)!,
+       'Expected the exact declared workflow action for the schedule.',
+diff --git a/packages/scaffolder/test/cf03-stage-03-composite.test.ts b/packages/scaffolder/test/cf03-stage-03-composite.test.ts
+index 199113a..c6325f7 100644
+--- a/packages/scaffolder/test/cf03-stage-03-composite.test.ts
++++ b/packages/scaffolder/test/cf03-stage-03-composite.test.ts
+@@ -258,7 +258,22 @@ it('compiles two distinct agent profiles from separate YAML modules without a gr
+   expect(() =>
+     compose(fixture(home, { id: 'follow-up', agents: [{ ...profile, revision: '2' }] })),
+   ).toThrow(/Duplicate agent declaration/);
+-  expect(() =>
+-    compose(fixture(desk, { ...followUp, agents: [profile, structuredClone(analyst)] })),
+-  ).toThrow(/Only one agent profile per release is supported with a workflow or schedule/);
++  const alternateAction = {...reminder,id:'desk.check'};
++  const alternateGraph = {...structuredClone(followUp.workflows[0]!.graph),id:'desk.check-workflow'};
++  const composed = checked(fixture(desk,{
++    ...followUp,
++    agents:[profile,structuredClone(analyst)],
++    actions:[reminder,alternateAction],
++    workflows:[followUp.workflows[0],{id:alternateGraph.id,revision:'1',
++      graph:alternateGraph,actionId:alternateAction.id,agent:{id:analyst.id,revision:analyst.revision}}],
++    triggers:[schedule,{...structuredClone(schedule),id:'desk.second-shift',actionId:alternateAction.id,
++      intervalSeconds:86400,phaseSeconds:1800}],
++  }),native);
++  expect(composed.candidate.assembly.agents).toHaveLength(2);
++  expect(composed.candidate.assembly.workflows).toHaveLength(2);
++  expect(composed.candidate.assembly.triggers[1]).toMatchObject({id:'desk.second-shift',phaseSeconds:1800});
++  expect(composed.sourceEvidence.entries.map(({key}) => key)).toContain('trigger:desk.second-shift@1');
++  expect(() => compose(fixture(desk,{
++    ...followUp,workflows:[followUp.workflows[0],{...structuredClone(followUp.workflows[0]),id:alternateGraph.id,graph:alternateGraph}],
++  }))).toThrow(/one native workflow/);
+ });
+diff --git a/packages/sdk/src/application.ts b/packages/sdk/src/application.ts
+index e219929..f36b4c9 100644
+--- a/packages/sdk/src/application.ts
++++ b/packages/sdk/src/application.ts
+@@ -796,10 +796,21 @@ export interface ReleaseDataAdapter {
+   readonly revision: string;
+ }
+ 
+-/** Activation binding of a release: an exact reference OR an explicit policy. */
++export interface ReleaseGraphActivationReference {
++  readonly graphId: string;
++  readonly activationVersion: string;
++}
++
++/** Exact single binding, exact native composition, or explicit selection policy. */
+ export type ReleaseActivation =
+   | { readonly kind: 'reference'; readonly activationVersion: string }
+-  | { readonly kind: 'policy'; readonly selection: 'latest' };
++  | { readonly kind: 'policy'; readonly selection: 'latest' }
++  | {
++      readonly kind: 'references';
++      readonly references: readonly ReleaseGraphActivationReference[];
++      /** Digest-derived identity of the exact prepared composition. */
++      readonly compositionVersion: string;
++    };
+ 
+ /** Provenance metadata that is safe to serialize (never secrets, never machine paths). */
+ export interface ReleaseProvenance {
+diff --git a/packages/sdk/src/index.ts b/packages/sdk/src/index.ts
+index e586304..52479b4 100644
+--- a/packages/sdk/src/index.ts
++++ b/packages/sdk/src/index.ts
+@@ -135,6 +135,7 @@ export type {
+   FormBinding,
+   FormField,
+   ReleaseActivation,
++  ReleaseGraphActivationReference,
+   ReleaseDataAdapter,
+   ReleaseComponentRegistry,
+   ReleaseProvenance,
+diff --git a/scripts/pack-tori-stage02-native-overlay.py b/scripts/pack-tori-stage02-native-overlay.py
+new file mode 100644
+index 0000000..c5f5e83
+--- /dev/null
++++ b/scripts/pack-tori-stage02-native-overlay.py
+@@ -0,0 +1,124 @@
++"""Build the three exact Stage 2 overlay archives without dropping Stage 1 dist-only seams."""
++import argparse
++import base64
++import difflib
++import gzip
++import hashlib
++import io
++import json
++from pathlib import Path
++import subprocess
++import tarfile
++from tempfile import TemporaryDirectory
++
++BASE = 'c74be1d'
++ARCHIVES = {
++    'sdk': 'sha512-laTEU3twdvRTJj3nL9KtAYE1NYiwmMtn6IsifIyoIKOm47FjbUYWwWKQ8vvX1YtaPIby1bwYIv8tGjlUr9jA2w==',
++    'application': 'sha512-WI1UoFLrmhQmGFtKSK2H8/lBqSnBVxp1oNwr5TJyoIjLxZDjyrE/AZLWEJM456+D5D136wEI98Q/kWpS2mmzcA==',
++    'scaffolder': 'sha512-RSPTJpSJiSr5EL7YjFuTNmf/yucAA9qweKPdvQcGweL1m0joTdsshCsZ/oZwQUTBRr4pbxrFx7b15j6PJvZvpw==',
++}
++
++
++def digest(data):
++    return 'sha512-' + base64.b64encode(hashlib.sha512(data).digest()).decode()
++
++
++def patch(before, after, name):
++    return ''.join(difflib.unified_diff(
++        before.decode().splitlines(keepends=True), after.decode().splitlines(keepends=True),
++        fromfile=f'a/{name}', tofile=f'b/{name}',
++    ))
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('--baseline-build', required=True, type=Path, help='c74be1d build root')
++    parser.add_argument('--stage01-vendor', required=True, type=Path, help='Merged Stage 01 vendor directory')
++    parser.add_argument('--out', required=True, type=Path, help='New empty output directory')
++    args = parser.parse_args()
++    repo = Path(__file__).resolve().parents[1]
++    args.out.mkdir(parents=True, exist_ok=True)
++    if any(args.out.iterdir()):
++        raise ValueError('Output directory must be empty')
++    git = lambda *a: subprocess.check_output(['git', '-C', str(repo), *a], text=True).strip()
++    receipt = {'sourceCommit': git('rev-parse', 'HEAD'), 'sourceBase': git('rev-parse', BASE), 'packages': {}}
++    for pkg, expected in ARCHIVES.items():
++        archive = f'victframework-{pkg}-0.4.0-rc.1.tgz'
++        source = (args.stage01_vendor / archive).read_bytes()
++        if digest(source) != expected:
++            raise ValueError(f'Wrong Stage 01 archive: {archive}')
++        prefix = f'packages/{pkg}/src/'
++        overlay, removed = {}, set()
++        with tarfile.open(fileobj=io.BytesIO(source), mode='r:gz') as old:
++            for filename in git('diff', '--name-only', BASE, 'HEAD', '--', prefix).splitlines():
++                rel = filename.removeprefix(prefix).removesuffix('.ts')
++                for ext in ['js', 'd.ts']:
++                    member = f'package/dist/{rel}.{ext}'
++                    dist = f'packages/{pkg}/dist/{rel}.{ext}'
++                    base = (args.baseline_build / dist).read_bytes()
++                    candidate = (repo / dist).read_bytes()
++                    if candidate == base:
++                        continue
++                    exact = old.extractfile(member).read()
++                    if exact == base:
++                        overlay[member] = candidate
++                        if ext == 'js':
++                            old.getmember(member + '.map')
++                            overlay[member + '.map'] = (repo / (dist + '.map')).read_bytes()
++                    elif (pkg, rel, ext) == ('application', 'native-binding', 'js'):
++                        with TemporaryDirectory(prefix='vict-package-overlay-') as tmp:
++                            shipped = Path(tmp) / 'stage01.dist.js'
++                            shipped.write_bytes(exact)
++                            merged = subprocess.run(
++                                ['git', 'merge-file', '--diff3', '-p', str(shipped),
++                                 str(args.baseline_build / dist), str(repo / dist)],
++                                capture_output=True, check=True,
++                            ).stdout
++                        overlay[member] = b'\n'.join(
++                            line for line in merged.split(b'\n')
++                            if not line.startswith(b'//# sourceMappingURL=')
++                        )
++                        if b'dispatchOwnerCommand' not in overlay[member] or b'agentActionById' not in overlay[member]:
++                            raise ValueError('Stage 01 native action paths must remain')
++                        removed.add(member + '.map')
++                        (args.out / 'application-native-binding-dist.patch').write_text(
++                            patch(exact, overlay[member], member)
++                        )
++                    elif (pkg, rel, ext) == ('application', 'index', 'd.ts'):
++                        # Preserve the adjacent deployed Stage 01 owner/agent exports.
++                        old_lines = [l for l in base.splitlines() if b'from \'./native-application-assembly.js\'' in l]
++                        new_lines = [l for l in candidate.splitlines() if b'from \'./native-application-assembly.js\'' in l]
++                        assert len(old_lines) == len(new_lines) == 2
++                        merged = exact
++                        for before, after in zip(old_lines, new_lines):
++                            assert merged.count(before) == 1
++                            merged = merged.replace(before, after)
++                        assert b'NativeOwnerCommandRegistration' in merged and b'NativeAgentActionRegistration' in merged
++                        overlay[member] = merged
++                        (args.out / 'application-index-dist.patch').write_text(patch(exact, merged, member))
++                    else:
++                        raise ValueError(f'Unexpected Stage 01 divergence: {pkg} {member}')
++            buffer = io.BytesIO()
++            with tarfile.open(fileobj=buffer, mode='w', format=tarfile.PAX_FORMAT) as packed:
++                for e in old:
++                    if e.name in removed:
++                        continue
++                    if e.isfile():
++                        data = overlay.get(e.name)
++                        if data is None:
++                            data = old.extractfile(e).read()
++                        e.size = len(data)
++                        packed.addfile(e, io.BytesIO(data))
++                    else:
++                        packed.addfile(e)
++        output = gzip.compress(buffer.getvalue(), compresslevel=9, mtime=0)
++        (args.out / archive).write_bytes(output)
++        receipt['packages'][pkg] = {
++            'archive': archive, 'baseIntegrity': expected, 'integrity': digest(output),
++            'changes': sorted(overlay), 'removed': sorted(removed),
++        }
++    (args.out / 'overlay-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
++
++
++if __name__ == '__main__':
++    main()

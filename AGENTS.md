@@ -30,6 +30,7 @@ Before writing feature code, record the [Foundry stage brief and first native pr
 
 ## Development and handoff
 
+- For extension work, start with the repo-owned `tori-extension-builder` skill and the pinned VICT Foundry instructions. If the skill is not yet implemented, land it before starting a new extension. Keep the Tori skill current in the same change as affected extension contracts, pins, examples, or workflows. See the [skill contract](docs/architecture/MASTER-SPEC.md#tori-owned-extension-builder-skill).
 - Work on scoped branches. Reconcile any concurrent changes at the recorded base. Carry forward previous evidence and disclose a new gap with its practical consequence.
 - Test through the ordinary user or integration entry point on the exact installed candidate. Keep fixture, live, observed and unproven results distinct. A separate reviewer validates critical authority and recovery behavior against the proposed source revision.
 - From Stage 01, apply the shared limits acceptance gate on every stage. Audit the actual Tori, VICT and Mastra paths. Record where each effective limit comes from, why it exists and what happens at it. Exercise large valid inputs and outputs, justified refusals and full recovery where the stage handles those boundaries. Treat an unexplained cap or silent data loss as a failed criterion.

@@ -1,0 +1,65 @@
+{
+  "sourceCommit": "74147c3cd4a771ea4b1c102ba6a82d97b1092d8b",
+  "sourceBase": "c74be1da1c9ae1ea4c8af57d021c9e9653fed06b",
+  "packages": {
+    "sdk": {
+      "archive": "victframework-sdk-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-laTEU3twdvRTJj3nL9KtAYE1NYiwmMtn6IsifIyoIKOm47FjbUYWwWKQ8vvX1YtaPIby1bwYIv8tGjlUr9jA2w==",
+      "integrity": "sha512-WNys4iaFaUuXIQLRkkI0/EcyhgMOpSfF2C+SO7trWwW4pR2nXVon1MVrV19QudnoSDXkBnE2oQ03fazaXuDPng==",
+      "changes": [
+        "package/dist/application.d.ts",
+        "package/dist/index.d.ts"
+      ],
+      "removed": []
+    },
+    "application": {
+      "archive": "victframework-application-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-WI1UoFLrmhQmGFtKSK2H8/lBqSnBVxp1oNwr5TJyoIjLxZDjyrE/AZLWEJM456+D5D136wEI98Q/kWpS2mmzcA==",
+      "integrity": "sha512-PQi5HnqIgN18dxrTn8qpL/YVfX8rKWrU2s8lh0NA6N79KpLU/wyb0CuaYldrsAr+Q8hzPZGraBydLxy9cowabw==",
+      "changes": [
+        "package/dist/app-inspector.d.ts",
+        "package/dist/app-inspector.js",
+        "package/dist/app-inspector.js.map",
+        "package/dist/index.d.ts",
+        "package/dist/index.js",
+        "package/dist/index.js.map",
+        "package/dist/local-description-slot.js",
+        "package/dist/local-description-slot.js.map",
+        "package/dist/native-application-assembly.d.ts",
+        "package/dist/native-application-assembly.js",
+        "package/dist/native-application-assembly.js.map",
+        "package/dist/native-binding.js",
+        "package/dist/release.d.ts",
+        "package/dist/release.js",
+        "package/dist/release.js.map"
+      ],
+      "removed": [
+        "package/dist/native-binding.js.map"
+      ]
+    },
+    "scaffolder": {
+      "archive": "victframework-scaffolder-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-RSPTJpSJiSr5EL7YjFuTNmf/yucAA9qweKPdvQcGweL1m0joTdsshCsZ/oZwQUTBRr4pbxrFx7b15j6PJvZvpw==",
+      "integrity": "sha512-KiCn7pYSENPYqyFpYIMJnQbYtWAX3Q429oIXLEM4mDLLBEtBeqVjVQGGk3nJ5J4pEWlUbJfDgh6Rb8qziuhxTA==",
+      "changes": [
+        "package/dist/composite.js",
+        "package/dist/composite.js.map"
+      ],
+      "removed": []
+    },
+    "mastra": {
+      "archive": "victframework-mastra-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-uzv9yDMkqk2EavBTqPAx4f1Hg8EqxN26tq7bvKwpylz992WQdZOZ4b8IOpOgFuQTy8Ng73Du8X+1tw7CGYqAbw==",
+      "integrity": "sha512-7DspLBAT70db/jnwRGMQblS14J9EZz+D9jvNu63Dh/qQuiW+KkvJZp+CjwjX44a7pkv5e+4q/dhFBTGk3I+FyQ==",
+      "sourceCommit": "1ec3127287d139f6d1448a6c89d1bb0790e6bd5d",
+      "sourceBaseline": "74147c3cd4a771ea4b1c102ba6a82d97b1092d8b",
+      "sourceDigest": "sha256:9de673fefccbd8cf26b93a362e90050084baa86b1e10cd95bcaa287ed9c0a719",
+      "distPatchDigest": "sha256:aede825434805daccc90d6e8b872648dc2e126afbbae1bd6d22425d43b650007",
+      "changes": [
+        "package/dist/adapter.js",
+        "package/dist/guarded-completion.js"
+      ],
+      "removed": []
+    }
+  }
+}

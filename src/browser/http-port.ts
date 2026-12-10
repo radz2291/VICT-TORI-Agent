@@ -1,3 +1,4 @@
+import {createStage02HttpPort} from './stage02-port.ts';
 import type { InlineVersionCommand } from './inline-version-port.ts';
 import { archivedDeleteEndpoint,type ArchivedDeleteRequest,type ArchivedDeleteResult,type ArchivedDeleteSelection } from './archived-delete-port.ts';
 import type { ChatMetadataMutation } from '../workspace/store';
@@ -86,6 +87,7 @@ export function createHttpWorkspacePort(): WorkspacePort {
     return await response.json();
   }
   return {
+    stage02:createStage02HttpPort(disconnect),
     archivedDeletion:{
       async eligible(){return (await archiveDeleteRequest() as {eligible:readonly ArchivedDeleteSelection[]}).eligible;},
       async request(input){

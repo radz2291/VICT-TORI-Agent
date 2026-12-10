@@ -1,5 +1,8 @@
 <script lang="ts">
   import { Tabs } from '@victframework/ui-svelte/catalog/tabs';
+  import Puzzle from '@lucide/svelte/icons/puzzle';
+  import Stage02Extensions from './Stage02Extensions.svelte';
+  import type { Stage02Port } from './stage02-port';
   import Bot from '@lucide/svelte/icons/bot';
   import Plug from '@lucide/svelte/icons/plug';
   import AgentManagement from './AgentManagement.svelte';
@@ -21,13 +24,14 @@
     readonly agentInstructions?: (id:string)=>InstructionsPort;
     readonly agentManagement?: AgentManagementPort;
     readonly providerConnections?: ProviderConnectionsPort;
+    readonly stage02?: Stage02Port;
     readonly active?: boolean;
     readonly simulated?: boolean;
     readonly blockAccountSignIn?:boolean;
     readonly modelSelection?: ModelSelectionView;
     readonly selectModel?: (id: string, revision: number) => Promise<void>;
   }
-  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions, agentManagement }: Props = $props();
+  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions, agentManagement, stage02 }: Props = $props();
   let selectedProfile=$state<string>();
   let agentsRefresh=$state<symbol>();
   let managedProfile=$state.raw<ManagedAgent>();
@@ -35,7 +39,12 @@
   let legacyDraft=$state('');
   let port=$derived(profile&&agentInstructions?agentInstructions(profile.id):globalPort);
   let section = $state('models');
-  $effect(() => { if(!providerConnections && !modelSelection && port) section='instructions'; });
+  $effect(() => {
+    if (!providerConnections && !modelSelection && section === 'models') {
+      if (port) section = 'instructions';
+      else if (stage02) section = 'extensions';
+    }
+  });
   let savingModel = $state(false);
   let modelError = $state('');
   let currentModel = $derived(modelSelection?.models.find(model => model.id === modelSelection.selectedModelId));
@@ -215,6 +224,7 @@
         {#if port}
           <Tabs.Trigger value="instructions"><Bot size={16} aria-hidden="true" /> {agentProfiles?'Agents':'Agent instructions'}</Tabs.Trigger>
         {/if}
+        {#if stage02}<Tabs.Trigger value="extensions"><Puzzle size={16} aria-hidden="true" /> Extensions</Tabs.Trigger>{/if}
       </Tabs.List>
       {#if providerConnections || modelSelection}
         <Tabs.Content value="models" forceMount hidden={section !== 'models'} class="settings-panel">
@@ -251,6 +261,11 @@
               {#snippet editor()}{@render instructionEditor()}{/snippet}
             </AgentManagement>
           {:else}{@render instructionEditor()}{/if}
+        </Tabs.Content>
+      {/if}
+      {#if stage02}
+        <Tabs.Content value="extensions" class="settings-panel">
+          <Stage02Extensions port={stage02} active={!!active && section === 'extensions'} />
         </Tabs.Content>
       {/if}
     </Tabs.Root>

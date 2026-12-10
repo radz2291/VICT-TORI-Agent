@@ -1,3 +1,5 @@
+import {stage02Endpoint} from '../browser/stage02-port.ts';
+import {parseStage02Intent,Stage02Error,type Stage02Port} from './stage02-http.ts';
 import { archivedDeleteEndpoint,type ArchivedDeletePort } from '../browser/archived-delete-port.ts';
 import { isBoundArchivedDeletePort,parseArchivedDeleteRequest } from './archived-delete.ts';
 import { randomBytes } from 'node:crypto';
@@ -187,6 +189,8 @@ function parseAgentMutation(value:unknown):AgentMutation|undefined{
 /** Trusted local launcher: never publish the returned bootstrap URL. */
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
+  stage02?:Stage02Port;
+  transitionGate?:Readonly<{begin():boolean;end():void}>;
   archivedDeletion?:ArchivedDeletePort;
   providerConnections?: ProviderConnectionsPort;
   providerSignIn?: EnvironmentPlanSignIn;
@@ -220,9 +224,13 @@ export async function startLocalWorkspaceServer(options: {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    // Only the authenticated extensions handler can ask its launcher to freeze.
+    const watching=!!options.transitionGate&&req.url!==stage02Endpoint&&
+      (req.method!=='GET'&&req.method!=='HEAD'||(req.url??'').startsWith('/auth/callback?'));
+    if(watching&&!options.transitionGate!.begin()){respond(res,423,{error:'WORKSPACE_RESTART_REQUIRED'});return;}
     void handle(req, res).catch(() => {
       if (res.headersSent) res.destroy(); else respond(res, 500, { error: 'TORI_WORKSPACE_UNAVAILABLE' });
-    });
+    }).finally(()=>{if(watching)options.transitionGate!.end();});
   });
 
   function respond(res: ServerResponse, status: number, body: unknown) {
@@ -272,6 +280,31 @@ export async function startLocalWorkspaceServer(options: {
     const session = supplied.length === 1 ? sessions.get(supplied[0].slice(cookieName.length + 1)) : undefined;
     if (!session) { respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return; }
     const port = session.port;
+    const advertiseStage02=(view:WorkspaceView):WorkspaceView=>options.stage02?{...view,stage02:true}:view;
+    if(raw===stage02Endpoint){
+      const extension=options.stage02;
+      if(!extension){respond(res,404,{error:'NOT_FOUND'});return;}
+      if(req.method!=='GET'&&req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      try{
+        if(req.method==='GET'){respond(res,200,await extension.read());return;}
+        if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
+        if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+          respond(res,415,{error:'JSON_REQUIRED'});return;
+        }
+        const parsed=await readJson(req,LIMIT);
+        if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
+        const intent=parsed.kind==='valid'&&parseStage02Intent(parsed.value);
+        if(!intent){respond(res,400,{error:'INVALID'});return;}
+        if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+        const state=await extension.command(intent);
+        port.refreshAfterSettingsChange?.();
+        respond(res,200,state);
+      }catch(error){
+        const code=error instanceof Stage02Error?error.code:'UNAVAILABLE';
+        respond(res,{INVALID:400,DENIED:403,STALE:409,BUSY:423,UNAVAILABLE:503}[code],{error:code});
+      }
+      return;
+    }
     if(raw===archivedDeleteEndpoint){
       const deletion=options.archivedDeletion;
       if(!isBoundArchivedDeletePort(deletion)){respond(res,404,{error:'NOT_FOUND'});return;}
@@ -457,7 +490,7 @@ export async function startLocalWorkspaceServer(options: {
     }
 
     if (raw === '/api/workspace') {
-      if (req.method === 'GET') { respond(res, 200, await port.read()); return; }
+      if (req.method === 'GET') { respond(res, 200, advertiseStage02(await port.read())); return; }
       if (req.method === 'POST') {
         if (req.headers.origin !== origin) { respond(res, 403, { error: 'INVALID_ORIGIN' }); return; }
         if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) {
@@ -511,7 +544,7 @@ export async function startLocalWorkspaceServer(options: {
             }
             break;
         }
-        respond(res, 200, await port.read());
+        respond(res, 200, advertiseStage02(await port.read()));
         return;
       }
       res.setHeader('Allow', 'GET, POST'); respond(res, 405, { error: 'INVALID_METHOD' }); return;
@@ -571,11 +604,15 @@ export async function startLocalWorkspaceServer(options: {
         res.write('event: workspace\ndata: ' + JSON.stringify(view) + '\n\n');
         followReasoning(view.run?.phase==='running'?view.run.id:undefined);
       };
+      let epoch=0;
       const push = (view: WorkspaceView) => {
-        if (res.destroyed || res.writableEnded || view.revision <= (pending?.revision ?? last)) return;
+        const nextEpoch=options.stage02?(view.stage02Epoch??0):0;
+        if(res.destroyed||res.writableEnded||nextEpoch<epoch)return;
+        if(nextEpoch>epoch){epoch=nextEpoch;last=-1;pending=undefined;followReasoning(undefined);}
+        if(view.revision<=(pending?.revision??last))return;
         const turnId = view.run?.phase==='running'?view.run.id:undefined;
         if (reasoning && reasoning.turnId !== turnId) followReasoning(undefined);
-        pending = view;
+        pending = advertiseStage02(view);
         flushSnapshot();
       };
       res.on('drain', flushSnapshot);

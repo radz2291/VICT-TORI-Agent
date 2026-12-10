@@ -1,0 +1,52 @@
+id: daily-brief
+actions:
+  - id: tori.daily-brief.run
+    revision: "1"
+    kind: capability
+    capabilityId: tori.daily-brief.summarize
+    capabilityRevision: "1"
+    inputContractId: tori.daily-brief.request
+    inputContractRevision: "1"
+    outputContractId: tori.daily-brief.result
+    outputContractRevision: "1"
+workflows:
+  - id: tori.daily-brief.workflow
+    revision: "1"
+    actionId: tori.daily-brief.run
+    agent:
+      id: tori
+      revision: "1"
+    graph:
+      id: tori.daily-brief.workflow
+      entry: summarize
+      nodes:
+        - id: summarize
+          capability: tori.daily-brief.summarize
+      edges: []
+triggers:
+  - id: tori.daily-brief.schedule
+    revision: "1"
+    kind: utc-interval
+    actionId: tori.daily-brief.run
+    intervalSeconds: 86400
+    phaseSeconds: 1800
+    windowSeconds: 15
+    permission: tori.daily-brief.tick
+    producer:
+      id: tori.daily-brief.local-clock
+      revision: "1"
+contractRefs:
+  - id: tori.daily-brief.request
+    revision: "1"
+  - id: tori.daily-brief.result
+    revision: "1"
+capabilityRefs:
+  - id: tori.daily-brief.summarize
+    revision: "1"
+purposes:
+  action:tori.daily-brief.run: Read the past day of granted workspace activity and
+    ask the selected agent for a brief.
+  workflow:tori.daily-brief.workflow@1: Compose the agreed Daily Brief action with
+    the declared Tori profile and narrow read capability.
+  trigger:tori.daily-brief.schedule@1: Propose one Daily Brief per day at 08:30
+    Malaysia time through the trusted local clock.

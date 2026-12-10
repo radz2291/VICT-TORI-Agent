@@ -1,0 +1,46 @@
+format: tori.extension@1
+id: tori.scheduled-job-check
+version: 1.0.0
+requires:
+  extensionApi: "^1.0"
+  vict: "0.4.0-rc.1"
+  renderer: "0.4.0-rc.1"
+  extensions: {}
+modules:
+  - declaration/check.yaml
+contributions:
+  - kind: capability
+    id: tori.scheduled-job-check.inspect
+    revision: "1"
+    contract: tori.scheduled-job-check.input-result@1
+    implementation: tori.scheduled-job-check.native@1
+    effect: read
+    scope: workspace
+    module: declaration/check.yaml
+  - kind: action
+    id: tori.scheduled-job-check.run
+    revision: "1"
+    contract: tori.scheduled-job-check.input-result@1
+    implementation: tori.scheduled-job-check.native-action@1
+    effect: read
+    scope: workspace
+    module: declaration/check.yaml
+  - kind: workflow
+    id: tori.scheduled-job-check.workflow
+    revision: "1"
+    contract: tori.scheduled-job-check.input-result@1
+    implementation: tori.scheduled-job-check.native-workflow@1
+    effect: read
+    scope: workspace
+    module: declaration/check.yaml
+  - kind: schedule
+    id: tori.scheduled-job-check.schedule
+    revision: "1"
+    contract: tori.scheduled-job-check.input-result@1
+    implementation: tori.scheduled-job-check.native-schedule@1
+    effect: read
+    scope: workspace
+    module: declaration/check.yaml
+grants:
+  - workspace.schedule-status.read:tori.scheduled-job-check
+secretSlots: []

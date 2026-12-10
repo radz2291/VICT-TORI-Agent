@@ -1,0 +1,64 @@
+--- a/package/dist/native-binding.js
++++ b/package/dist/native-binding.js
+@@ -102,6 +102,9 @@
+         if (!isCompiledApplicationPlan(plan))
+             return invalid();
+         const assembly = readNativeApplicationAssembly(mounted);
++        const composition = assembly?.schema === 'vict.native-composed-application-assembly@1' ? assembly : undefined;
++        if ((releaseManifest.activation?.kind === 'references') !== (composition !== undefined))
++            return invalid();
+         const readSelection = mounted.runtime.readSelection.bind(mounted.runtime);
+         const readActivationIdentity = mounted.runtime.readActivationIdentity.bind(mounted.runtime);
+         const mutate = dataAdapter.mutate.bind(dataAdapter);
+@@ -288,8 +291,11 @@
+             workflowByAction.delete(action.id);
+             const version = structuralToken(provider.activationVersion);
+             const graphId = structuralToken(provider.graphId);
+-            if (releaseManifest.activation?.kind !== 'reference' ||
+-                releaseManifest.activation.activationVersion !== version)
++            if (composition
++                ? !composition.workflows.some((row) => row.actionId === action.id &&
++                    row.graphId === graphId && row.activationVersion === version)
++                : releaseManifest.activation?.kind !== 'reference' ||
++                    releaseManifest.activation.activationVersion !== version)
+                 return invalid();
+             const stored = await provider.catalog.get(version);
+             if (!stored || stored.graphId !== graphId || stored.activationVersion !== version)
+@@ -363,7 +369,11 @@
+         }
+         if (workflowByAction.size || agentActionById.size || ownerCommands.size)
+             return invalid();
+-        const pinned = [...bindings.values()].filter((value) => value.kind === 'workflow');
++        const pinned = [...bindings.values()].filter((value) => value.kind === 'workflow')
++            .sort((a, b) => a.graphId < b.graphId ? -1 : a.graphId > b.graphId ? 1 : 0);
++        if (composition && (pinned.length !== composition.workflows.length ||
++            new Set(pinned.map(({ graphId }) => graphId)).size !== pinned.length))
++            return invalid();
+         const selectionRevisions = new Map();
+         for (const binding of pinned) {
+             const evidence = await readSelection(binding.graphId, 'native-preparation', new AbortController().signal);
+@@ -410,10 +420,17 @@
+                 renderer,
+                 dataAdapter,
+                 ...(componentRegistry ? { componentRegistry: componentRegistry.identity() } : {}),
+-                ...(first ? { selectedActivationVersion: first.activationVersion } : {}),
++                ...(composition ? {
++                    selectedActivationReferences: pinned.map(({ graphId, activationVersion }) => ({ graphId, activationVersion })),
++                    selectedCompositionVersion: composition.assemblyVersion,
++                } : first ? { selectedActivationVersion: first.activationVersion } : {}),
+             },
+             runtime: {
+                 async readSelection(graph, scope, signal) {
++                    // Graph catalogue identities not mounted in this composed release
++                    // cannot leak as selected via a retained catalogue/adapter.
++                    if (composition && !selectionRevisions.has(graph))
++                        return { state: 'unknown' };
+                     const result = await readSelection(graph, scope, signal);
+                     if (pinned.some((target) => target.graphId === graph &&
+                         (!sameGraph(target.provider.runtime.activeGraph(), target.exact) ||
+@@ -652,5 +669,4 @@
+             });
+         },
+     });
+-}
+-//# sourceMappingURL=native-binding.js.map+}

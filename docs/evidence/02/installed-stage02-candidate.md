@@ -1,0 +1,34 @@
+# Stage 02 installed candidate evidence
+
+Stage 01 base: `15db3545f2a90a426b870ca5830197d58f105e45`. Scope follows the [stage brief](../../stages/02-extensions.md) and TORIS2-001. This document records the builder pass; independent TORIS2-009 is a distinct gate.
+
+- Exact scope: 19 [archives](../../../vendor/stage02/manifest.json); 4 changed overlays with [source and pack receipts](../../../vendor/stage02/README.md), other 15 unchanged. Upstream native source `74147c3cd4a771ea4b1c102ba6a82d97b1092d8b` adds scoped multiple graph/agent/schedule bindings and phased UTC occurrences. Control and renderer archives are unchanged. The opt-in guarded tool persistence change is an exact [VICT–Mastra overlay](../../../vendor/stage02/mastra-source/README.md); ordinary unguarded and guarded no-tool behavior keeps prior per-step persistence. Independent upstream worker reported 1,108 source unit passes and 2 skips; on packed clean consumer, 13 native checks and 116 Stage 1 passing plus one Windows-only skip.
+- [Native installed test](../../../test/host/stage02-installed-extensions.proof.mts): one exact loaded Daily Brief, generated inputs, owner-role ChangeSet checks, readback, exact 08:30 MYT action and stored occurrence, source-matched inspection, denial, and duplicate refusal after reopening the journal.
+- [Product endpoint test](../../../test/host/stage02-product-integration.proof.mts): Tori's actual browser transport endpoints, two programs selected and inspectable in the same native app, one Daily Brief action from Settings and chat, both declared clock times, no duplicate after cold restart, two separate outputs, scope refusal after removal and retained session history. Deterministic generated provider goes through VICT–Mastra; no real data, credential, or network model. Clock advances are injected for occurrence testing, not wall-clock evidence.
+- [Installed Chromium walkthrough](../../../scripts/verify-stage02-browser.py): real compiled desktop and 390 px product surfaces, owner reviews exact pin and enables both packages, pauses schedule while retaining manual access, invokes Daily Brief from Settings and chat, cold restarts, sees the same chat and durable Activity, removes one extension while the other remains. This is separate from the leaf UI fixture. No runtime or data bypass.
+- [Owner lifecycle proof](../../../test/host/stage02-environment.test.mts): native SQLite ChangeSet handles stale revision, setup, pause, guarded upgrade, removal and preserved Activity with generated mount choices. The integrated generated preview additionally installs the real immutable Daily Brief 1.1.0 package. Its Foundry-authored 08:32 declaration replaces 08:30 only under a fresh owner-approved release. Installed endpoints prove the former timing won't dispatch on the next day, the new timing dispatches once, and existing paused state, history and sibling extension persist. The 390 px browser also exercises explicit upgrade and confirms the retained pause state. Absent, unregistered and incompatible dependencies refuse in the resolver tests. A→B→A cannot reuse old approvals.
+- [Schedule journal](../../../test/host/stage02-schedule-journal.test.mts): durable explicit paused vs enabled/missed vs missing policy vs claimed-uncertain, metadata-only receipts and no autonomous replay.
+
+- [Guarded transition integration proof](../../../test/host/stage02-guarded-transition.proof.mts): an existing disposable Stage 01 directory goes through the dedicated launcher to the exact VICT-selected occurrence. Cold recovery completes an old confirmed fence before promotion; an unconfirmed grant or stale occurrence holds promotion. A branched chat survives; an old grant cannot replay; a new confirmed deletion completes after a fresh-process restart without affecting the sibling. The launcher keeps its exclusive lease and does not rewrite prior grants or fences.
+
+- [Guarded product HTTP proof](../../../test/host/stage02-guarded-product.proof.mts) and [guarded Chromium walkthrough](../../../scripts/verify-stage02-guarded-browser.py): start in the original disposable Stage 01 guarded launcher, seed a real conversation, retain the original redacted provider/default configuration, then open Extensions in that same workspace. Owner approves explicit candidates for both examples, changes pause for restart, and fresh processes open only the exact VICT-selected releases. Prior chat survives, new chat still works, and the browser proves pause, Daily Brief execution, mobile upgrade and removal, retained Activity and history. An outstanding delete confirmation blocks approval until canceled; stale or exact old selection cannot bypass the guarded launcher.
+- **Guarded chat correction.** The initial independent check found that the Daily Brief effect completed, but the same protected chat never settled: Mastra retried an ID that the append-only store correctly rejected. The rebuilt VICT–Mastra archive now reads native memory during guarded tool steps, appends the successful settled batch once, and requires the same native readback and provenance stamp before reporting completion. The HTTP proof distinguishes an already-completed action receipt from a cancelled parent chat, proves Stop does not add a partial answer, and checks new ordinary chat plus restart history. No guard was relaxed. Abrupt loss at the exact final append/stamp boundary was not injected.
+- The [installed endpoint proof](../../../test/host/stage02-product-integration.proof.mts) advances a controlled time source and waits for the running host timer to admit the 08:30/08:35 MYT jobs. It also checks duplicate refusal and the 08:32 upgrade. This is production clock-path coverage with an injected time source, not real-calendar/live-provider evidence.
+
+## Scoped gaps
+The guarded product evidence uses a **generated Stage 01 workspace and an offline provider**. The ordinary local/live launcher and actual owner workspace were not altered, promoted, or tested with Stage 02. The generated entry point intentionally rejects a live workspace. No broader MCP, App Map redesign, marketplace, deployment or Stage 03. Timing supports the verified example schedules (08:30, upgraded 08:32, and 08:35 MYT); no arbitrary recurrence editor.
+
+## Review commands
+From a clean local clone with Node 24.22.3:
+
+```sh
+node scripts/verify-stage02-package-pins.mjs vendor/stage02/manifest.json package-lock.json
+npm ci
+npm run build
+node scripts/verify-stage02-composer.mjs candidate
+node --disable-warning=ExperimentalWarning --test test/host/stage02-installed-extensions.proof.mts test/host/stage02-product-integration.proof.mts test/host/stage02-guarded-transition.proof.mts test/host/stage02-guarded-product.proof.mts
+python scripts/verify-stage02-browser.py
+python scripts/verify-stage02-guarded-browser.py
+```
+
+If using a specific installed Chromium executable, pass `--chromium`.

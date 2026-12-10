@@ -60,6 +60,8 @@ export interface ModelSelectionView {
 }
 
 export interface WorkspaceView {
+  readonly stage02?:true;
+  readonly stage02Epoch?:number;
   readonly archiveDeletionRecovered?:number;
   readonly modelSelection?: ModelSelectionView;
   readonly oneMessageModels?: ModelSelectionView;
@@ -91,6 +93,7 @@ export interface TurnSendRequest {
 }
 
 export interface WorkspacePort {
+  readonly stage02?:import('./stage02-port.ts').Stage02Port;
   inlineVersion?(input:import('./inline-version-port').InlineVersionCommand):Promise<void>;
   readonly archivedDeletion?:ArchivedDeletePort;
   readonly agentManagement?:import('./agent-management-port').AgentManagementPort;

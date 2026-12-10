@@ -1,0 +1,192 @@
+{
+  "format": 1,
+  "scope": "Stage 02 candidate; clean install and native qualification required",
+  "packages": [
+    {
+      "name": "@mastra/core",
+      "version": "1.88.0-alpha.10",
+      "archive": "vendor/stage01/mastra-core-1.88.0-alpha.10.tgz",
+      "baseIntegrity": "sha512-QU5wa6hh2M9oR/yb4fr3KVzsBSHoiJBicXGteKTZC3lxyjw+8T9XsddcmJgoTdMLfSSwoHFz1MggIR5B3f5bFQ==",
+      "integrity": "sha512-l32JIj12xAYOpUok2b6Pdgu69rccD+IDIPYA1Nfr3SD6KSlt4NMdjgwFVFXkmArDrjhj+RgfbXV9Fo71c192IQ==",
+      "changes": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mastra/libsql",
+      "version": "1.34.0-alpha.5",
+      "archive": "vendor/stage01/mastra-libsql-1.34.0-alpha.5.tgz",
+      "baseIntegrity": "sha512-CiCrIrNUMf9t2Rpcei+ABsWINOYLXop8Rf08/IN/n26aRjqJIh4q7/3L2EUB3RvyHjtRJn1AxBTuRgOsiG6nkw==",
+      "integrity": "sha512-CiCrIrNUMf9t2Rpcei+ABsWINOYLXop8Rf08/IN/n26aRjqJIh4q7/3L2EUB3RvyHjtRJn1AxBTuRgOsiG6nkw==",
+      "changes": []
+    },
+    {
+      "name": "@mastra/memory",
+      "version": "1.43.0-alpha.7",
+      "archive": "vendor/stage01/mastra-memory-1.43.0-alpha.7.tgz",
+      "baseIntegrity": "sha512-YUmU2FobEpB2+5JVzR08mRAdo5s8vQFdTGlzof9ieQpXsWc13k3s+JhN1rl5P/sNQNd3UHA7NC08voaDvRv7Wg==",
+      "integrity": "sha512-YUmU2FobEpB2+5JVzR08mRAdo5s8vQFdTGlzof9ieQpXsWc13k3s+JhN1rl5P/sNQNd3UHA7NC08voaDvRv7Wg==",
+      "changes": []
+    },
+    {
+      "name": "@mastra/schema-compat",
+      "version": "1.4.3-alpha.0",
+      "archive": "vendor/stage01/mastra-schema-compat-1.4.3-alpha.0.tgz",
+      "baseIntegrity": "sha512-lCSqcX3f9MlUvAK1Q5wFKmlJ1En85G8Rcriqt2L2mX0BHeXarqoFaiROWXdQ0e1ogHgn7HORscOTeT0vVuPHkQ==",
+      "integrity": "sha512-lCSqcX3f9MlUvAK1Q5wFKmlJ1En85G8Rcriqt2L2mX0BHeXarqoFaiROWXdQ0e1ogHgn7HORscOTeT0vVuPHkQ==",
+      "changes": []
+    },
+    {
+      "name": "@victframework/appdata-sqlite",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage01/victframework-appdata-sqlite-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-i6IjSU6TcBO/5WwREs1Zopqi32QFM2IRUf/t3/RmKAByzm5hxYhwB5mjSE53vHIxy+GBHxRZIEqiPIqxsqsx9w==",
+      "integrity": "sha512-i6IjSU6TcBO/5WwREs1Zopqi32QFM2IRUf/t3/RmKAByzm5hxYhwB5mjSE53vHIxy+GBHxRZIEqiPIqxsqsx9w==",
+      "changes": []
+    },
+    {
+      "name": "@victframework/application",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage02/victframework-application-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-WI1UoFLrmhQmGFtKSK2H8/lBqSnBVxp1oNwr5TJyoIjLxZDjyrE/AZLWEJM456+D5D136wEI98Q/kWpS2mmzcA==",
+      "integrity": "sha512-PQi5HnqIgN18dxrTn8qpL/YVfX8rKWrU2s8lh0NA6N79KpLU/wyb0CuaYldrsAr+Q8hzPZGraBydLxy9cowabw==",
+      "changes": [
+        "package/dist/app-inspector.d.ts",
+        "package/dist/app-inspector.js",
+        "package/dist/app-inspector.js.map",
+        "package/dist/index.d.ts",
+        "package/dist/index.js",
+        "package/dist/index.js.map",
+        "package/dist/local-description-slot.js",
+        "package/dist/local-description-slot.js.map",
+        "package/dist/native-application-assembly.d.ts",
+        "package/dist/native-application-assembly.js",
+        "package/dist/native-application-assembly.js.map",
+        "package/dist/native-binding.js",
+        "package/dist/release.d.ts",
+        "package/dist/release.js",
+        "package/dist/release.js.map"
+      ],
+      "sourceCommit": "74147c3cd4a771ea4b1c102ba6a82d97b1092d8b"
+    },
+    {
+      "name": "@victframework/contracts",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage01/victframework-contracts-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-Sb0JzBF7Ilj8vBVP3s/NsYr8+UpNY/pQgduiyP/4uwNO4N7tdn3OMTvGF/afEHwV3Ns3zTPwqDZPG0D2C0W0Xw==",
+      "integrity": "sha512-Sb0JzBF7Ilj8vBVP3s/NsYr8+UpNY/pQgduiyP/4uwNO4N7tdn3OMTvGF/afEHwV3Ns3zTPwqDZPG0D2C0W0Xw==",
+      "changes": []
+    },
+    {
+      "name": "@victframework/control",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage01/victframework-control-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-HMLwkmNyTD8d2hkgZscsQ9esUOpXbk+KdjTUHTi7qxO1HUmE9OUj7C52lKBuV0qDXTqL24sp05uetvJtaPziwg==",
+      "integrity": "sha512-HMLwkmNyTD8d2hkgZscsQ9esUOpXbk+KdjTUHTi7qxO1HUmE9OUj7C52lKBuV0qDXTqL24sp05uetvJtaPziwg==",
+      "changes": []
+    },
+    {
+      "name": "@victframework/kernel",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage01/victframework-kernel-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-7pt9eZ1pMEFEGaGdnTmOcfGbUPeMhhGp0howTKE9Y0l9ztna8y5f6G5eeZwKheBJtZu0xz01snWsVhiZUnnqXw==",
+      "integrity": "sha512-7pt9eZ1pMEFEGaGdnTmOcfGbUPeMhhGp0howTKE9Y0l9ztna8y5f6G5eeZwKheBJtZu0xz01snWsVhiZUnnqXw==",
+      "changes": []
+    },
+    {
+      "name": "@victframework/mastra",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage02/victframework-mastra-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-uzv9yDMkqk2EavBTqPAx4f1Hg8EqxN26tq7bvKwpylz992WQdZOZ4b8IOpOgFuQTy8Ng73Du8X+1tw7CGYqAbw==",
+      "integrity": "sha512-7DspLBAT70db/jnwRGMQblS14J9EZz+D9jvNu63Dh/qQuiW+KkvJZp+CjwjX44a7pkv5e+4q/dhFBTGk3I+FyQ==",
+      "changes": [
+        "package/dist/adapter.js",
+        "package/dist/guarded-completion.js"
+      ],
+      "sourceCommit": "1ec3127287d139f6d1448a6c89d1bb0790e6bd5d"
+    },
+    {
+      "name": "@victframework/runtime",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage01/victframework-runtime-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-gTsgQwUwcIFRCXtnFNo5v0JUKPlJt1CF/GUrxUZHCCvJUrlltYjjcY6ka8O5AJtBaEoUFR7b58Xxp/56Oiamaw==",
+      "integrity": "sha512-gTsgQwUwcIFRCXtnFNo5v0JUKPlJt1CF/GUrxUZHCCvJUrlltYjjcY6ka8O5AJtBaEoUFR7b58Xxp/56Oiamaw==",
+      "changes": []
+    },
+    {
+      "name": "@victframework/scaffolder",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage02/victframework-scaffolder-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-RSPTJpSJiSr5EL7YjFuTNmf/yucAA9qweKPdvQcGweL1m0joTdsshCsZ/oZwQUTBRr4pbxrFx7b15j6PJvZvpw==",
+      "integrity": "sha512-KiCn7pYSENPYqyFpYIMJnQbYtWAX3Q429oIXLEM4mDLLBEtBeqVjVQGGk3nJ5J4pEWlUbJfDgh6Rb8qziuhxTA==",
+      "changes": [
+        "package/dist/composite.js",
+        "package/dist/composite.js.map"
+      ],
+      "sourceCommit": "74147c3cd4a771ea4b1c102ba6a82d97b1092d8b"
+    },
+    {
+      "name": "@victframework/sdk",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage02/victframework-sdk-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-laTEU3twdvRTJj3nL9KtAYE1NYiwmMtn6IsifIyoIKOm47FjbUYWwWKQ8vvX1YtaPIby1bwYIv8tGjlUr9jA2w==",
+      "integrity": "sha512-WNys4iaFaUuXIQLRkkI0/EcyhgMOpSfF2C+SO7trWwW4pR2nXVon1MVrV19QudnoSDXkBnE2oQ03fazaXuDPng==",
+      "changes": [
+        "package/dist/application.d.ts",
+        "package/dist/index.d.ts"
+      ],
+      "sourceCommit": "74147c3cd4a771ea4b1c102ba6a82d97b1092d8b"
+    },
+    {
+      "name": "@victframework/server",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage01/victframework-server-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-Xa+kZfzntBHTupleAj8+RLaSo2BoRrkH+f03H6Dd367Uprvz+e+sg59TQBVRlXTxaAdYgusLpSAYwaAGw98hwg==",
+      "integrity": "sha512-Xa+kZfzntBHTupleAj8+RLaSo2BoRrkH+f03H6Dd367Uprvz+e+sg59TQBVRlXTxaAdYgusLpSAYwaAGw98hwg==",
+      "changes": []
+    },
+    {
+      "name": "@victframework/store-sqlite",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage01/victframework-store-sqlite-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-PedF4s5a98BFRph/zpYPT2cLETjLLDmPD4gRbXxr/Pre8jCA5udEEKHiNWFMplpG+znJb538okl/zjkPaOkdSg==",
+      "integrity": "sha512-PedF4s5a98BFRph/zpYPT2cLETjLLDmPD4gRbXxr/Pre8jCA5udEEKHiNWFMplpG+znJb538okl/zjkPaOkdSg==",
+      "changes": []
+    },
+    {
+      "name": "@victframework/ui",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage01/victframework-ui-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-zobQELIijYzh7l5GRrgXOt8WeCNt/lmZJxGPVRw5ohzddHGuF5Qxmy5AfO/aS82fPNAIW0qd3MQkjwtvi1iqAg==",
+      "integrity": "sha512-zobQELIijYzh7l5GRrgXOt8WeCNt/lmZJxGPVRw5ohzddHGuF5Qxmy5AfO/aS82fPNAIW0qd3MQkjwtvi1iqAg==",
+      "changes": []
+    },
+    {
+      "name": "@victframework/ui-ai-svelte",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage01/victframework-ui-ai-svelte-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-W83TRxvPM3Y3JJFT6NNF7H6JrHBhmdRynj+bvu/pz2EaO8C9TKplhR13U2cygO9LYAuB2Ia0LFbLCt8Ay0DHtg==",
+      "integrity": "sha512-hVtjt8uq2mCHpKM4ISgethFKNhyxByAkbBOXKBfBo/N5RsDyls+mmLdTw1mPoajp9iqswcE7Pku3z6irBwMTcw==",
+      "changes": [
+        "src/Conversation.svelte",
+        "src/authoring/Transcript.svelte"
+      ]
+    },
+    {
+      "name": "@victframework/ui-svelte",
+      "version": "0.4.0-rc.1",
+      "archive": "vendor/stage01/victframework-ui-svelte-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-azH01cpUNu6lsXI0rMfGe6v9mgB2rK48LBZO45TvW49xWu8cmgmQur9z6b7dY4gLr0UWfUu/KR8dKcPNupsWBA==",
+      "integrity": "sha512-azH01cpUNu6lsXI0rMfGe6v9mgB2rK48LBZO45TvW49xWu8cmgmQur9z6b7dY4gLr0UWfUu/KR8dKcPNupsWBA==",
+      "changes": []
+    },
+    {
+      "name": "runed",
+      "version": "0.37.1",
+      "archive": "vendor/stage01/runed-0.37.1-zod-closure.tgz",
+      "baseIntegrity": "sha512-ufuZzmBxoHk3OQPZDzN3ezhvO6wy3mPN6s3aO9uzxFMw+KIRBToZktsEeQU8p5H8Ww0d5E7Sfca7dksq7HV/9A==",
+      "integrity": "sha512-ufuZzmBxoHk3OQPZDzN3ezhvO6wy3mPN6s3aO9uzxFMw+KIRBToZktsEeQU8p5H8Ww0d5E7Sfca7dksq7HV/9A==",
+      "changes": []
+    }
+  ]
+}

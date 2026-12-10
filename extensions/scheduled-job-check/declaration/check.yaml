@@ -1,0 +1,46 @@
+id: scheduled-job-check
+actions:
+  - id: tori.scheduled-job-check.run
+    revision: "1"
+    kind: capability
+    capabilityId: tori.scheduled-job-check.inspect
+    capabilityRevision: "1"
+    inputContractId: tori.scheduled-job-check.input
+    inputContractRevision: "1"
+    outputContractId: tori.scheduled-job-check.result
+    outputContractRevision: "1"
+workflows:
+  - id: tori.scheduled-job-check.workflow
+    revision: "1"
+    actionId: tori.scheduled-job-check.run
+    graph:
+      id: tori.scheduled-job-check.workflow
+      entry: inspect
+      nodes:
+        - id: inspect
+          capability: tori.scheduled-job-check.inspect
+      edges: []
+triggers:
+  - id: tori.scheduled-job-check.schedule
+    revision: "1"
+    kind: utc-interval
+    actionId: tori.scheduled-job-check.run
+    intervalSeconds: 86400
+    phaseSeconds: 2100
+    windowSeconds: 15
+    permission: tori.scheduled-job-check.tick
+    producer:
+      id: tori.scheduled-job-check.local-clock
+      revision: "1"
+contractRefs:
+  - id: tori.scheduled-job-check.input
+    revision: "1"
+  - id: tori.scheduled-job-check.result
+    revision: "1"
+capabilityRefs:
+  - id: tori.scheduled-job-check.inspect
+    revision: "1"
+purposes:
+  action:tori.scheduled-job-check.run: Check only the workspace’s authorized job
+    status and timing; surface missed, not completed, refused, or unconfirmed
+    runs without retrying.
