@@ -1,6 +1,6 @@
 # Stage 03 — Scene Review
 
-Status: Stage 03 accepted and closed in Rolladice Work. All 11 tickets are Done; the [final independent Stage 03 and whole-app Foundry evidence](../docs/evidence/03/foundry-rerun-restored-ui.md) covers the revised candidate. App Map coverage remains partial. No main merge, deployment, owner workspace activation, or Stage 04 work. This brief implements Master Specification §5, not a replacement for those contracts.
+Status: Stage 03 accepted and closed in Rolladice Work. All 11 tickets are Done; the [final independent Stage 03 and whole-app Foundry evidence](../docs/evidence/03/foundry-rerun-restored-ui.md) covers the revised candidate. App Map coverage remains partial. The owner authorized the verified Stage 03 source merge to `main`; see the [merge receipt](../../STATE.md#stage-03-owner-acceptance). No deployment, owner workspace activation, or Stage 04 work. This brief implements Master Specification §5, not a replacement for those contracts.
 
 ## What Radzi should be able to do
 
