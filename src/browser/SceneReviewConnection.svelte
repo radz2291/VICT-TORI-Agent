@@ -25,7 +25,7 @@
     reviewArea?.querySelector<HTMLElement>('h2')?.focus();
   }
   let draftPolling = $derived(!dispatching && !!bundle?.projection.draft &&
-    ['admitting', 'running', 'stopping'].includes(bundle.projection.draft.status));
+    ['admitting', 'running', 'stopping', 'settling'].includes(bundle.projection.draft.status));
 
   $effect(() => {
     if (!draftPolling) return;
