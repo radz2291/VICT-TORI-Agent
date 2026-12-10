@@ -23,3 +23,19 @@ TORI_NATIVE_FIRST_CHROMIUM=<chromium> TORI_WRITE_PROOF_CHROMIUM=<chromium> node 
 ## Hold for final composed revision
 
 Re-run one exact generated source through durable proposal, actual preview, trusted review, separately authorized native selection, selected standard chat and form writes, generated saved-record read/navigation, toggles and compatible rollback. Add failed exact generated repair simulation with old serving data and selection intact, then require separately approved native repaired selection and the same journey. A real scoped provider/model must invoke the exact installed Builder from ordinary chat, leading to one verifiable durable proposal transition and unchanged serving release/occurrence, installed contributions and practice records. Synthetic events are not a live substitute. Review all six instruments and source/selection evidence distinctly from product behavior on the final integrated SHA. Broader regressions, Windows containment and product readiness are unqualified by this checkpoint; no main merge or deployment.
+
+## 4f9f656 composed offline follow-up
+
+Verified exact `4f9f6562eefb4c22ce59a630ba22917e992fcd8c`, tree `c2a111abe15ea66b45080c84b8b9876c523fcb14` in the same independent clean consumer. No changes to `package.json`, lock, or vendored packages from 6021f08; rechecked all 19 pins, rebuilt, and confirmed tracked checkout clean. **20/20** targeted checks passed. Chromium 131 was explicitly enabled for the generated detached history and separate Settings review journeys.
+
+- **Genuinely generated selection, bounded HTTP fixture:** Builder's candidate did not change the serving selection. A validated detached save reached its own broker and did not enter the target. Normal Enable and changed approval hash refused; the isolated exact native Operator approval selected once, and the selected stock form wrote all six fields of one fictional record. Disable hid the extension; same-store restart preserved disabled policy; re-enable changed epoch; old command and revoked-grant fresh command refused. A separately reviewed native rollback returned to the original release at occurrence 3, retained the record verbatim, and the old approval became historical. Operator regressions also covered failed-mount recovery and changed bytes/grants/evidence/expiry.
+- **Generated history, detached browser only:** actual stock date/text form and List at 390px, two distinct accepted records on the same date, exact duplicate refused, one distinct date, and newest next experiment unchanged while paging to the older full entry. This is not proof of history on the selected serving release or after rollback.
+- **Native Settings review browser, separate neutral fixture:** 390px, precise keyboard-focus stale handling, native successful receipt, historical replay without extra selection, and 503 for selected-but-unmounted without exposing an approve-again control. This is not yet a continuous Chromium journey from the generated Builder proposal into generated owner review and serving history.
+- Guarded host and one-use permit preflight passed in synthetic/offline tests. No provider call, credential use, real owner approval or external rollout. Still held: selected chat and form convergence, generated selected read/continuity, single product preview/handoff, generated governed Healer, and authorized live provider. Do not use this partial composed result as final acceptance.
+
+```sh
+npm run build
+TORI_BUILDER_PROOF_CHROMIUM=<chromium> TORI_BUILDER_PROJECTION_PROOF=1 \
+  node --disable-warning=ExperimentalWarning --test test/stage04/*test.* test/host/stage04-{generated-operator,chat-write}.proof.mts test/host/stage04-{operator,operator-mounted}.test.mts test/host/stage03-live-route-preflight.test.mts test/host/chat-extension-tool-epoch.test.mts
+python test/host/stage04-operator-review-ui.py --chromium <chromium>
+```
