@@ -575,7 +575,8 @@
                 ? native.projection : undefined}
               {@const draftSessionId = view.sessionId}
               <NativeConversation initialDraft={draftSessionId ? nativeDrafts.get(draftSessionId) : undefined}
-                onDraftChange={text => { if (draftSessionId) rememberDraft(draftSessionId, text); }} feedTail={responseTail} onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
+                onDraftChange={text => { if (draftSessionId) rememberDraft(draftSessionId, text); }}
+                onChatExtensionAnswer={port.chatExtensionAnswer} feedTail={responseTail} onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
                 replyThinking={visibleThinking} {orderedRows} agents={view.agents} onAgentChoice={id=>select('agent',id)}
                 agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
                 oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
