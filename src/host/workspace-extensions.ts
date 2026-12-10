@@ -1,7 +1,8 @@
+import type {ApplicationPlan, NativeActionResult, NativeSelectedApplicationAssembly} from '@victframework/application';
 import {loadExtensionPackage,type ResolvedExtensionCandidate} from '../extensions/index.ts';
-import {sameExtensionActivation,type ExtensionActivation,type ExtensionLifecycle,type ExtensionSurfaceResponse,
+import {sameExtensionActivation,validExtensionKey,type ExtensionActivation,type ExtensionLifecycle,type ExtensionSurfaceResponse,
   type ExtensionSurfaceRequest,type TrustedWorkspaceExtension,type WorkspaceExtensionHost,type WorkspaceExtensionRuntime,
-  type WorkspaceExtensionSurface,type WorkspaceExtensionMount,type WorkspaceExtensionReference} from '../extensions/ui-contract.ts';
+  type WorkspaceExtensionSurface,type WorkspaceExtensionMount,type WorkspaceExtensionReference,type NativeFormSurfaceView} from '../extensions/ui-contract.ts';
 import type {Stage02Selection,SelectedStage02Package} from './stage02-environment.ts';
 
 type CoreContext=Omit<WorkspaceExtensionHost,'extensionId'|'lifecycle'|'current'|'readDocument'|'startAgentTurn'>;
@@ -11,6 +12,7 @@ type Options=CoreContext&{
   selected():readonly SelectedStage02Package[];
   policyEpoch(extensionId:string):number|undefined;
   readSelection():Promise<Stage02Selection|undefined>;
+  readMountedPlan():Readonly<{generation:string;releaseVersion:string;plan:ApplicationPlan;assembly?:NativeSelectedApplicationAssembly}>|undefined;
   readMountedDocument(id:string,revision:string):ReturnType<WorkspaceExtensionHost['readDocument']>;
   startScopedAgentTurn(activation:ExtensionActivation,...args:Parameters<WorkspaceExtensionHost['startAgentTurn']>):ReturnType<WorkspaceExtensionHost['startAgentTurn']>;
 };
@@ -26,6 +28,44 @@ export async function openWorkspaceExtensions(options:Options){
   const routeKey=(extensionId:string,surfaceId:string)=>extensionId+'\n'+surfaceId;
   const routeSelected=(a:ExtensionActivation,surfaceId:string)=>
     selectedRoutesByRelease.get(a.releaseVersion)?.has(routeKey(a.extensionId,surfaceId))===true;
+  const selectedForms=new Map<string,ResolvedExtensionCandidate['contributions']>();
+  function formView(activation:ExtensionActivation, surfaceId:string){
+    const mounted=options.readMountedPlan();
+    const host=options.mount();
+    if(!mounted||!host||mounted.generation!==host.generation||mounted.releaseVersion!==activation.releaseVersion||
+      host.selection.occurrence!==activation.selectionOccurrence||host.selection.releaseVersion!==activation.releaseVersion)return;
+    const {plan}=mounted;
+    const source=selectedForms.get(activation.releaseVersion)?.filter(row=>row.extensionId===activation.extensionId);
+    const routeRef=source?.find(row=>row.kind==='route'&&row.id===surfaceId&&row.effect==='read'&&row.scope==='workspace');
+    const compiled=plan.routes.find(row=>row.route.id===surfaceId);
+    const owned=(id:string)=>id.startsWith(activation.extensionId+'.');
+    if(!routeRef||!compiled?.screen||!owned(compiled.screen.id)||compiled.route.redirect||!/^\/[a-z0-9/-]+$/.test(compiled.route.path)||
+      compiled.screen.uiDocument||compiled.screen.breadcrumbs?.length)return;
+    const surfaces=compiled.screen.layout.flatMap(region=>region.surfaces);
+    const forms=surfaces.filter(surface=>surface.role==='form');
+    if(forms.length!==1||surfaces.some(surface=>surface.role!=='form'&&surface.role!=='text'))return;
+    const formSurface=forms[0]!;
+    if(formSurface.role!=='form'||!owned(formSurface.id)||!owned(formSurface.formId)||formSurface.viewId)return;
+    const form=plan.forms[formSurface.formId];
+    const action=form&&plan.actions[form.submitActionId];
+    const actionRef=action&&source?.find(row=>row.kind==='action'&&row.id===action.id&&row.revision===action.revision&&
+      row.effect==='write'&&row.scope==='workspace'&&row.module===routeRef.module&&
+      row.contract===form.inputContractId+'@'+form.inputContractRevision);
+    if(!form||action?.kind!=='capability'||!actionRef||
+      form.inputContractId!==action.inputContractId||form.inputContractRevision!==action.inputContractRevision)return;
+    const cap=source?.find(row=>row.kind==='capability'&&row.id===action.capabilityId&&row.revision===action.capabilityRevision&&
+      row.effect==='write'&&row.scope==='workspace'&&row.contract===actionRef.contract);
+    const workflow=mounted.assembly?.schema==='vict.native-composed-application-assembly@1'&&
+      mounted.assembly.workflows.find(row=>row.actionId===action.id);
+    if(!cap||!workflow||!source?.some(row=>row.kind==='workflow'&&row.id===workflow.graphId&&
+      row.effect==='write'&&row.scope==='workspace'&&row.contract===actionRef.contract))return;
+    const {nav:_, ...route}=compiled.route;
+    const view:NativeFormSurfaceView={
+      path:route.path,plan:{applicationId:plan.applicationId,applicationRevision:plan.applicationRevision,applicationVersion:plan.applicationVersion,
+        routes:[{route,screen:compiled.screen}],screens:{[compiled.screen.id]:compiled.screen},views:{},forms:{[form.formId]:form},actions:{[action.id]:action},components:[],manifest:{}},
+    };
+    return {view,actionId:action.id,generation:mounted.generation};
+  }
   const opened=new Map<string,WorkspaceExtensionRuntime>();
   type Lease={activation:ExtensionActivation;mounted:WorkspaceExtensionMount;current:WorkspaceExtensionMount};
   const leases=new Map<string,Lease>();
@@ -96,6 +136,7 @@ export async function openWorkspaceExtensions(options:Options){
       cards:[...opened.values()].flatMap(x=>x.chatCards??[]),
       installed(set:ResolvedExtensionCandidate,releaseVersion:string){
         selectedRoutesByRelease.set(releaseVersion,new Set(set.contributions.filter(x=>x.kind==='route').map(x=>routeKey(x.extensionId,x.id))));
+        selectedForms.set(releaseVersion,set.contributions);
         const has=(extensionId:string,kind:string,id:string,revision:string)=>set.contributions.some(x=>
           x.extensionId===extensionId&&x.kind===kind&&x.id===id&&x.revision===revision);
         const installed=[...opened].filter(([id])=>set.lock.packages.some(pkg=>pkg.id===id));
@@ -149,6 +190,33 @@ export async function openWorkspaceExtensions(options:Options){
            !await options.authorizeSession(options.ownerActorId,options.workspaceId,sessionId)||!lifecycle.isCurrent(activation))return denied;
         if(binding.occurrence!==activation.selectionOccurrence||binding.epoch!==activation.epoch)return stale;
         if(request.method==='POST'&&(!expected||!sameExtensionActivation(activation,expected)))return stale;
+        if(registration.nativeForm){
+          if(request.tail!==''||request.query.size)return denied;
+          const form=formView(activation,surfaceId);
+          if(!form)return denied;
+          if(request.method==='GET')return {status:200,body:{activation,nativeForm:form.view}};
+          const command=request.command;
+          if(!command||typeof command!=='object'||Array.isArray(command))return denied;
+          const input=command as Record<string,unknown>;
+          if(Object.keys(input).length!==3||input.actionId!==form.actionId||!validExtensionKey(input.requestId)||
+            !Object.hasOwn(input,'input'))return denied;
+          const mount=current(extensionId);
+          if(!mount||mount.generation!==form.generation||!lifecycle.isCurrent(activation))return stale;
+          let open=true,called=false, receipt:NativeActionResult|undefined;
+          const result=await registration.nativeForm.submit({
+            activation,sessionId,actionId:form.actionId,requestId:input.requestId,input:input.input,
+            async dispatch(context){
+              if(!open||called)return {ok:false,code:'TORI_EXTENSION_ACTION_UNAVAILABLE',message:'Form already dispatched.'};
+              called=true;
+              return receipt=await mount.host.dispatch({generation:form.generation,actionId:form.actionId,input:input.input},context);
+            },
+          }).finally(()=>{open=false;});
+          // Neither extension output nor native receipts are exposed to the form browser.
+          if(result===receipt&&result.ok&&result.receipt?.actionId===form.actionId&&result.receipt.generation===form.generation&&
+            result.receipt.releaseVersion===activation.releaseVersion&&result.receipt.runStatus==='completed'&&validExtensionKey(result.receipt.runId))return {status:200,body:{ok:true}};
+          const invalid=!result.ok&&result.code==='NATIVE_CONTRACT_REJECTED';
+          return {status:invalid?422:409,body:{ok:false,code:invalid?'CONTRACT_REJECTED':'ACTION_UNAVAILABLE'}};
+        }
         const result=await registration.handle({...request,activation,sessionId});
         if(!await lifecycle.authorizes(activation))return denied;
         if(request.method==='GET'&&request.tail===''&&result.status===200&&result.body&&typeof result.body==='object'&&!Array.isArray(result.body))

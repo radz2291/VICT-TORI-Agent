@@ -1,0 +1,67 @@
+id: stage04-native-form-proof
+routes:
+  - id: tori.form-proof.workspace
+    path: /form-proof
+    screenId: tori.form-proof.screen
+screens:
+  - id: tori.form-proof.screen
+    title: Fictional practice sample
+    layout:
+      - name: main
+        surfaces:
+          - role: text
+            id: tori.form-proof.intro
+            content: Try one synthetic practice record.
+          - role: form
+            id: tori.form-proof.form-surface
+            formId: tori.form-proof.form
+forms:
+  - formId: tori.form-proof.form
+    resourceId: tori_form_proof
+    resourceRevision: '1'
+    inputContractId: tori.form-proof.input
+    inputContractRevision: '1'
+    submitActionId: tori.form-proof.save
+    fields:
+      - { name: day, label: Practice date, widget: date, required: true }
+      - { name: note, label: Practice note, widget: text, required: true }
+resources:
+  - schema: vict.resource@1
+    id: tori_form_proof
+    revision: '1'
+    identity: { key: id }
+    fields:
+      - { name: id, type: string, required: true }
+      - { name: day, type: string, required: true }
+      - { name: note, type: string, required: true }
+    queries: {}
+    mutations: []
+actions:
+  - id: tori.form-proof.save
+    revision: '1'
+    kind: capability
+    capabilityId: tori.form-proof.effect
+    capabilityRevision: '1'
+    inputContractId: tori.form-proof.input
+    inputContractRevision: '1'
+    outputContractId: tori.form-proof.result
+    outputContractRevision: '1'
+workflows:
+  - id: tori.form-proof.workflow
+    revision: '1'
+    actionId: tori.form-proof.save
+    graph:
+      id: tori.form-proof.workflow
+      entry: save
+      nodes:
+        - id: save
+          capability: tori.form-proof.effect
+      edges: []
+contractRefs:
+  - { id: tori.form-proof.input, revision: '1' }
+  - { id: tori.form-proof.result, revision: '1' }
+capabilityRefs:
+  - { id: tori.form-proof.effect, revision: '1' }
+purposes:
+  action:tori.form-proof.save: Run the installed typed workflow to save one fictional practice record.
+  workflow:tori.form-proof.workflow@1: Qualify one stock form submission with a durable synthetic result.

@@ -113,6 +113,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     definitions:input.workspaceExtensions??[],directory:input.directory,ownerActorId:ownerId,workspaceId,now,
     mount:loadPort,selected:()=>installed,policyEpoch:id=>policyEpoch?.(id),readSelection:readRelease,
     authorizeSession,
+    readMountedPlan:()=>workspace?.extensionNative?.host.current(),
     async readMountedDocument(id,revision){return workspace?.extensionNative?.readExtensionDocument(id,revision);},
     async startScopedAgentTurn(activation,sessionId,text,pin){
       const start=workspace?.startExtensionAgentTurn;

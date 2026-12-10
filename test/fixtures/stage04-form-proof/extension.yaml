@@ -1,0 +1,43 @@
+format: tori.extension@1
+id: tori.form-proof
+version: 1.0.0
+requires:
+  extensionApi: "^1.0"
+  vict: "0.4.0-rc.1"
+  renderer: "0.4.0-rc.1"
+modules: [declarations/form.yaml]
+contributions:
+  - kind: route
+    id: tori.form-proof.workspace
+    revision: '1'
+    contract: tori.form-proof.route@1
+    implementation: tori.form-proof.surface@1
+    effect: read
+    scope: workspace
+    module: declarations/form.yaml
+  - kind: action
+    id: tori.form-proof.save
+    revision: '1'
+    contract: tori.form-proof.input@1
+    implementation: tori.form-proof.adapter@1
+    effect: write
+    scope: workspace
+    module: declarations/form.yaml
+  - kind: workflow
+    id: tori.form-proof.workflow
+    revision: '1'
+    contract: tori.form-proof.input@1
+    implementation: tori.form-proof.adapter@1
+    effect: write
+    scope: workspace
+    module: declarations/form.yaml
+  - kind: capability
+    id: tori.form-proof.effect
+    revision: '1'
+    contract: tori.form-proof.input@1
+    implementation: tori.form-proof.adapter@1
+    effect: write
+    scope: workspace
+    module: declarations/form.yaml
+grants: [tori.form-proof.save]
+secretSlots: []
