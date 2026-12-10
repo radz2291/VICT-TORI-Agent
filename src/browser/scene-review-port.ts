@@ -15,6 +15,7 @@ export interface SceneReviewDocument {
 export interface SceneReviewBundle {
   readonly release: SceneReviewReleaseIdentity;
   readonly document: SceneReviewDocument;
+  readonly artifactDocument?: SceneReviewDocument;
   readonly projection: SceneReviewProjection;
 }
 
@@ -28,6 +29,17 @@ export const sceneReviewActions = {
   draftStart: 'tori.scene-review.draft.start',
   draftStop: 'tori.scene-review.draft.stop',
 } as const;
+
+export const sceneReviewArtifactActions = {
+  save: 'tori.scene-artifact.save',
+  observe: 'tori.scene-artifact.observe',
+} as const;
+
+export interface SceneReviewArtifactReference {
+  readonly id: string;
+  readonly title: string;
+  readonly revision: number;
+}
 
 export type SceneReviewRunState = 'waiting' | 'completed' | 'cancelled' | 'failed' | 'running' | 'expired' | 'unavailable';
 
@@ -58,6 +70,7 @@ export interface SceneReviewProjection {
   readonly canStart: boolean;
   readonly canStop: boolean;
   readonly draft?: SceneReviewDraftProjection;
+  readonly artifact?: SceneReviewArtifactReference;
 }
 
 type ActionInput = { readonly requestId: string; readonly sessionId: string };
@@ -65,9 +78,13 @@ export type SceneReviewIntent =
   | { readonly actionId: typeof sceneReviewActions.start; readonly input: ActionInput & { readonly note: string } }
   | { readonly actionId: typeof sceneReviewActions.answer; readonly input: ActionInput & { readonly questionId: string; readonly questionRevision: number; readonly optionId: string } }
   | { readonly actionId: typeof sceneReviewActions.draftStart; readonly input: ActionInput & { readonly originRunId: string } }
-  | { readonly actionId: typeof sceneReviewActions.draftStop; readonly input: ActionInput & { readonly originRunId: string; readonly turnId: string } };
+  | { readonly actionId: typeof sceneReviewActions.draftStop; readonly input: ActionInput & { readonly originRunId: string; readonly turnId: string } }
+  | { readonly actionId: typeof sceneReviewArtifactActions.save; readonly input: ActionInput & { readonly artifactId: string; readonly baseRevision: number; readonly content: string } }
+  | { readonly actionId: typeof sceneReviewArtifactActions.observe; readonly input: ActionInput & { readonly artifactId: string; readonly enabled: boolean } };
 
-export type SceneReviewActionResult = { readonly ok: true } | { readonly ok: false; readonly code: string };
+export type SceneReviewActionResult =
+  | { readonly ok: true; readonly enabled?: boolean; readonly cursor?: number }
+  | { readonly ok: false; readonly code: string };
 
 export interface SceneReviewPort {
   readonly dispatch: (intent: SceneReviewIntent) => Promise<SceneReviewActionResult>;
