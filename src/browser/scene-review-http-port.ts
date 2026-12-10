@@ -5,7 +5,7 @@ import {
 } from './scene-review-port.ts';
 
 const endpoint = '/api/scene-review';
-const draftStates = new Set(['ready', 'admitting', 'running', 'stopping', 'completed', 'cancelled', 'failed', 'interrupted', 'unavailable']);
+const draftStates = new Set(['ready', 'admitting', 'running', 'stopping', 'settling', 'completed', 'cancelled', 'failed', 'interrupted', 'unavailable']);
 const runStates = new Set(['waiting', 'completed', 'cancelled', 'failed', 'running', 'expired', 'unavailable']);
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
