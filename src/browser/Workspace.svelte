@@ -21,14 +21,23 @@
   import Stage02Activity from './Stage02Activity.svelte';
   import Environment from './Environment.svelte';
   import { acceptReasoning, reconcileReasoning, replyThinkingOf, thinkingText, type ReasoningView, type ReplyThinking } from './reasoning-view';
+  import { sameExtensionActivation, type WorkspaceExtensionSurface } from '../extensions/ui-contract';
   import type { NativeConversationDispatch, OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
 
-  let { port, sceneReview }: { port?: WorkspacePort; sceneReview?: Snippet<[sessionId: string, initialArtifactId?: string]> } = $props();
+  let { port, extensionSurface }: {
+    port?: WorkspacePort;
+    extensionSurface?: Snippet<[surface: WorkspaceExtensionSurface, sessionId: string, initialArtifactId?: string]>;
+  } = $props();
   let view = $state.raw<WorkspaceView>();
   let error = $state('');
   let nativeConversationRequired = $state(false);
   let disconnected = $state(false);
   let draft = $state('');
+  const nativeDrafts = new Map<string, string>();
+  function rememberDraft(sessionId: string, text: string) {
+    if (text.length) nativeDrafts.set(sessionId, text);
+    else nativeDrafts.delete(sessionId);
+  }
   let oneMessageChoice = $state<OneMessageModelChoice>();
   let pending = $state(false);
   let archiveOpen = $state(false);
@@ -134,57 +143,105 @@
   let showEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
   let openedEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
   let showActivity = $state(false);
-  const sceneReviewHash = '#scene-review';
-  const sceneBriefHash = '#scene-review-brief';
-  let wantSceneBrief = $state(typeof window !== 'undefined' && window.location.hash === sceneBriefHash);
-  let showSceneReview = $state(typeof window !== 'undefined' && [sceneReviewHash, sceneBriefHash].includes(window.location.hash));
-  let refreshSceneReference: (() => Promise<void>) | undefined;
-  let sceneReviewSessionId = $derived(showSceneReview && sceneReview ? view?.sessionId : undefined);
+  type ExtensionSelection = {
+    surface: WorkspaceExtensionSurface;
+    sessionId: string;
+    artifactId?: string;
+  };
+  const extensionHashPrefix = '#extension/';
+  let extensionSelection = $state.raw<ExtensionSelection>();
+  let extensionNotice = $state('');
+  let refreshExtensionReferences: (() => Promise<void>) | undefined;
+  let activationSettled: (() => void) | undefined;
+  let extensionSurfaces = $derived(extensionSurface ? view?.extensionSurfaces ?? [] : []);
+  const mountedSurface = (next: WorkspaceView, selected: ExtensionSelection) => next.extensionSurfaces?.find(item =>
+    item.id === selected.surface.id && item.revision === selected.surface.revision &&
+    sameExtensionActivation(selected.surface.activation, item.activation));
+  let activeExtension = $derived(view && extensionSelection?.sessionId === view.sessionId && extensionSelection
+    ? mountedSurface(view, extensionSelection) : undefined);
+  let linkedExtensions = $derived((view?.extensionReferences ?? []).flatMap(reference => {
+    const surface = extensionSurfaces.find(item => item.id === reference.surfaceId);
+    return surface ? [{ reference, surface }] : [];
+  }));
   let stage02 = $derived(view?.stage02 ? port?.stage02 : undefined);
   let activityVisible = $derived(!!stage02 && showActivity);
-  let showSecondary = $derived(showEnvironment || activityVisible || !!sceneReviewSessionId);
+  let showSecondary = $derived(showEnvironment || activityVisible || !!activeExtension);
   let workspaceHeading = $state<HTMLHeadingElement>();
-  function leaveSceneReview() {
-    showSceneReview = false;
-    wantSceneBrief = false;
-    if ([sceneReviewHash, sceneBriefHash].includes(window.location.hash)) {
-      const url = new URL(window.location.href);
-      url.hash = '';
-      window.history.replaceState(window.history.state, '', url);
-    }
+  function setExtensionFragment(fragment: string) {
+    const url = new URL(window.location.href);
+    if (url.hash === fragment) return;
+    url.hash = fragment;
+    window.history.replaceState(window.history.state, '', url);
   }
-  async function openSceneReview(brief = false) {
-    if (!sceneReview || !view?.sessionId || (brief && !view.sceneReviewArtifact)) return;
+  function leaveExtension() {
+    extensionSelection = undefined;
+    if (window.location.hash.startsWith(extensionHashPrefix)) setExtensionFragment('');
+  }
+  function applyInitialExtension(next: WorkspaceView) {
+    const hash = window.location.hash;
+    if (!hash.startsWith(extensionHashPrefix) || !extensionSurface) return;
+    const [id, occurrence, epoch, ...rest] = hash.slice(extensionHashPrefix.length).split('/');
+    const selected = !rest.length && next.sessionId && next.extensionSurfaces?.find(item =>
+      encodeURIComponent(item.id) === id && String(item.activation.selectionOccurrence) === occurrence &&
+      String(item.activation.epoch) === epoch);
+    if (!selected || !next.sessionId) {
+      setExtensionFragment('');
+      extensionNotice = 'That extension view is no longer available. You can choose an enabled extension from the workspace.';
+      return;
+    }
+    extensionSelection = { surface: selected, sessionId: next.sessionId };
+  }
+  async function openExtension(surface: WorkspaceExtensionSurface, artifactId?: string) {
+    const sessionId = view?.sessionId;
+    if (!extensionSurface || !sessionId || !view || !mountedSurface(view, { surface, sessionId })) return;
+    if (artifactId && !view.extensionReferences?.some(reference => reference.surfaceId === surface.id && reference.artifactId === artifactId)) return;
     showEnvironment = false;
     showActivity = false;
-    showSceneReview = true;
-    wantSceneBrief = brief;
-    const url = new URL(window.location.href);
-    url.hash = brief ? sceneBriefHash : sceneReviewHash;
-    window.history.replaceState(window.history.state, '', url);
+    extensionNotice = '';
+    extensionSelection = { surface, sessionId, artifactId };
+    const { selectionOccurrence, epoch } = surface.activation;
+    setExtensionFragment(extensionHashPrefix + encodeURIComponent(surface.id) + '/' + selectionOccurrence + '/' + epoch);
     await tick();
-    if (sceneReviewSessionId) workspaceHeading?.focus();
+    if (activeExtension) workspaceHeading?.focus();
+  }
+  async function restoreAfterExtensionChange(selected: ExtensionSelection, next: WorkspaceView, removed: boolean) {
+    leaveExtension();
+    showEnvironment = false;
+    showActivity = false;
+    if (removed) extensionNotice = selected.surface.title + ' was turned off. Your saved work is still available when you turn it back on.';
+    if (removed && next.sessionId !== selected.sessionId && next.sessions.some(item => item.id === selected.sessionId)) {
+      await request(async () => { await port?.selectSession(selected.sessionId); }, 'Could not reopen the original chat. You can choose it from Conversations.');
+    }
+    await tick();
+    if (!showEnvironment && !activeExtension && !activityVisible) workspaceHeading?.focus();
   }
   async function reopenChat() {
     backToChat();
     await tick();
     workspaceHeading?.focus();
-    await refreshSceneReference?.();
+    await refreshExtensionReferences?.();
   }
   async function openActivity() {
-    leaveSceneReview();
+    leaveExtension();
+    extensionNotice = '';
     showEnvironment = false;
     showActivity = true;
     await tick();
     if (activityVisible) workspaceHeading?.focus();
   }
   function backToChat() {
-    leaveSceneReview();
+    leaveExtension();
+    extensionNotice = '';
     showEnvironment = false;
     showActivity = false;
   }
+  async function closeEnvironment() {
+    showEnvironment = false;
+    await tick();
+    workspaceHeading?.focus();
+  }
   function openEnvironment() {
-    leaveSceneReview();
+    extensionNotice = '';
     showActivity = false;
     openedEnvironment = true;
     showEnvironment = true;
@@ -197,6 +254,7 @@
   onMount(() => {
     if (!port) return;
     let mounted = true;
+    let checkedRoute = false;
     const accept = (next: WorkspaceView) => {
       const beforeEpoch=view?.stage02Epoch??0, nextEpoch=next.stage02Epoch??0;
       if (!mounted || disconnected || nextEpoch<beforeEpoch ||
@@ -220,9 +278,17 @@
       }
       reasoning=next.run?.phase==='running'?captured:undefined;
       if (next.nativeConversation !== undefined) nativeConversationRequired = true;
+      const selected = extensionSelection;
       view = next;
+      if (!checkedRoute) {
+        checkedRoute = true;
+        applyInitialExtension(next);
+      } else if (selected) {
+        const removed = !mountedSurface(next, selected);
+        if (removed || next.sessionId !== selected.sessionId) void restoreAfterExtensionChange(selected, next, removed);
+      }
     };
-    refreshSceneReference = async () => {
+    refreshExtensionReferences = async () => {
       const sessionId = view?.sessionId;
       if (!sessionId) return;
       try {
@@ -231,14 +297,16 @@
         if (next.revision === view.revision && (next.stage02Epoch ?? 0) === (view.stage02Epoch ?? 0)) {
           // The workspace and brief revisions are independent. Copy only the
           // freshly scoped reference when the workspace snapshot itself did not change.
-          view = { ...view, sceneReviewArtifact: next.sceneReviewArtifact };
+          view = { ...view, extensionReferences: next.extensionReferences };
         } else accept(next);
       } catch { /* Chat remains available through the existing subscribed projection. */ }
     };
+    activationSettled = () => { void port.read().then(accept, () => { /* Next subscription snapshot will retry. */ }); };
     const fail = () => { if (mounted && !disconnected && !view) error = 'Could not open your private workspace.'; };
     let unsubscribe: (() => void) | undefined;
     try {
       unsubscribe = port.subscribe(accept, () => {
+        leaveExtension(); nativeDrafts.clear();
         disconnected = true; view = undefined; draft = ''; error = ''; reasoning=undefined; thinkingByChat=new Map(); pendingSend=undefined;
       }, frame=>{
         const run=view?.run;
@@ -251,7 +319,7 @@
       });
       void port.read().then(accept, fail);
     } catch { fail(); }
-    return () => { mounted = false; refreshSceneReference = undefined; unsubscribe?.(); };
+    return () => { mounted = false; refreshExtensionReferences = undefined; activationSettled = undefined; nativeDrafts.clear(); unsubscribe?.(); };
   });
   async function request(action: () => Promise<void>, failure: string) {
     if (pending) return;
@@ -350,7 +418,13 @@
         </nav>
       {/if}
       <div class="sidebar-bottom">
-        {#if sceneReview && view?.sessionId}<Button.Root type="button" class="settings-link" aria-pressed={!!sceneReviewSessionId} onclick={() => openSceneReview()}>Scene Review</Button.Root>{/if}
+        {#if view?.sessionId && extensionSurfaces.length}
+          <nav class="workspace-extensions" aria-label="Workspace extensions">
+            {#each extensionSurfaces as item (item.id)}
+              <Button.Root type="button" class="settings-link" aria-current={!showEnvironment && activeExtension?.id === item.id ? 'page' : undefined} onclick={() => openExtension(item)}>{item.title}</Button.Root>
+            {/each}
+          </nav>
+        {/if}
         {#if stage02}<Button.Root type="button" class="settings-link" aria-pressed={activityVisible} onclick={openActivity}><ActivityIcon size={16} aria-hidden="true" /> Activity</Button.Root>{/if}
         {#if hasSettings}<Button.Root type="button" class="settings-link" aria-pressed={showEnvironment} onclick={openEnvironment}><SettingsIcon size={16} aria-hidden="true" /> Settings</Button.Root>{/if}
         {#if view?.qualificationMode}<small>Local preview</small>{/if}
@@ -361,7 +435,7 @@
       <header class="topbar">
         <div class="heading">
           <span class="mobile-brand" aria-hidden="true">T</span>
-          <h1 tabindex="-1" bind:this={workspaceHeading}>{sceneReviewSessionId ? 'Scene Review' : showEnvironment && view ? 'Settings' : activityVisible ? 'Activity' : session?.title ?? 'Tori'}</h1>
+          <h1 tabindex="-1" bind:this={workspaceHeading}>{showEnvironment && view ? 'Settings' : activityVisible ? 'Activity' : activeExtension?.title ?? session?.title ?? 'Tori'}</h1>
           {#if !showSecondary && view?.conversationModel && view.qualificationMode==='synthetic'}<small class="chat-preview-label">Isolated preview · Simulated replies</small>{/if}
         </div>
         {#if view}
@@ -383,19 +457,25 @@
               <div class="mobile-chat-management">{#if currentChat}<ChatActions chat={currentChat} disabled={pending||currentChat.busy} manage={chatAction} fallback={chatActionFallback} />{/if}</div>
               <Button.Root type="button" class="top-settings only-mobile archived-chats" aria-label="Archived chats" title="Archived chats" onclick={openArchived}><ArchiveIcon size={16} aria-hidden="true" /></Button.Root>
             {/if}
-            {#if sceneReview && view.sessionId && !sceneReviewSessionId}
-              <Button.Root type="button" class="top-settings only-mobile" onclick={() => openSceneReview()}>Scene Review</Button.Root>
+            {#if view.sessionId && extensionSurfaces.length && !showEnvironment && !activeExtension}
+              <div class="mobile-switcher">
+                <Select.Root type="single" value="" onValueChange={id => { const item = extensionSurfaces.find(surface => surface.id === id); if (item) void openExtension(item); }}>
+                  <Select.Trigger aria-label="Open extension workspace">Extensions <ChevronDown size={14} aria-hidden="true" /></Select.Trigger>
+                  <Select.Portal><Select.Content>{#each extensionSurfaces as item (item.id)}<Select.Item value={item.id} label={item.title}>{item.title}</Select.Item>{/each}</Select.Content></Select.Portal>
+                </Select.Root>
+              </div>
             {/if}
-            {#if stage02 && !activityVisible && !sceneReviewSessionId}
+            {#if stage02 && !activityVisible && !activeExtension}
               <Button.Root type="button" class="top-settings only-mobile" aria-label="Open activity" title="Activity" onclick={openActivity}><ActivityIcon size={16} aria-hidden="true" /></Button.Root>
             {/if}
-            {#if sceneReviewSessionId}
+            {#if activeExtension && !showEnvironment}
               <Button.Root type="button" class="top-settings" onclick={reopenChat}><ArrowLeft size={16} aria-hidden="true" /> Back to chat</Button.Root>
+              {#if hasSettings}<Button.Root type="button" class="top-settings only-mobile" aria-label="Open settings" onclick={openEnvironment}><SettingsIcon size={17} aria-hidden="true" /></Button.Root>{/if}
             {:else if activityVisible}
               <Button.Root type="button" class="top-settings" onclick={backToChat}><ArrowLeft size={16} aria-hidden="true" /> Back to chat</Button.Root>
             {:else if hasSettings}
-              <Button.Root type="button" class={showEnvironment ? "top-settings" : "top-settings only-mobile"} aria-label={showEnvironment ? undefined : "Open settings"} title={showEnvironment ? undefined : "Settings"} onclick={() => showEnvironment ? backToChat() : openEnvironment()}>
-                {#if showEnvironment}<ArrowLeft size={16} aria-hidden="true" /> Back to chat{:else}<SettingsIcon size={17} aria-hidden="true" />{/if}
+              <Button.Root type="button" class={showEnvironment ? "top-settings" : "top-settings only-mobile"} aria-label={showEnvironment ? undefined : "Open settings"} title={showEnvironment ? undefined : "Settings"} onclick={() => showEnvironment ? closeEnvironment() : openEnvironment()}>
+                {#if showEnvironment}<ArrowLeft size={16} aria-hidden="true" /> {activeExtension ? "Back to extension" : "Back to chat"}{:else}<SettingsIcon size={17} aria-hidden="true" />{/if}
               </Button.Root>
             {/if}
           </div>
@@ -403,12 +483,13 @@
       </header>
 
       {#if error}<p class="workspace-error" role="alert">{error}</p>{/if}
+      {#if extensionNotice}<p class="extension-notice" role="status">{extensionNotice}</p>{/if}
       {#if !port || disconnected}
         <div class="workspace-message"><h2>Workspace not connected</h2><p>Open Tori from its local host to return to your conversations.</p></div>
       {:else if view}
         {#if hasSettings && openedEnvironment}
           <div class="settings-page" hidden={!showEnvironment}>
-            <Environment {stage02} active={showEnvironment} providerConnections={port.providerConnections} port={port.instructions}
+            <Environment {stage02} active={showEnvironment} onExtensionActivation={() => activationSettled?.()} providerConnections={port.providerConnections} port={port.instructions}
               agentProfiles={view.responderRevision===undefined?undefined:view.agents}
               agentInstructions={view.responderRevision===undefined?undefined:port.agentInstructions}
               agentManagement={view.responderRevision===undefined?undefined:port.agentManagement}
@@ -420,13 +501,19 @@
         {#if stage02 && activityVisible}
           <div class="settings-page"><Stage02Activity port={stage02} /></div>
         {/if}
-        {#if sceneReview && sceneReviewSessionId}
-          {@render sceneReview(sceneReviewSessionId, wantSceneBrief ? view.sceneReviewArtifact?.id : undefined)}
+        {#if extensionSurface && activeExtension && extensionSelection}
+          <section class="extension-surface" aria-label={activeExtension.title} data-extension-surface={activeExtension.id} hidden={showEnvironment || activityVisible}>
+            {#key extensionSelection}
+              {@render extensionSurface(activeExtension, extensionSelection.sessionId, extensionSelection.artifactId)}
+            {/key}
+          </section>
         {:else}
         <div class="chat-page" class:setup-required={setupRequired} class:chat-empty={!view.messages.length} hidden={showSecondary}>
-          {#if sceneReview && view.sceneReviewArtifact && !showSecondary}
-            <div class="chat-brief-link">
-              <Button.Root type="button" onclick={() => openSceneReview(true)}>Open revision brief</Button.Root>
+          {#if linkedExtensions.length && !showSecondary}
+            <div class="chat-extension-links" aria-label="Linked workspace items">
+              {#each linkedExtensions as item (item.surface.id + ':' + item.reference.artifactId)}
+                <Button.Root type="button" onclick={() => openExtension(item.surface, item.reference.artifactId)}>{item.reference.label}</Button.Root>
+              {/each}
             </div>
           {/if}
           {#if !nativeConversationRequired && (view.agents.length > 1 || agentUnavailable)}
@@ -486,7 +573,9 @@
                 native.projection.sessionId === view.sessionId &&
                 native.projection.activeRunId === (running ? view.run?.id : null)
                 ? native.projection : undefined}
-              <NativeConversation feedTail={responseTail} onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
+              {@const draftSessionId = view.sessionId}
+              <NativeConversation initialDraft={draftSessionId ? nativeDrafts.get(draftSessionId) : undefined}
+                onDraftChange={text => { if (draftSessionId) rememberDraft(draftSessionId, text); }} feedTail={responseTail} onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
                 replyThinking={visibleThinking} {orderedRows} agents={view.agents} onAgentChoice={id=>select('agent',id)}
                 agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
                 oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
@@ -580,7 +669,11 @@
 </ControlScope>
 
 <style>
-  .chat-brief-link { display: flex; padding: .45rem .9rem 0; }
+  .chat-extension-links { display: flex; flex-wrap: wrap; gap: .4rem; padding: .45rem .9rem 0; }
+  .workspace-extensions { display: grid; gap: .2rem; }
+  .extension-notice { font-size: .86rem; color: var(--tori-muted-ink); margin: .5rem 1rem; }
+  .extension-surface { min-height: 0; overflow: auto; }
+  .extension-surface[hidden] { display: none; }
   .archived-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.35rem}
   .conversation-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.2rem}
   .conversation-row :global(.chat-actions-trigger){margin-inline-end:.15rem}
