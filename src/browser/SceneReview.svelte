@@ -82,7 +82,6 @@
     questionTitle: question?.title ?? '',
     questionId: question?.id ?? '',
     questionRevision: question?.revision ?? 0,
-    runId: selected?.projection.run?.id ?? '',
     questionOptions: question?.options.map(({ id, label }) => ({ value: id, label })) ?? [],
   });
   let stateValues = $derived({
@@ -91,10 +90,8 @@
     startVisible: selected?.projection.canStart === true,
     startDisabled: busy === scope,
     questionVisible: !!question,
-    stopVisible: !!selected?.projection.run && selected.projection.canStop,
     choiceDisabled: !question || busy === scope,
     answerDisabled: !selectedOptionId || busy === scope,
-    stopDisabled: busy === scope,
   });
 
   let lastFocusedQuestion: string | undefined;
@@ -139,10 +136,6 @@
       intent = { actionId, input: {
         sessionId, questionId: question.id, questionRevision: question.revision, optionId: values.optionId,
         requestId: requestId(JSON.stringify([scope, actionId, question.id, question.revision, values.optionId])),
-      } };
-    } else if (actionId === sceneReviewActions.stop && projection.canStop && projection.run && values.runId === projection.run.id) {
-      intent = { actionId, input: {
-        sessionId, runId: projection.run.id, requestId: requestId(JSON.stringify([scope, actionId, projection.run.id])),
       } };
     } else {
       issue = { scope, text: actionId === sceneReviewActions.start && projection.canStart
