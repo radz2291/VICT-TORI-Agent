@@ -121,7 +121,18 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
         turnRuns.set(started.turn.turnId,started);
         return started;
       },
-      async stop(s,turnId){assert.equal(s,sessionId);return service.cancelTurn(actor!,{turnId});},
+      async stop(s,turnId){
+        assert.equal(s,sessionId);
+        const result=await service.cancelTurn(actor!,{turnId});
+        if(result.accepted){
+          // Force actual async cancellation settlement before returning its
+          // native command acknowledgment to the Scene Review bridge.
+          assert.equal((await turnRuns.get(turnId)!.outcomePromise).status,'cancelled');
+          await bridge.reconcile();
+          assert.equal(draftStore.linked().some(job=>job.turnId===turnId),false);
+        }
+        return result;
+      },
       async getTurn(s,turnId){assert.equal(s,sessionId);return service.getTurn(actor!,turnId);},
       async resultText(s,turnId){
         assert.equal(s,sessionId);
