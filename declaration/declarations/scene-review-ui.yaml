@@ -1,4 +1,22 @@
 id: scene-review-ui
+routes:
+  - id: scene-review
+    path: /scene-review
+    screenId: scene-review
+screens:
+  - id: scene-review
+    title: Scene Review
+    uiDocument:
+      documentId: tori.scene-review.run
+      revision: "1"
+viewFields:
+  runStatus: string
+  questionTitle: string
+  questionOptions: array
+  questionId: string
+  questionRevision: number
+purposes:
+  screen:scene-review: Review a scene and answer a scoped question without opening Conversation.
 documents:
   - schema: vict.ui-document@1
     id: tori.scene-review.run
