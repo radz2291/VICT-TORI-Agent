@@ -61,7 +61,12 @@ export async function openWorkspaceExtensions(options:Options){
   try{
     for(const row of rows){
       const extensionId=row.id;
-      const entry=await row.definition.open({...options,extensionId,lifecycle,current:()=>current(extensionId),
+      const entry=await row.definition.open({
+        directory:options.directory,ownerActorId:options.ownerActorId,workspaceId:options.workspaceId,now:options.now,
+        authorizeSession:options.authorizeSession,stopAgentTurn:options.stopAgentTurn,readAgentTurn:options.readAgentTurn,
+        readTurnReply:options.readTurnReply,authorizeChatAnswer:options.authorizeChatAnswer,
+        recordChatOffer:options.recordChatOffer,commitChatAnswer:options.commitChatAnswer,
+        extensionId,lifecycle,current:()=>current(extensionId),
         async readDocument(id,revision){
           const activation=capture(extensionId);
           const entry=opened.get(extensionId);

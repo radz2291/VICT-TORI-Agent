@@ -14,7 +14,13 @@ const choice=Object.freeze({prompt:'Which direction should this scene take?',opt
 ])});
 const registration:RegisteredChatCard=Object.freeze({extensionId:'tori.scene-review',contributionId:document.id,revision:'1',
   documentId:document.id,documentRevision:document.revision,offerActionId:offer,answerActionId:answer,
-  parseOffer(value){return JSON.stringify(value)===JSON.stringify(choice)?choice:undefined;},
+  parseOffer(value){
+    if(value===null||typeof value!=='object'||Array.isArray(value))return;
+    const v=value as Record<string,unknown>;
+    if(Object.keys(v).length!==2||v.prompt!==choice.prompt||!Array.isArray(v.options)||v.options.length!==choice.options.length)return;
+    return v.options.every((option,index)=>option!==null&&typeof option==='object'&&!Array.isArray(option)&&
+      Object.keys(option).length===2&&option.id===choice.options[index]!.id&&option.label===choice.options[index]!.label)?choice:undefined;
+  },
 });
 function contract<T>(id:string,expected:string,parse:(input:unknown)=>T|undefined):Contract<T>{return {id,revision:'1',expected,
   parse(input){const value=parse(input);return value===undefined?{ok:false,issues:[{code:'TYPE',path:'$',message:'Invalid Scene Review card value.'}]}:{ok:true,value,issues:[]};}};}
