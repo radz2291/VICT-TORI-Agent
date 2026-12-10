@@ -1,0 +1,70 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Button } from '@victframework/ui-svelte/catalog/button';
+  import SceneReview from './SceneReview.svelte';
+  import { createSceneReviewHttpPort } from './scene-review-http-port';
+  import type { SceneReviewBundle, SceneReviewPort } from './scene-review-port';
+
+  let { sessionId }: { sessionId: string } = $props();
+  let bundle = $state.raw<SceneReviewBundle>();
+  let loading = $state(true);
+  let issue = $state(false);
+  let generation = 0;
+  const alive = new AbortController();
+
+  async function refresh() {
+    const selectedSession = sessionId;
+    const requested = ++generation;
+    try {
+      const next = await createSceneReviewHttpPort(selectedSession).read(alive.signal);
+      if (alive.signal.aborted || requested !== generation || sessionId !== selectedSession) return;
+      bundle = next;
+      issue = !next;
+    } catch {
+      if (alive.signal.aborted || requested !== generation || sessionId !== selectedSession) return;
+      bundle = undefined;
+      issue = true;
+    } finally {
+      if (!alive.signal.aborted && requested === generation && sessionId === selectedSession) loading = false;
+    }
+  }
+
+  onMount(() => {
+    void refresh();
+    return () => alive.abort();
+  });
+
+  const port: SceneReviewPort = {
+    async dispatch(intent) {
+      const selected = bundle;
+      if (!selected || selected.projection.sessionId !== sessionId || alive.signal.aborted) {
+        return { ok: false, code: 'SCENE_REVIEW_UNAVAILABLE' };
+      }
+      try {
+        return await createSceneReviewHttpPort(sessionId).dispatch(selected.release, intent, alive.signal);
+      } finally {
+        // Refresh observations even after a refusal or uncertain transport.
+        // No action is retried here, and a read failure doesn't rewrite the
+        // actual result of an accepted POST.
+        if (!alive.signal.aborted) await refresh();
+      }
+    },
+  };
+</script>
+
+{#if bundle}
+  <SceneReview {sessionId} release={bundle.release} document={bundle.document} projection={bundle.projection} {port} />
+{:else}
+  <section class="connection" aria-label="Scene Review connection">
+    {#if loading}
+      <p role="status">Opening Scene Review…</p>
+    {:else if issue}
+      <p role="status">Scene Review is unavailable in this session.</p>
+      <Button.Root type="button" onclick={() => { loading = true; void refresh(); }}>Check again</Button.Root>
+    {/if}
+  </section>
+{/if}
+
+<style>
+  .connection { width: min(100%, 48rem); box-sizing: border-box; margin-inline: auto; padding: 1rem; }
+</style>
