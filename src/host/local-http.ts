@@ -1,3 +1,4 @@
+import {parseSceneReviewPreviewCommand,sceneReviewEndpoint,type SceneReviewPreviewPort} from './scene-review-preview-port.ts';
 import {stage02Endpoint} from '../browser/stage02-port.ts';
 import {parseStage02Intent,Stage02Error,type Stage02Port} from './stage02-http.ts';
 import { archivedDeleteEndpoint,type ArchivedDeletePort } from '../browser/archived-delete-port.ts';
@@ -190,6 +191,7 @@ function parseAgentMutation(value:unknown):AgentMutation|undefined{
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
   stage02?:Stage02Port;
+  sceneReview?:SceneReviewPreviewPort;
   transitionGate?:Readonly<{begin():boolean;end():void}>;
   archivedDeletion?:ArchivedDeletePort;
   providerConnections?: ProviderConnectionsPort;
@@ -281,6 +283,35 @@ export async function startLocalWorkspaceServer(options: {
     if (!session) { respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return; }
     const port = session.port;
     const advertiseStage02=(view:WorkspaceView):WorkspaceView=>options.stage02?{...view,stage02:true}:view;
+    if(raw===sceneReviewEndpoint){
+      const scene=options.sceneReview;
+      if(!scene){respond(res,404,{error:'NOT_FOUND'});return;}
+      if(req.method!=='GET'&&req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      try {
+        if(req.method==='GET'){
+          const view=await port.read();
+          const result=view.sessionId&&await scene.read(view.sessionId);
+          if(!result){respond(res,503,{error:'UNAVAILABLE'});return;}
+          respond(res,200,result);return;
+        }
+        if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
+        if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+          respond(res,415,{error:'JSON_REQUIRED'});return;
+        }
+        const parsed=await readJson(req,LIMIT);
+        if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
+        const command=parsed.kind==='valid'&&parseSceneReviewPreviewCommand(parsed.value);
+        if(!command){respond(res,400,{ok:false,code:'INVALID_INPUT'});return;}
+        const {sessionId}=await port.read();
+        if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+        if(!sessionId){respond(res,403,{ok:false,code:'DENIED'});return;}
+        const result=await scene.dispatch(sessionId,command);
+        if(result.ok){respond(res,200,result);return;}
+        respond(res,{INVALID_INPUT:400,DENIED:403,UNAVAILABLE:503,BUSY:423,STALE_QUESTION:409,
+          EXPIRED:410,QUESTION_CLOSED:409,NOT_FOUND:404,REQUEST_CONFLICT:409,STALE_RELEASE:409}[result.code],result);
+      } catch {respond(res,503,{error:'UNAVAILABLE'});}
+      return;
+    }
     if(raw===stage02Endpoint){
       const extension=options.stage02;
       if(!extension){respond(res,404,{error:'NOT_FOUND'});return;}
@@ -642,7 +673,10 @@ export async function startLocalWorkspaceServer(options: {
           const inside = relative(root, candidate);
           if (inside && inside !== '..' && !inside.startsWith('..' + sep) && !isAbsolute(inside)) {
             res.setHeader('Content-Type', type);
-            res.end(await readFile(candidate));
+            if(raw==='/'&&options.sceneReview){
+              const body=await readFile(candidate,'utf8');
+              res.end(body.replace(/<html(?=\s|>)/i,'<html data-tori-scene-review'));
+            }else res.end(await readFile(candidate));
             return;
           }
         }

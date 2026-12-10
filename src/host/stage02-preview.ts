@@ -19,6 +19,9 @@ import {openStage02ScheduleJournal} from './stage02-schedule-journal.ts';
 import {createStage02Dispatch} from './stage02-dispatch.ts';
 import {createStage02PreviewPorts} from './stage02-preview-ports.ts';
 import {Stage02Error} from './stage02-http.ts';
+import {createSceneReviewRuntime,SCENE_REVIEW_ACTIONS} from './scene-review-runtime.ts';
+import {openSceneReviewStore} from '../workspace/scene-review-store.ts';
+import {loadSceneReviewDescriptors,sceneReviewAuthoringContracts,type SceneReviewPreviewPort} from './scene-review-preview-port.ts';
 import {summarizeInStage02Model,type SelectedStage02Model} from './stage02-model.ts';
 import {DAILY_BRIEF,dailyBriefInput,dailyBriefOutput,type DailyBriefModelRequest} from '../../extensions/daily-brief/daily-brief.ts';
 import {scheduledJobCheckBindings,scheduledJobCheckId,scheduledJobCheckActionId,scheduledJobCheckInput,scheduledJobCheckOutput} from '../../extensions/scheduled-job-check/capability.ts';
@@ -40,8 +43,11 @@ type GuardedComposition=Readonly<{
   prepare(extensions:NativeWorkspaceExtensions):Promise<void>;
   freeze():Promise<void>;
 }>;
-type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarded?:GuardedComposition};
+type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarded?:GuardedComposition;
+  sceneReview?:Readonly<{questionLifetimeMs:number;bootstrapGeneratedSelection?:true}>};
 export async function openStage02Coordinator(input:CoordinatorInput){
+  if(input.guarded&&input.sceneReview)throw new Error('TORI_SCENE_REVIEW_GENERATED_ONLY');
+  const sceneReviewDescriptors=input.sceneReview?await loadSceneReviewDescriptors():undefined;
   const now=input.now??(()=>new Date());
   const vaultKey=Uint8Array.from(input.vaultKey);
   const guarded=input.guarded;
@@ -88,6 +94,14 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       ext.selection.releaseVersion===activeSelection.releaseVersion?
       {selection:activeSelection,generation:ext.selection.generation,workspaceId,appId,host:ext.host}:undefined;
   };
+  const sceneReviewStore=input.sceneReview?openSceneReviewStore(join(input.directory,'scene-review.sqlite'),{
+    questionLifetimeMs:input.sceneReview.questionLifetimeMs,now:()=>now().getTime(),
+  }):undefined;
+  const sceneReview=sceneReviewStore?createSceneReviewRuntime({store:sceneReviewStore,current:loadPort,
+    authorizeSession(actorId,workspaceId,sessionId){
+      return workspace?.extensionNative?.readSceneReviewSession?.({actorId,workspaceId,sessionId});
+    },
+  }):undefined;
   function scopeFor(s:NativeScheduleDeclaration){return {workspaceId,appId,scheduleId:s.id};}
   function inCurrentSelection(s:Stage02Selection){
     const a=activeSelection;
@@ -160,9 +174,14 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       expected:{release:current?.releaseVersion??null,occurrence:current?.occurrence??0},
       registry:{contributions:registry,grants:snapshots.flatMap(p=>p.snapshot.manifest.grants)}});
     const allContracts=[dailyBriefInput,dailyBriefOutput,scheduledJobCheckInput,scheduledJobCheckOutput] as const;
-    const capabilities=dispatch.capabilities.filter(cap=>set.contributions.some(ref=>ref.id===cap.id&&ref.kind==='capability'));
-    const contracts=allContracts.filter(c=>capabilities.some(cap=>cap.input.id===c.id||cap.output.id===c.id));
-    return {modules:set.modules,catalog:{contracts:refs(contracts),capabilities:refs(capabilities)},contracts,
+    const contributionCapabilities=dispatch.capabilities.filter(cap=>set.contributions.some(ref=>ref.id===cap.id&&ref.kind==='capability'));
+    const contributionContracts=allContracts.filter(c=>contributionCapabilities.some(cap=>cap.input.id===c.id||cap.output.id===c.id));
+    const capabilities=[...contributionCapabilities,...(sceneReview?.capabilities??[])];
+    const contracts=[...contributionContracts,...(sceneReview?.contracts??[])];
+    return {modules:set.modules,catalog:{
+        contracts:[...refs(contributionContracts),...sceneReviewAuthoringContracts(sceneReview)],capabilities:refs(capabilities),
+        ...(sceneReviewDescriptors?{uiExtensions:sceneReviewDescriptors}:{}),
+      },contracts,...(sceneReview?{sceneReview:true as const}:{}),
       contributionSetDigest:set.lockDigest,
       briefModelRouteSupported:route=>route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID,
       ...(enabled.some(x=>x.id===DAILY_BRIEF.id)?{chatTool:{
@@ -185,7 +204,11 @@ export async function openStage02Coordinator(input:CoordinatorInput){
           published?.activationBinding!==candidate.compositionVersion||published.applicationVersion!==candidate.applicationVersion)return;
         return {selectionRevision:selected.occurrence};
       },
-      authorizeDispatch:dispatch.authorizeDispatch,
+      authorizeDispatch(request){
+        if(sceneReview&&(request.request.actionId===SCENE_REVIEW_ACTIONS.start||request.request.actionId===SCENE_REVIEW_ACTIONS.answer))
+          return sceneReview.authorizeDispatch(request);
+        return dispatch.authorizeDispatch(request);
+      },
       async prepareWorkflows(build){
         const stores=mounted?createSqliteStores({path:join(input.directory,'runs-'+mounted.releaseVersion+'.sqlite')}):createInMemoryStores();
         const release=()=>('dispose' in stores?stores.dispose():undefined);
@@ -320,7 +343,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     if(closing)return;
     closing=true;clearInterval(timer);
     try{await ongoingTick;if(!guarded)await workspace?.close();}
-    finally{environment.close();journal.close();durable.close();vaultKey.fill(0);}
+    finally{sceneReviewStore?.close();environment.close();journal.close();durable.close();vaultKey.fill(0);}
   }
   const runClock=()=>{
     if(restartRequired||closing)return Promise.resolve(undefined);
@@ -344,7 +367,33 @@ export async function openStage02Coordinator(input:CoordinatorInput){
         return {...await environment.command(intent),...(restartRequired?{restartRequired:true}:{})};
       },
     };
-    return {stage02,environment,tick:runClock,inspect:()=>workspace?.extensionNative?.inspect(),close,
+    const sceneReviewPort:SceneReviewPreviewPort|undefined=sceneReview?{
+      async read(sessionId){
+        const mounted=loadPort();
+        const document=await workspace?.extensionNative?.readSceneReviewDocument?.();
+        if(!mounted||!document||document.release.selectionOccurrence!==mounted.generation)return;
+        const projection=await sceneReview.read(ownerId,workspaceId,sessionId);
+        const current=loadPort();
+        if(!projection||!current||current.host!==mounted.host||current.selection.occurrence!==mounted.selection.occurrence)return;
+        return {release:document.release,document,projection};
+      },
+      async dispatch(sessionId,command){
+        const mounted=loadPort();
+        const document=await workspace?.extensionNative?.readSceneReviewDocument?.();
+        const current=loadPort();
+        if(!mounted||!document||!current||current.host!==mounted.host||current.selection.occurrence!==mounted.selection.occurrence)
+          return {ok:false,code:'UNAVAILABLE'};
+        const {release,intent}=command;
+        if(document.release.applicationVersion!==release.applicationVersion||
+          document.release.selectionOccurrence!==release.selectionOccurrence||
+          document.release.uiSourceDigest!==release.uiSourceDigest)
+          return {ok:false,code:'STALE_RELEASE'};
+        if(intent.sessionId!==sessionId)return {ok:false,code:'DENIED'};
+        const result=await sceneReview.dispatch(ownerId,workspaceId,intent);
+        return result.ok?{ok:true}:result;
+      },
+    }:undefined;
+    return {stage02,sceneReviewPort,environment,tick:runClock,inspect:()=>workspace?.extensionNative?.inspect(),close,
       get workspace(){return workspace;},createWorkspacePort:portSwitch.create,
       async guardedBoot(prior:string|undefined){
         if(!guarded||!requestedBoot)return;
@@ -363,7 +412,18 @@ export async function openStage02Coordinator(input:CoordinatorInput){
 export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>&{assetsDir:string;port?:number}){
   const core=await openStage02Coordinator(input);
   try{
-    const server=await startLocalWorkspaceServer({assetsDir:input.assetsDir,port:input.port,stage02:core.stage02,
+    if(input.sceneReview?.bootstrapGeneratedSelection){
+      // Fresh generated data only, through the existing VICT operator path.
+      // Daily Brief is a composition fixture, not a Scene Review grant.
+      const empty=await core.stage02.read();
+      if(empty.candidate||empty.entries.some(row=>row.state!=='available'))
+        throw new Error('TORI_SCENE_REVIEW_FRESH_SELECTION_REQUIRED');
+      const proposed=await core.stage02.command({kind:'prepare',action:'enable',extensionId:DAILY_BRIEF.id,
+        expectedRevision:empty.revision});
+      if(!proposed.candidate)throw new Error('TORI_SCENE_REVIEW_SELECTION_NOT_PREPARED');
+      await core.stage02.command({kind:'approve',candidateId:proposed.candidate.id,expectedRevision:proposed.revision});
+    }
+    const server=await startLocalWorkspaceServer({assetsDir:input.assetsDir,port:input.port,stage02:core.stage02,sceneReview:core.sceneReviewPort,
       get instructions(){return core.workspace?.instructions;},get agentManagement(){return core.workspace?.agentManagement;},
       get agentInstructions(){return core.workspace?.agentInstructions;},get providerConnections(){return core.workspace?.providerConnections;},
       createWorkspacePort:core.createWorkspacePort,

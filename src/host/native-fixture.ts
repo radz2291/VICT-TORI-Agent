@@ -185,6 +185,7 @@ export interface NativeWorkspaceExtensions {
   }>;
   readonly contracts: readonly Contract[];
   readonly contributionSetDigest: string;
+  readonly sceneReview?: true;
   /** A UI-visible, read-only qualification, never a fallback for unsupported route adapters. */
   readonly chatTool?:NativeWorkspaceChatTool;
   briefModelRouteSupported?(route:ExtensionRoute):boolean;
@@ -215,6 +216,12 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
       manifest.modules.push('declarations/chat-management.yaml');
       if(inlineReview)manifest.modules.push('declarations/inline-versions.yaml');
       if(treeDelete)manifest.modules.push('declarations/archived-tree-delete.yaml');
+      writeFileSync(appFile,stringify(manifest),'utf8');
+    }
+    if(extensions?.sceneReview){
+      const appFile=join(root,'app.yaml');
+      const manifest=parse(readFileSync(appFile,'utf8'));
+      manifest.modules.push('declarations/scene-review.yaml','declarations/scene-review-ui.yaml');
       writeFileSync(appFile,stringify(manifest),'utf8');
     }
     if(authorizedPlan){
@@ -276,7 +283,11 @@ async function compileNativeConversation(directory:string,authorizedPlan?:Route,
     const extensionSource=extensionBuild?({
       state:'saved',evidence:build.sourceEvidence,readFile:extensionBuild.readSource,
     } as const):undefined;
-    return {root,build,localState:document.localState,draftState,extensionSource,chatRef};
+    const sceneReviewState=extensions?.sceneReview?parse(readFileSync(join(root,'declarations','scene-review-ui.yaml'),'utf8'))
+      .documents.find((doc:{id:string;revision:string})=>doc.id==='tori.scene-review.run'&&doc.revision==='1')
+      ?.localState as Readonly<Record<string,UiLocalStateDecl>>|undefined:undefined;
+    if(extensions?.sceneReview&&!sceneReviewState)throw new Error('TORI_SCENE_REVIEW_DOCUMENT_UNAVAILABLE');
+    return {root,build,localState:document.localState,draftState,extensionSource,chatRef,sceneReviewState};
   } finally {
     // Extension sources are in the immutable composer snapshot, not a working
     // directory which could be changed after approval.
@@ -1207,6 +1218,24 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
           return track(native.extensionHost!.dispatch(request,context));
         },
       }),
+      ...(generated?.sceneReviewState?{
+        async readSceneReviewSession(subject:Readonly<{actorId:string;workspaceId:string;sessionId:string}>){
+          if(closed||subject.actorId!==actor.actorId||!visibleSession(subject.sessionId)||!await native.stillAuthorized())return;
+          try {
+            const session=requireSession(subject.sessionId);
+            return session.workspaceId===subject.workspaceId?session:undefined;
+          }catch{return;}
+        },
+        async readSceneReviewDocument(){
+          if(closed||!await native.stillAuthorized())return;
+          const current=native.extensionHost?.current();
+          const plan=current?.plan.documentPlans?.['tori.scene-review.run@1'];
+          if(!current||!plan||plan.documentId!=='tori.scene-review.run'||plan.revision!=='1'||!plan.sourceDigest||plan.diagnostics.length)return;
+          const release={applicationVersion:current.plan.applicationVersion,selectionOccurrence:current.generation,
+            uiSourceDigest:plan.sourceDigest};
+          return {release,plan,localState:generated.sceneReviewState!};
+        },
+      }:{}),
       async resolveBriefModel(subject:Readonly<{actorId:string;workspaceId:string}>){
         if(closed||!ownerConfig||!options.extensions?.briefModelRouteSupported||
           subject.actorId!==actor.actorId||!selectedSessions.some(entry=>entry.workspaceId===subject.workspaceId)||
