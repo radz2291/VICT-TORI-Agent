@@ -8,7 +8,7 @@ export type Stage02Intent = Readonly<{expectedRevision:number}> & (
 export type Stage02Entry=Readonly<{
   id:string;title:string;description:string;version:string;
   state:'available'|'enabled'|'paused'|'disabled'|'removed'|'unavailable';
-  scheduleLabel?:string;access:readonly string[];upgradeVersion?:string;
+  scheduleLabel?:string;manualRun?:boolean;access:readonly string[];upgradeVersion?:string;
 }>;
 export type Stage02Candidate=Readonly<{
   id:string;extensionId:string;title:string;version:string;action:Stage02ExtensionAction;

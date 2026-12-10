@@ -10,7 +10,7 @@ type Release=Pick<ApplicationReleaseRecord,'applicationId'|'applicationVersion'|
   'activationBinding'|'rendererIdentity'|'componentRegistryIdentity'|'dataAdapterIdentity'>;
 export type SelectedStage02Package=Readonly<{id:string;version:string}>;
 export type Stage02Selection=Readonly<{releaseVersion:string;occurrence:number}>;
-type Offered=Readonly<Pick<Stage02Entry,'id'|'version'|'title'|'description'|'scheduleLabel'|'access'>>;
+type Offered=Readonly<Pick<Stage02Entry,'id'|'version'|'title'|'description'|'scheduleLabel'|'manualRun'|'access'>>;
 type Pending=Readonly<{public:Stage02Candidate;packages:readonly SelectedStage02Package[];changesetId:string}>;
 type Prepared=Readonly<{release:Release;lockDigest:string}>;
 type ActivityRow=Readonly<{sequence:number;payload:string}>;

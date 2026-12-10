@@ -182,10 +182,12 @@
           disabled={locked}
           onclick={(event) => void command({ kind: 'prepare', action: 'enable', extensionId: entry.id }, event.currentTarget)}>Review enable</Button.Root>
       {:else if installed}
-        {#if running && entry.scheduleLabel}
-          {@const policy = entry.state === 'paused' ? 'resume' : 'pause'}
+        {#if running && (entry.manualRun || entry.scheduleLabel)}
           <Button.Root type="button" variant="outline" aria-label={'Run ' + entry.title + ' now'} disabled={locked}
             onclick={() => void command({ kind: 'run', extensionId: entry.id })}>Run now</Button.Root>
+        {/if}
+        {#if running && entry.scheduleLabel}
+          {@const policy = entry.state === 'paused' ? 'resume' : 'pause'}
           <Button.Root type="button" variant="outline" aria-label={(policy === 'pause' ? 'Pause ' : 'Resume ') + entry.title} disabled={locked}
             onclick={() => void command({ kind: policy, extensionId: entry.id })}>{policy === 'pause' ? 'Pause schedule' : 'Resume schedule'}</Button.Root>
         {/if}
