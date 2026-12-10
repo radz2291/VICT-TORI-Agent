@@ -24,10 +24,7 @@ test('Scene Review declaration compiles against pinned stock catalog and typed f
   const actionIds = ['tori.scene-review.start', 'tori.scene-review.answer'];
   const result = compileUiDocument(source.documents[0], defaultSemanticElementCatalog(), b1CatalogDescriptors, {
     actionIds,
-    viewFields: {
-      runStatus: 'string', questionTitle: 'string', questionOptions: 'array',
-      questionId: 'string', questionRevision: 'number',
-    },
+    viewFields: source.viewFields,
     actionInputs: {
       'tori.scene-review.start': { requestId: 'string', sessionId: 'string', note: 'string' },
       'tori.scene-review.answer': { requestId: 'string', sessionId: 'string', questionId: 'string', questionRevision: 'number', optionId: 'string' },
