@@ -9,7 +9,7 @@ function bundle() {
     document: {
       release: { ...release },
       plan: {
-        schema: 'vict.ui-render-plan@1', documentId: 'tori.scene-review.run', revision: '1',
+        schema: 'vict.ui-render-plan@1', documentId: 'tori.scene-review.run', revision: '2',
         sourceDigest: release.uiSourceDigest, structure: [], diagnostics: [], extensions: [],
       },
       localState: {},
@@ -53,4 +53,14 @@ test('completed and expired snapshots need no stale question', () => {
     const selected = { ...candidate, projection: { ...projection, run: { id: 'run-a', state } } };
     assert.equal(parseSceneReviewBundle(selected, 'session-a'), selected);
   }
+});
+
+test('Stop affordance requires the exact live draft, never a pending question', () => {
+  const candidate = bundle();
+  const running = { originRunId: 'run-a', status: 'running', turnId: 'turn-a', canStart: false, canStop: true };
+  assert.equal(parseSceneReviewBundle({ ...candidate, projection: { ...candidate.projection, draft: running } }, 'session-a'), undefined);
+  const { question: _discard, ...projection } = candidate.projection;
+  const eligible = { ...candidate, projection: { ...projection, run: { id: 'run-a', state: 'completed' }, draft: running } };
+  assert.equal(parseSceneReviewBundle(eligible, 'session-a'), eligible);
+  assert.equal(parseSceneReviewBundle({ ...eligible, projection: { ...eligible.projection, draft: { ...running, turnId: undefined } } }, 'session-a'), undefined);
 });
