@@ -11,7 +11,7 @@ type Scope=Readonly<{actorId:string;workspaceId:string;sessionId:string}>;
 type Handoff=Readonly<BuilderCandidate & {runId:string;reviewId?:string}>;
 export type BuilderReviewView=Readonly<BuilderCandidate & {
   title:string;description:string;base:Readonly<{release:string;occurrence:number}>;
-  requestedAccess:readonly string[];preview:NativeFormSurfaceView;declaration:string;reviewId?:string;
+  requestedAccess:readonly string[];preview:NativeFormSurfaceView;declaration:string;reviewId?:string;canTry?:boolean;
 }>;
 export function isBuilderCandidate(value:unknown):value is BuilderCandidate{
   if(!value||typeof value!=='object')return false;

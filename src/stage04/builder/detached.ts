@@ -1,0 +1,85 @@
+import {randomBytes,randomUUID} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {startStage02Preview} from '../../host/stage02-preview.ts';
+import {extensionSurfaceEndpoint,type NativeFormSurfaceView,type WorkspaceExtensionSurface} from '../../extensions/ui-contract.ts';
+import type {openBuilder} from '../../../extensions/builder/adapter.ts';
+import {materializeCandidate} from './staging.mjs';
+import {createDeclarativeExtension} from './generated-adapter.ts';
+import {names} from './author.mjs';
+import {digest} from '../worker/program.mjs';
+
+type Preview=Awaited<ReturnType<typeof startStage02Preview>>;
+type Policies=Parameters<typeof openBuilder>[0];
+type Dependency=Readonly<{assetsDir:string;workerPolicy:Policies['workerPolicy']}>;
+
+export async function openDetachedForm(packet:any,options:Dependency,signal:AbortSignal){
+  signal.throwIfAborted();
+  const directory=mkdtempSync(join(tmpdir(),'tori-stage04-detached-form-'));
+  let preview:Preview|undefined,closed=false;
+  const abort=new AbortController();
+  const cancel=()=>abort.abort();
+  signal.addEventListener('abort',cancel,{once:true});
+  async function close(){
+    if(closed)return;closed=true;abort.abort();signal.removeEventListener('abort',cancel);
+    try{await preview?.close();}finally{rmSync(directory,{recursive:true,force:true,maxRetries:5,retryDelay:50});}
+  }
+  try{
+    const files=materializeCandidate(packet,directory),id=files.snapshot.manifest.id,n=names(id);
+    const records:{runId:string;recordId:string}[]=[];
+    // Trusted synthetic permission in the fresh detached process only. The
+    // normal host, review caller and generated package never receive it.
+    const definition=createDeclarativeExtension({packet,materialized:files,workerPolicy:options.workerPolicy,
+      hasGrant:req=>req.activation.extensionId===id&&req.grant===n.action,onRecord:r=>records.push(r)});
+    preview=await startStage02Preview({directory,assetsDir:options.assetsDir,vaultKey:randomBytes(32),
+      workspaceExtensions:[definition],bootstrapGeneratedExtensions:[id]});
+    const origin=preview.server.origin, host=new URL(origin);
+    if(host.protocol!=='http:'||host.hostname!=='127.0.0.1'||host.username||host.password)throw Error('BUILDER_DETACHED_ORIGIN');
+    const boot=await fetch(preview.server.bootstrapUrl,{redirect:'manual',signal:abort.signal});
+    const cookie=boot.headers.getSetCookie()[0]?.split(';')[0];
+    if(boot.status!==303||!cookie)throw Error('BUILDER_DETACHED_REQUIRED');
+    async function request(path:string,body?:unknown){
+      return fetch(origin+path,{signal:abort.signal,redirect:'error',headers:{cookie:cookie!,
+        ...(body===undefined?{}:{origin,'content-type':'application/json'})},
+        ...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
+    }
+    const stateResponse=await request('/api/workspace');
+    const state=stateResponse.ok&&await stateResponse.json();
+    const surface=state?.extensionSurfaces?.find((s:WorkspaceExtensionSurface)=>s.id===n.route);
+    if(!surface)throw Error('BUILDER_DETACHED_REQUIRED');
+    const target=extensionSurfaceEndpoint(surface),response=await request(target),view=await response.json();
+    const nativeForm=view.nativeForm as NativeFormSurfaceView|undefined;
+    if(!response.ok||!nativeForm||Object.keys(nativeForm.plan.actions).join('')!==n.action)
+      throw Error('BUILDER_DETACHED_REQUIRED');
+    signal.throwIfAborted();
+    return {form:nativeForm,actionId:n.action,
+      async submit(requestId:string,input:unknown){
+        if(closed||abort.signal.aborted)return 409;
+        const result=await request(target,{activation:surface.activation,command:{actionId:n.action,requestId,input}});
+        // Do not expose internal data or cookies in the user-facing projection.
+        await result.text();
+        return result.status;
+      },
+      async verifiedEvidence(){
+        const inspected=await preview?.inspect();
+        if(records.length!==1||!records[0]?.runId||inspected?.layers.installed.state!=='current')throw Error('BUILDER_DETACHED_REQUIRED');
+        return digest({kind:'selected-detached-native-stock-form',treeDigest:packet.envelope.treeDigest,
+          selectedRelease:surface.activation.releaseVersion,occurrence:surface.activation.selectionOccurrence,
+          action:n.action,formVersion:nativeForm.plan.applicationVersion,record:records[0]});
+      },
+      close,
+    };
+  }catch(error){await close();throw error;}
+}
+
+export async function verifyDetached(packet:any,options:Dependency,signal:AbortSignal){
+  const preview=await openDetachedForm(packet,options,signal);
+  try{
+    const input=Object.fromEntries(packet.brief.fields.filter((f:any)=>f.required).map((f:any)=>[f.name,
+      f.codec==='date'?'2026-01-01':f.codec==='https'?'https://example.invalid/fictional-preview':'Fictional detached preview entry']));
+    const id=randomUUID();
+    if(await preview.submit(id,input)!==200||await preview.submit(id,input)!==409)throw Error('BUILDER_DETACHED_REQUIRED');
+    signal.throwIfAborted();return await preview.verifiedEvidence();
+  }finally{await preview.close();}
+}
