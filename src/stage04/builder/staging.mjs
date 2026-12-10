@@ -7,7 +7,7 @@ import {loadExtensionPackage} from '../../extensions/index.ts';
 import {canonical,digest} from '../worker/program.mjs';
 import {hash,modulePath,treeDigest} from './author.mjs';
 
-const paths=['extension.yaml',modulePath,'program.json','presentation.json'];
+const paths=['extension.yaml',modulePath,'program.json','presentation.json','preview.json'];
 const entry=fileURLToPath(new URL('./author-entry.mjs',import.meta.url));
 const bad=(code='BUILDER_STAGING_MISMATCH')=>{throw Object.assign(Error(code),{code});};
 

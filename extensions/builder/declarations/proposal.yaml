@@ -33,3 +33,12 @@ capabilityRefs:
     revision: "1"
 purposes:
   action:tori.builder.prepare: Prepare a checked candidate without release selection authority.
+routes:
+  - {id: tori.builder.workspace, path: /extension-builder, screenId: tori.builder.screen}
+screens:
+  - id: tori.builder.screen
+    title: Extension Builder
+    layout:
+      - name: main
+        surfaces:
+          - {id: tori.builder.preview-intro, role: text, content: Review the candidate built from this chat.}

@@ -2,6 +2,7 @@ import type {AuthenticatedActorContext} from '@victframework/runtime';
 import type {openStage04Operator,Stage04Review} from './index.ts';
 
 export const stage04OwnerReviewEndpoint='/api/environment/extension-review';
+export const stage04ReviewFragment='#extensions-review/';
 export type Stage04OwnerApproval=Readonly<{id:string;hash:string}>;
 export type Stage04OwnerReviewView=Readonly<{
   id:string;hash:string;candidateId:string;revision:string;kind:'install'|'rollback';
@@ -9,14 +10,14 @@ export type Stage04OwnerReviewView=Readonly<{
   grantedCapabilities:readonly string[];configDiff:unknown;dataTransition:unknown;
 }>;
 export type Stage04OwnerReviewPort=Readonly<{
-  read():Promise<Stage04OwnerReviewView|undefined>;
+  read(id?:string):Promise<Stage04OwnerReviewView|undefined>;
   approve(input:Stage04OwnerApproval):Promise<{status:number;body:unknown}>;
 }>;
-const exactId=(x:unknown):x is string=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
+export const parseStage04ReviewId=(x:unknown):x is string=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function parseStage04OwnerApproval(value:unknown):Stage04OwnerApproval|undefined {
   if(!value||typeof value!=='object'||Array.isArray(value))return;
   const row=value as Record<string,unknown>;
-  if(Object.keys(row).length===2&&exactId(row.id)&&typeof row.hash==='string'&&/^[a-zA-Z0-9:_-]{1,160}$/.test(row.hash))
+  if(Object.keys(row).length===2&&parseStage04ReviewId(row.id)&&typeof row.hash==='string'&&/^[a-zA-Z0-9:_-]{1,160}$/.test(row.hash))
     return {id:row.id,hash:row.hash};
 }
 
@@ -28,9 +29,10 @@ export function bindStage04OwnerReview(input:Readonly<{
   reviewed(id?:string):Promise<Readonly<{review:Stage04Review;view:Stage04OwnerReviewView}>|undefined>;
 }>):Stage04OwnerReviewPort {
   return Object.freeze({
-    async read(){
-      if(!await input.owner())return;
-      return (await input.reviewed())?.view;
+    async read(id){
+      if(!await input.owner()||id!==undefined&&!parseStage04ReviewId(id))return;
+      const found=await input.reviewed(id);
+      return found&&(id===undefined||found.review.id===id&&found.view.id===id)?found.view:undefined;
     },
     async approve(intent){
       const owner=await input.owner();
