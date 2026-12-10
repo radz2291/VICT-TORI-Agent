@@ -1,3 +1,4 @@
+import {wrapSelectedFormWrite} from './stage04-form-write.ts';
 import type {ApplicationPlan, NativeActionResult, NativeSelectedApplicationAssembly} from '@victframework/application';
 import {loadExtensionPackage,type ResolvedExtensionCandidate} from '../extensions/index.ts';
 import {sameExtensionActivation,validExtensionKey,type ExtensionActivation,type ExtensionLifecycle,type ExtensionSurfaceResponse,
@@ -276,7 +277,17 @@ export async function openWorkspaceExtensions(options:Options){
             async dispatch(context){
               if(!open||called)return {ok:false,code:'TORI_EXTENSION_ACTION_UNAVAILABLE',message:'Form already dispatched.'};
               called=true;
-              return receipt=await mount.host.dispatch({generation:form.generation,actionId:form.actionId,input:input.input},context);
+              const nativeRequest=Object.freeze({generation:form.generation,actionId:form.actionId,input:input.input});
+              const scope=wrapSelectedFormWrite(context,{
+                request:nativeRequest,release:activation.releaseVersion,occurrence:activation.selectionOccurrence,
+                actorId:options.ownerActorId,workspaceId:options.workspaceId,sessionId,
+                async authorizes(){
+                  return open&&await lifecycle.authorizes(activation)&&
+                    !!await options.authorizeSession(options.ownerActorId,options.workspaceId,sessionId)&&
+                    lifecycle.isCurrent(activation)&&current(extensionId)===mount;
+                },
+              });
+              return receipt=await mount.host.dispatch(nativeRequest,scope);
             },
           }).finally(()=>{open=false;});
           // Neither extension output nor native receipts are exposed to the form browser.
