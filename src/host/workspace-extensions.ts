@@ -89,6 +89,23 @@ export async function openWorkspaceExtensions(options:Options){
         await entry.close?.();
         throw new Error('TORI_EXTENSION_UI_REGISTRATION_MISMATCH');
       }
+      for(const tool of entry.chatTools??[]){
+        if(!tool.write)continue;
+        const manifest=row.snapshot.manifest;
+        const action=manifest.contributions.find(x=>x.kind==='action'&&x.id===tool.actionId&&x.revision==='1');
+        const cap=manifest.contributions.find(x=>x.kind==='capability'&&x.id===tool.write!.capabilityId&&
+          x.revision===tool.write!.capabilityRevision);
+        const input=tool.input&&tool.input.id+'@'+tool.input.revision;
+        // The pinned capability-only graph manifest omits adapter idempotency
+        // metadata. Require it on the exact registered effect before mounting.
+        const implementation=entry.capabilities?.find(x=>x.id===tool.write!.capabilityId&&x.revision===tool.write!.capabilityRevision);
+        if(!input||action?.effect!=='write'||cap?.effect!=='write'||action.contract!==input||cap.contract!==input||
+          action.scope!=='workspace'||cap.scope!=='workspace'||implementation?.effect!=='write'||implementation.idempotency!=='keyed'||
+          tool.write.permissions.some(x=>!manifest.grants.includes(x))){
+          await entry.close?.();
+          throw Error('TORI_EXTENSION_CHAT_WRITE_MANIFEST_MISMATCH');
+        }
+      }
       opened.set(extensionId,entry);
     }
     return {

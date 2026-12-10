@@ -1,3 +1,4 @@
+import type {SyntheticChatWriteOperator} from './stage04-chat-write.ts';
 import {createChatExtensionCards} from './chat-extension-cards.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
@@ -50,12 +51,16 @@ type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarde
   generatedChatCard?:Readonly<{actionId:string;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>;
   generatedExtensionModel?:Readonly<{text:string;beforeStream?:(signal:AbortSignal|undefined)=>Promise<void>}>;
   bootstrapGeneratedExtensions?:readonly string[];
+  /** In-process synthetic operator, not an HTTP option. */
+  syntheticChatWriteOperator?:SyntheticChatWriteOperator;
   /** Opt-in review only, never select an owner directory. No local secret seeding. */
   isolatedDevelopmentGlm?:true;
 };
 export async function openStage02Coordinator(input:CoordinatorInput){
   if(input.guarded&&input.workspaceExtensions?.length)throw new Error('TORI_EXTENSION_PREVIEW_LANE_REQUIRED');
   const live=input.isolatedDevelopmentGlm===true;
+  if(input.syntheticChatWriteOperator&&(live||input.guarded||!input.generatedChatCard))
+    throw Error('TORI_SYNTHETIC_WRITE_OPERATOR_OFFLINE_ONLY');
   if(live&&(input.guarded||input.generatedExtensionModel||input.generatedChatCard||input.bootstrapGeneratedExtensions?.length||!input.workspaceExtensions?.length))
     throw Error('TORI_LIVE_ISOLATED_EXTENSION_REVIEW_REQUIRED');
   const now=input.now??(()=>new Date());
@@ -197,7 +202,8 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   }:undefined,input.generatedChatCard);
   const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,
     experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
-    modeId,adapters:[live?stage03DevelopmentProvider():offlineAdapter]};
+    modeId,adapters:[live?stage03DevelopmentProvider():offlineAdapter],
+    syntheticChatWriteOperator:input.syntheticChatWriteOperator};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
     scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants}));
   const refs=(items:readonly {id:string;revision:string}[])=>items.map(({id,revision})=>({id,revision}));
