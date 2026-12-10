@@ -25,7 +25,8 @@ export interface SceneReviewBundle {
 export const sceneReviewActions = {
   start: 'tori.scene-review.start',
   answer: 'tori.scene-review.answer',
-  stop: 'tori.scene-review.stop',
+  draftStart: 'tori.scene-review.draft.start',
+  draftStop: 'tori.scene-review.draft.stop',
 } as const;
 
 export type SceneReviewRunState = 'waiting' | 'completed' | 'cancelled' | 'failed' | 'running' | 'expired' | 'unavailable';
@@ -38,19 +39,33 @@ export interface SceneReviewQuestion {
   readonly expiresAt: string;
 }
 
+export interface SceneReviewDraftProjection {
+  readonly originRunId: string;
+  readonly canStart: boolean;
+  readonly canStop: boolean;
+  readonly requestId?: string;
+  readonly turnId?: string;
+  readonly status:
+    'ready' | 'admitting' | 'running' | 'stopping' | 'completed' |
+    'cancelled' | 'failed' | 'interrupted' | 'unavailable';
+  readonly artifact?: { readonly artifactId: string; readonly revision: number };
+}
+
 export interface SceneReviewProjection {
   readonly sessionId: string;
   readonly run?: { readonly id: string; readonly state: SceneReviewRunState };
   readonly question?: SceneReviewQuestion;
   readonly canStart: boolean;
   readonly canStop: boolean;
+  readonly draft?: SceneReviewDraftProjection;
 }
 
 type ActionInput = { readonly requestId: string; readonly sessionId: string };
 export type SceneReviewIntent =
   | { readonly actionId: typeof sceneReviewActions.start; readonly input: ActionInput & { readonly note: string } }
   | { readonly actionId: typeof sceneReviewActions.answer; readonly input: ActionInput & { readonly questionId: string; readonly questionRevision: number; readonly optionId: string } }
-  | { readonly actionId: typeof sceneReviewActions.stop; readonly input: ActionInput & { readonly runId: string } };
+  | { readonly actionId: typeof sceneReviewActions.draftStart; readonly input: ActionInput & { readonly originRunId: string } }
+  | { readonly actionId: typeof sceneReviewActions.draftStop; readonly input: ActionInput & { readonly originRunId: string; readonly turnId: string } };
 
 export type SceneReviewActionResult = { readonly ok: true } | { readonly ok: false; readonly code: string };
 
