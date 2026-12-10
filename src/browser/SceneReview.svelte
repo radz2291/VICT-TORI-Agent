@@ -75,6 +75,8 @@
     completed: 'Review complete.',
     cancelled: 'Review stopped.',
     failed: 'Review could not finish.',
+    expired: 'The question expired. Start a new review to try again.',
+    unavailable: 'This review is unavailable.',
     running: 'Review in progress.',
   } as const;
   let runtimeView = $derived({
