@@ -55,7 +55,19 @@ def open_activity(page, mobile=False):
     expect(page.get_by_role("heading", name="Activity", exact=True)).to_be_visible()
 
 
+def extension_detail(page, title):
+    if page.get_by_role("heading", name=title, exact=True).is_visible():
+        return
+    back = page.get_by_role("button", name="Back to extensions", exact=True)
+    if back.is_visible():
+        back.press("Enter")
+    row = page.get_by_role("button", name=re.compile(r"^" + re.escape(title) + r"\b"))
+    row.press("Enter")
+    expect(page.get_by_role("heading", name=title, exact=True)).to_be_focused()
+
+
 def enable(page, title):
+    extension_detail(page, title)
     page.get_by_role("button", name="Review enable for " + title).press("Enter")
     expect(page.get_by_role("heading", name="Enable " + title + "?")).to_be_focused()
     expect(page.get_by_text(re.compile(r"sha256:[a-f0-9]{64}"))).to_be_visible()
@@ -77,6 +89,7 @@ try:
         open_settings(page)
         enable(page, "Daily Brief")
         enable(page, "Scheduled Job Check")
+        extension_detail(page, "Daily Brief")
         page.get_by_role("button", name="Pause Daily Brief", exact=True).press("Enter")
         expect(page.get_by_role("button", name="Resume Daily Brief", exact=True)).to_be_visible()
         page.get_by_role("button", name="Run Daily Brief now").press("Enter")
@@ -98,8 +111,10 @@ try:
         mobile.goto(restart["bootstrap"])
         expect(mobile.get_by_text("Run Daily Brief", exact=True)).to_be_visible()
         open_settings(mobile, mobile=True)
-        expect(mobile.get_by_role("button", name="Resume Daily Brief", exact=True)).to_be_enabled()
+        extension_detail(mobile, "Scheduled Job Check")
         expect(mobile.get_by_role("button", name="Run Scheduled Job Check now")).to_be_enabled()
+        extension_detail(mobile, "Daily Brief")
+        expect(mobile.get_by_role("button", name="Resume Daily Brief", exact=True)).to_be_enabled()
         mobile.get_by_role("button", name="Review upgrade for Daily Brief").press("Enter")
         expect(mobile.get_by_role("heading", name="Upgrade Daily Brief?")).to_be_focused()
         mobile.get_by_role("button", name="Approve upgrade").press("Enter")

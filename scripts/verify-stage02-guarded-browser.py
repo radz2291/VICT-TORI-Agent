@@ -60,7 +60,19 @@ def inspect(page):
     assert response.ok, response.status
     return response.json()
 
+def extension_detail(page, title):
+    if page.get_by_role("heading", name=title, exact=True).is_visible():
+        return
+    back = page.get_by_role("button", name="Back to extensions", exact=True)
+    if back.is_visible():
+        back.press("Enter")
+    row = page.get_by_role("button", name=re.compile(r"^" + re.escape(title) + r"\b"))
+    row.press("Enter")
+    expect(page.get_by_role("heading", name=title, exact=True)).to_be_focused()
+
+
 def approve(page, change, title, button_label=None):
+    extension_detail(page, title)
     page.get_by_role("button", name=button_label or f"Review {change} for {title}").press("Enter")
     expect(page.get_by_text(re.compile(r"sha256:[a-f0-9]{64}"))).to_be_visible()
     page.get_by_role("button", name=f"Approve {change}").press("Enter")
@@ -98,6 +110,7 @@ try:
         restart(desktop)
         approve(desktop, "enable", "Daily Brief")
         restart(desktop)
+        extension_detail(desktop, "Daily Brief")
         expect(desktop.get_by_role("button", name="Run Daily Brief now")).to_be_enabled()
         approve(desktop, "enable", "Scheduled Job Check")
         restart(mobile)
@@ -108,19 +121,33 @@ try:
         assert len([row for row in inspect(mobile)["activity"]
                     if row["title"] == "Daily Brief" and row["status"] == "completed"]) == 1
         settings(mobile)
-        expect(mobile.get_by_role("button", name="Run Daily Brief now")).to_be_enabled()
+        expect(mobile.get_by_role("button", name="Run Daily Brief now")).to_have_count(0)
+        extension_detail(mobile, "Scheduled Job Check")
         expect(mobile.get_by_role("button", name="Run Scheduled Job Check now")).to_be_enabled()
+        extension_detail(mobile, "Daily Brief")
+        expect(mobile.get_by_role("button", name="Run Daily Brief now")).to_be_enabled()
         mobile.get_by_role("button", name="Pause Daily Brief", exact=True).press("Enter")
+        expect(mobile.get_by_role("button", name="Resume Daily Brief", exact=True)).to_be_enabled()
+        mobile.get_by_role("button", name="Disable Daily Brief", exact=True).press("Enter")
+        expect(mobile.get_by_role("button", name="Enable Daily Brief", exact=True)).to_be_visible()
+        expect(mobile.get_by_role("button", name="Run Daily Brief now", exact=True)).to_have_count(0)
+        restart(mobile)
+        extension_detail(mobile, "Daily Brief")
+        expect(mobile.get_by_role("button", name="Enable Daily Brief", exact=True)).to_be_visible()
+        mobile.get_by_role("button", name="Enable Daily Brief", exact=True).press("Enter")
         expect(mobile.get_by_role("button", name="Resume Daily Brief", exact=True)).to_be_enabled()
         mobile.get_by_role("button", name="Run Daily Brief now", exact=True).press("Enter")
         expect(mobile.get_by_text("Run requested.", exact=False)).to_be_visible()
         approve(mobile, "upgrade", "Daily Brief")
         restart(mobile)
+        extension_detail(mobile, "Daily Brief")
         expect(mobile.get_by_text("08:32 MYT daily", exact=True)).to_be_visible()
         expect(mobile.get_by_role("button", name="Resume Daily Brief", exact=True)).to_be_enabled()
         approve(mobile, "remove", "Daily Brief", button_label="Review removal of Daily Brief")
         restart(mobile)
+        extension_detail(mobile, "Daily Brief")
         expect(mobile.get_by_role("button", name="Review enable for Daily Brief")).to_be_visible()
+        extension_detail(mobile, "Scheduled Job Check")
         expect(mobile.get_by_role("button", name="Run Scheduled Job Check now")).to_be_enabled()
         mobile.get_by_role("button", name="Back to chat").press("Enter")
         later = "This is a new turn after guarded upgrade and removal"

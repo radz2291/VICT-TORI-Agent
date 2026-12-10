@@ -3,11 +3,11 @@ export type Stage02ExtensionAction='enable'|'remove'|'upgrade';
 export type Stage02Intent = Readonly<{expectedRevision:number}> & (
   | Readonly<{kind:'prepare';extensionId:string;action:Stage02ExtensionAction}>
   | Readonly<{kind:'approve'|'withdraw';candidateId:string}>
-  | Readonly<{kind:'pause'|'resume'|'run';extensionId:string}>
+  | Readonly<{kind:'pause'|'resume'|'run'|'disable'|'reenable';extensionId:string}>
 );
 export type Stage02Entry=Readonly<{
   id:string;title:string;description:string;version:string;
-  state:'available'|'enabled'|'paused'|'removed'|'unavailable';
+  state:'available'|'enabled'|'paused'|'disabled'|'removed'|'unavailable';
   scheduleLabel:string;access:readonly string[];upgradeVersion?:string;
 }>;
 export type Stage02Candidate=Readonly<{

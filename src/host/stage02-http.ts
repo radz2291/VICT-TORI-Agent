@@ -20,6 +20,6 @@ export function parseStage02Intent(input:unknown):Stage02Intent|undefined{
       extensionId:row.extensionId,action:row.action};
   if(count===3&&(row.kind==='approve'||row.kind==='withdraw')&&id(row.candidateId))
     return {kind:row.kind,expectedRevision,candidateId:row.candidateId};
-  if(count===3&&(row.kind==='pause'||row.kind==='resume'||row.kind==='run')&&id(row.extensionId))
+  if(count===3&&(row.kind==='pause'||row.kind==='resume'||row.kind==='run'||row.kind==='disable'||row.kind==='reenable')&&id(row.extensionId))
     return {kind:row.kind,expectedRevision,extensionId:row.extensionId};
 }

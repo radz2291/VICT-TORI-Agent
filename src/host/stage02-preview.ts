@@ -98,7 +98,8 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       const selected=await readRelease();
       return !!selected&&selected.releaseVersion===scope.active.selection.releaseVersion&&
         selected.occurrence===scope.active.selection.occurrence&&inCurrentSelection(selected)&&
-        installed.some(x=>x.id===scope.entry.id)&&
+        installed.some(x=>x.id===scope.entry.id)&&environment.extensionEnabled(scope.entry.id)&&
+        (!scope.tick||environment.extensionEnabled(scope.entry.id,Date.parse(scope.tick.scheduledAt)))&&
         (scope.source==='schedule'?scope.actorId===clockActor:scope.actorId===ownerId);
     },
     async activity(scope,window,signal){
@@ -123,7 +124,11 @@ export async function openStage02Coordinator(input:CoordinatorInput){
           const phase=(schedule.phaseSeconds??0)*1000,due=Math.floor((clock-phase)/interval)*interval+phase;
           if(due<0)return [];
           const scheduledAt=new Date(due).toISOString();
-          return [{scheduleId:schedule.id,scheduledAt,observation:journal.inspectOccurrence(scopeFor(schedule),schedule,scheduledAt,now())}];
+          const observation=journal.inspectOccurrence(scopeFor(schedule),schedule,scheduledAt,now());
+          const extension=packages.find(pkg=>pkg.effect===schedule.actionId);
+          const disabled=extension&&!environment.extensionEnabled(extension.id,due);
+          return [{scheduleId:schedule.id,scheduledAt,observation:disabled&&!('occurrenceKey' in observation)&&observation.state!=='upcoming'
+            ?{state:'paused' as const}:observation}];
         });
     },
   });
@@ -166,7 +171,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
           const current=await readRelease();
           return !!current&&subject.actorId===ownerId&&subject.workspaceId===workspaceId&&subject.profileId==='tori'&&
             subject.releaseVersion===current.releaseVersion&&subject.selectionRevision===current.occurrence&&
-            installed.some(p=>p.id===DAILY_BRIEF.id);
+            installed.some(p=>p.id===DAILY_BRIEF.id)&&environment.extensionEnabled(DAILY_BRIEF.id);
         },
         invoke:subject=>dispatch.run(DAILY_BRIEF.id,subject.actorId,'chat',subject.signal),
       }}:{}),

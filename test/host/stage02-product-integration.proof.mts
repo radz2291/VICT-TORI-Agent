@@ -87,7 +87,7 @@ test('installed Stage 2 endpoints select and run both examples with chat, clock 
   assert.equal((await stage()).activity.filter(x=>x.title==='Daily Brief').length,3);
   fixed=new Date('2026-12-10T00:35:02.000Z');
   await waitForClockReceipt('Scheduled Job Check',1);
-  const old=await view();
+  let old=await view();
   await app.close();
   app=await startStage02Preview(options);
   request=await login();
@@ -109,15 +109,49 @@ test('installed Stage 2 endpoints select and run both examples with chat, clock 
   assert.match(upgraded.data.entries.find(x=>x.id===brief)?.scheduleLabel??'',/08:32/);
   assert.deepEqual((await view()).messages,old.messages);
   fixed=new Date('2026-12-11T00:29:50.000Z');
+  const versionBeforeDisable=(await view()).nativeConversation!.projection.release;
+  const revisionBeforeDisable=(await stage()).revision;
+  const disabled=await cmd({kind:'disable',extensionId:brief});
+  assert.equal(disabled.status,200,JSON.stringify(disabled.data));
+  assert.equal(disabled.data.entries.find(x=>x.id===brief)?.state,'disabled');
+  assert.equal(disabled.data.entries.find(x=>x.id===brief)?.version,'1.1.0');
+  assert.equal(disabled.data.entries.find(x=>x.id===check)?.state,'enabled');
+  assert.equal((await request(endpoint,{kind:'reenable',extensionId:brief,expectedRevision:revisionBeforeDisable})).status,409);
+  assert.equal((await cmd({kind:'run',extensionId:brief})).status,403);
+  assert.equal((await cmd({kind:'resume',extensionId:brief})).status,403);
+  assert.deepEqual((await view()).nativeConversation!.projection.release,versionBeforeDisable);
+  await app.close();
+  app=await startStage02Preview(options);
+  request=await login();
+  assert.equal((await stage()).entries.find(x=>x.id===brief)?.state,'disabled');
+  assert.deepEqual((await view()).messages,old.messages);
+  const disabledChat=await view();
+  const disabledProjection=disabledChat.nativeConversation!.projection;
+  assert.equal((await request('/api/workspace',{action:'native-conversation',actionId:'tori.conversation.send',
+    text:'Run Daily Brief while disabled',sessionId:disabledChat.sessionId,requestId:crypto.randomUUID(),
+    projectionRevision:disabledProjection.revision,release:disabledProjection.release})).status,200);
+  for(let i=0;i<130;i++){
+    await delay(30);
+    const state=await view();
+    if(state.run?.phase==='completed'){old=state;break;}
+  }
+  assert.match(old.messages.at(-1)?.text??'',/generated Tori preview response/);
+  assert.equal((await stage()).activity.filter(x=>x.title==='Daily Brief').length,3,'disabled chat cannot dispatch the tool');
+  fixed=new Date('2026-12-11T00:32:02.000Z');
+  await app.tick();
+  assert.equal((await stage()).activity.filter(x=>x.title==='Daily Brief').length,3,'disabled clock cannot dispatch');
+  assert.equal((await cmd({kind:'reenable',extensionId:brief})).data.entries.find(x=>x.id===brief)?.state,'paused');
   assert.equal((await cmd({kind:'resume',extensionId:brief})).status,200);
-  fixed=new Date('2026-12-11T00:30:02.000Z');
+  await app.tick();
+  assert.equal((await stage()).activity.filter(x=>x.title==='Daily Brief').length,3,'reenable must not catch up a disabled occurrence');
+  fixed=new Date('2026-12-12T00:30:02.000Z');
   await app.tick();
   assert.equal((await stage()).activity.filter(x=>x.title==='Daily Brief').length,3,'old schedule does not dispatch after upgrade');
-  fixed=new Date('2026-12-11T00:32:02.000Z');
+  fixed=new Date('2026-12-12T00:32:02.000Z');
   await app.tick();await app.tick();
   assert.equal((await stage()).activity.filter(x=>x.title==='Daily Brief').length,4,'new native 08:32 occurrence runs once');
   const remove=await cmd({kind:'prepare',extensionId:brief,action:'remove'});
-  fixed=new Date('2026-12-11T00:32:03.000Z');
+  fixed=new Date('2026-12-12T00:32:03.000Z');
   assert.equal(remove.status,200,JSON.stringify(remove.data));
   const confirm=await cmd({kind:'approve',candidateId:remove.data.candidate!.id});
   assert.equal(confirm.status,200,JSON.stringify(confirm.data));

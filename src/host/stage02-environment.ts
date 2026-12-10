@@ -43,6 +43,7 @@ type Options=Readonly<{
  * metadata for immutable install artifacts, and scoped observed Activity. */
 export function openStage02Environment(options:Options):Stage02Port&{
   recordActivity(activity:Stage02Activity):void;
+  extensionEnabled(id:string,at?:number):boolean;
   bootstrap():Promise<void>;
   close():void;
 }{
@@ -51,6 +52,11 @@ export function openStage02Environment(options:Options):Stage02Port&{
     CREATE TABLE IF NOT EXISTS stage02_ui (key INTEGER PRIMARY KEY CHECK(key=1), revision INTEGER NOT NULL, pending TEXT);
     INSERT OR IGNORE INTO stage02_ui(key,revision,pending) VALUES (1,0,NULL);
     CREATE TABLE IF NOT EXISTS stage02_package_set (release TEXT PRIMARY KEY NOT NULL, composition TEXT NOT NULL, packages TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS stage02_extension_policy (
+      sequence INTEGER PRIMARY KEY, extension_id TEXT NOT NULL, effective_ms INTEGER NOT NULL,
+      enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
+    );
+    CREATE INDEX IF NOT EXISTS stage02_extension_policy_lookup ON stage02_extension_policy(extension_id,effective_ms,sequence);
     CREATE TABLE IF NOT EXISTS stage02_activity (sequence INTEGER PRIMARY KEY, event_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
   `);
   const metadata=()=>db.prepare('SELECT revision,pending FROM stage02_ui WHERE key=1').get() as
@@ -78,6 +84,20 @@ export function openStage02Environment(options:Options):Stage02Port&{
   function packageList(next:readonly SelectedStage02Package[]):string{
     return JSON.stringify([...next].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
   }
+  const readPolicy=db.prepare('SELECT enabled FROM stage02_extension_policy WHERE extension_id=? AND effective_ms<=? ORDER BY effective_ms DESC,sequence DESC LIMIT 1');
+  const readCurrentPolicy=db.prepare('SELECT enabled FROM stage02_extension_policy WHERE extension_id=? ORDER BY sequence DESC LIMIT 1');
+  function extensionEnabled(id:string,at?:number):boolean{
+    if(!offerings.has(id)||(at!==undefined&&!Number.isSafeInteger(at)))return false;
+    const row=at===undefined?readCurrentPolicy.get(id):readPolicy.get(id,at);
+    return row?.enabled!==0;
+  }
+  const insertPolicy=db.prepare('INSERT INTO stage02_extension_policy(extension_id,effective_ms,enabled) VALUES (?,?,?)');
+  function writePolicy(id:string,enabled:boolean){insertPolicy.run(id,options.now(),enabled?1:0);}
+  function changePolicy(id:string,enabled:boolean,item?:Pending){
+    db.exec('BEGIN IMMEDIATE');
+    try{writePolicy(id,enabled);advance(item);db.exec('COMMIT');}
+    catch(error){db.exec('ROLLBACK');throw error;}
+  }
   async function read():Promise<Stage02View>{
     const {current,packages}=await selected();
     const live=current?await options.project(current):undefined;
@@ -89,7 +109,7 @@ export function openStage02Environment(options:Options):Stage02Port&{
       const newest=available.at(-1)!; // Trusted catalog supplied by the host in qualified order.
       entries.push({...currentVersion??available[0]!,
         ...(currentVersion&&newest.version!==currentVersion.version?{upgradeVersion:newest.version}:{}),
-        state:!active?'available':!currentVersion||!live?.mounted?'unavailable':live.paused.includes(id)?'paused':'enabled'});
+        state:!active?'available':!currentVersion||!live?.mounted?'unavailable':!extensionEnabled(id)?'disabled':live.paused.includes(id)?'paused':'enabled'});
     }
     const items=db.prepare('SELECT sequence,payload FROM stage02_activity ORDER BY sequence DESC').all() as unknown as ActivityRow[];
     return {revision:metadata().revision,entries,...(item?{candidate:item.public}:{}),
@@ -161,12 +181,18 @@ export function openStage02Environment(options:Options):Stage02Port&{
           // No second active pointer. Browser can retry same approval to attempt
           // mounting current exact chosen source after an interruption.
           await options.mount(accepted,p.packages);
-          advance();
+          if(p.public.action==='enable')changePolicy(p.public.extensionId,true);else advance();
         }
       }else if('extensionId' in intent){
         if(!current||!packages.some(x=>x.id===intent.extensionId)||!(await options.project(current))?.mounted)
           throw new Stage02Error('DENIED');
-        if(intent.kind==='run')await options.run(current,intent.extensionId);
+        const enabled=extensionEnabled(intent.extensionId);
+        if(intent.kind==='disable'||intent.kind==='reenable'){
+          if(p)throw new Stage02Error('BUSY');
+          if(enabled===(intent.kind==='reenable'))throw new Stage02Error('STALE');
+          changePolicy(intent.extensionId,intent.kind==='reenable');
+        }else if(!enabled)throw new Stage02Error('DENIED');
+        else if(intent.kind==='run')await options.run(current,intent.extensionId);
         else{
           await options.changeSchedule(current,intent.extensionId,intent.kind==='pause');
           advance(p);
@@ -176,7 +202,7 @@ export function openStage02Environment(options:Options):Stage02Port&{
     }finally{working=false;}
   }
   return {
-    read,command,
+    read,command,extensionEnabled,
     async bootstrap(){
       const {current,packages}=await selected();
       if(current)await options.mount(current,packages);
