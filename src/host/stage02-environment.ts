@@ -37,6 +37,8 @@ type Options=Readonly<{
   installer:AuthenticatedActorContext;
   now():number;
   approvalValidityMs:number;
+  /** Stage 4 opt-in owner product port shares its authority fence with these mutations. */
+  mutationFence?:Readonly<{run<T>(work:()=>Promise<T>|T):Promise<T>}>;
 }>;
 
 /** A one-workspace owner-facing extension controller. VICT owns all release
@@ -213,7 +215,8 @@ export function openStage02Environment(options:Options):Stage02Port&{
     }finally{working=false;}
   }
   return {
-    read,command,extensionEnabled,extensionEpoch,
+    read,command:intent=>options.mutationFence?options.mutationFence.run(()=>command(intent)):command(intent),
+    extensionEnabled,extensionEpoch,
     async bootstrap(){
       const {current,packages}=await selected();
       if(current)await options.mount(current,packages);
