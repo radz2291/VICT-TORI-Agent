@@ -140,3 +140,23 @@ test('unchanged launcher contains a test-only interpreter and rejects its forged
     rmSync(dir,{recursive:true,force:true});
   }
 });
+
+test('generic record listing pages only authorized actor/workspace/resource and preserves same-date entries',async()=>{
+  const b=new Stage04WorkerBroker(':memory:');
+  try{
+    const first=await invoke();
+    const add=(op,extra={})=>b.commitStage04Intent({invocation:{...bound(),operationId:op,...extra},result:first,authorize:allow});
+    const one=add('one'),two=add('two'),outside=add('another',{workspaceId:'sandbox-b'});
+    const a=b.list({scope,limit:1,authorize:allow});
+    assert.equal(a.rows[0].receipt.recordId,two.recordId);
+    assert.equal(a.nextCursor,two.recordId);
+    const next=b.list({scope,afterCursor:a.nextCursor,limit:1,authorize:allow});
+    assert.equal(next.rows[0].receipt.recordId,one.recordId);
+    assert.equal(next.rows[0].payload.date,a.rows[0].payload.date);
+    assert.equal(new Set([next.rows[0].payload.date,a.rows[0].payload.date]).size,1);
+    assert.equal(next.nextCursor,null);
+    assert.throws(()=>b.list({scope,afterCursor:outside.recordId,limit:1,authorize:allow}),{code:'DENIED'});
+    assert.throws(()=>b.list({scope,limit:1,authorize:()=> 'stale'}),{code:'STALE'});
+    assert.deepEqual(b.list({scope:{...scope,resource:'other'},limit:2,authorize:allow}),{rows:[],nextCursor:null});
+  }finally{b.close();}
+});

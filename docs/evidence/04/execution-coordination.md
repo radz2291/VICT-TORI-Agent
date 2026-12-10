@@ -36,3 +36,9 @@ TORIS4-002 passed its **bounded read** gate and was accepted with 003 and 004 in
 On the composed tree: 19-package pin verified, Vite build passed, first read/write/form inspection/worker suite 6/6, Chromium 131 native write plus lifecycle/card regressions 9/9, and stock form browser walkthrough passed at both widths (two complete native runs, activation epoch 1 to 3). The product must still connect these seams through installed extensions, not promote the fixtures as the feature.
 
 005/011/012 are submitted for review. 006/007 are the next implementation gates. Required remaining evidence: a generated candidate and preview, exact owner approval and native selection/rollback, controlled Healer recovery, focused live-provider candidate transition, and independent Foundry verification. Workboard acceptance does not approve a specific generated candidate, provider credential use, or main merge/deployment.
+
+## Overnight integration
+
+The owner accepted 005/011/012 and later directed work to proceed without waiting for Rolladice reviews. Work remains a tracker; this does not replace exact native approval or authorize changes to the owner workspace. The owner separately approved GLM for a focused isolated preview-candidate proof, not installation or release.
+
+Exact inputs composed or under review: [generated builder preview](builder-preview.md) (`b4608e3`); [stock record projection](stock-log-projection.md) (`09321a5`); [mounted native Operator qualification](operator-selection.md) (`0eeddc5`); [isolated Healer diagnosis](healer-recovery.md) (`c3377d5`); and [native one-use live authorization preflight](live-proposal-permit-preflight.md) (`cb04a22`). These are distinct proofs. The generated package still needs the composed owner approval and selected runtime lifecycle verified; a neutral fixture, synthetic provider, or a permit test does not count as the live Stage 4 gate.
