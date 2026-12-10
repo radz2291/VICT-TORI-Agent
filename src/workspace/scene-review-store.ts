@@ -141,5 +141,11 @@ export function openSceneReviewStore(path: string, options: {
       options:SCENE_REVIEW_OPTIONS,expiresAt:new Date(row.expires_at).toISOString(),
     }};
   }
-  return Object.freeze({close:()=>db.close(),commit,read,replay});
+  function readAnswered(scope:SceneReviewScope, originRunId:string) {
+    const row=db.prepare('SELECT * FROM tori_scene_question WHERE actor_id=? AND workspace_id=? AND session_id=? AND origin_run_id=?')
+      .get(...subject(scope),originRunId) as (QuestionRow & {note:string}) | undefined;
+    if(!row?.selected_option||!row.answer_run_id||!liveBinding(row,scope))return;
+    return Object.freeze({note:row.note,choice:row.selected_option,answerRunId:row.answer_run_id});
+  }
+  return Object.freeze({close:()=>db.close(),commit,read,replay,readAnswered});
 }
