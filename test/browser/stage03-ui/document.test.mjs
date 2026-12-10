@@ -30,7 +30,7 @@ const bindings = [
   },
   {
     file: 'scene-review-brief-ui.yaml', documentId: 'tori.scene-review.brief', revision: '1',
-    controls: ['vict.catalog.button@1', 'vict.catalog.radio-group@1', 'vict.catalog.switch@1'],
+    controls: ['vict.catalog.radio-group@1', 'vict.catalog.switch@1'],
     actionInputs: {
       'tori.scene-artifact.save': { requestId: 'string', sessionId: 'string', artifactId: 'string', baseRevision: 'number', content: 'string' },
       'tori.scene-artifact.observe': { requestId: 'string', sessionId: 'string', artifactId: 'string', enabled: 'boolean' },
