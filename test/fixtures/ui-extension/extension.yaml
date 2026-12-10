@@ -1,0 +1,27 @@
+format: tori.extension@1
+id: tori.ui-proof
+version: 1.0.0
+requires:
+  extensionApi: "^1.0"
+  vict: "0.4.0-rc.1"
+  renderer: "0.4.0-rc.1"
+modules: [declarations/panel.yaml]
+contributions:
+  - kind: route
+    id: tori.ui-proof.workspace
+    revision: "1"
+    contract: tori.ui-proof.route@1
+    implementation: tori.ui-proof.surface@1
+    effect: read
+    scope: workspace
+    module: declarations/panel.yaml
+  - kind: ui
+    id: tori.ui-proof.panel
+    revision: "1"
+    contract: tori.ui-proof.document@1
+    implementation: tori.ui-proof.document@1
+    effect: read
+    scope: workspace
+    module: declarations/panel.yaml
+grants: []
+secretSlots: []

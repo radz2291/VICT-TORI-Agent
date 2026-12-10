@@ -1,0 +1,33 @@
+id: tori-ui-proof-panel
+routes:
+  - id: tori.ui-proof.workspace
+    path: /ui-proof
+    screenId: tori.ui-proof.workspace
+screens:
+  - id: tori.ui-proof.workspace
+    title: UI extension proof
+    uiDocument:
+      documentId: tori.ui-proof.panel
+      revision: "1"
+documents:
+  - schema: vict.ui-document@1
+    id: tori.ui-proof.panel
+    revision: "1"
+    root: panel
+    nodes:
+      panel:
+        id: panel
+        kind: element
+        tag: section
+        attributes:
+          aria-label: UI extension proof
+        children:
+          - copy
+      copy:
+        id: copy
+        kind: text
+        content:
+          type: literal
+          value: A second registered extension surface.
+purposes:
+  screen:tori.ui-proof.workspace: Prove generic extension route installation independently of Scene Review.
