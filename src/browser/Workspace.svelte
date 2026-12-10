@@ -9,7 +9,7 @@
   import PenLine from '@lucide/svelte/icons/pen-line';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import SettingsIcon from '@lucide/svelte/icons/settings';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
   import { Conversation } from '@victframework/ui-ai-svelte';
   import { PromptInput, Reasoning, Tool } from '@victframework/ui-ai-svelte/patterns';
   import { ControlScope } from '@victframework/ui-svelte';
@@ -23,7 +23,7 @@
   import { acceptReasoning, reconcileReasoning, replyThinkingOf, thinkingText, type ReasoningView, type ReplyThinking } from './reasoning-view';
   import type { NativeConversationDispatch, OneMessageModelChoice, WorkspacePort, WorkspaceView } from './port';
 
-  let { port }: { port?: WorkspacePort } = $props();
+  let { port, sceneReview }: { port?: WorkspacePort; sceneReview?: Snippet<[sessionId: string]> } = $props();
   let view = $state.raw<WorkspaceView>();
   let error = $state('');
   let nativeConversationRequired = $state(false);
@@ -134,21 +134,51 @@
   let showEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
   let openedEnvironment = $state(typeof window!=='undefined'&&window.location.hash==='#environment');
   let showActivity = $state(false);
+  const sceneReviewHash = '#scene-review';
+  let showSceneReview = $state(typeof window !== 'undefined' && window.location.hash === sceneReviewHash);
+  let sceneReviewSessionId = $derived(showSceneReview && sceneReview ? view?.sessionId : undefined);
   let stage02 = $derived(view?.stage02 ? port?.stage02 : undefined);
   let activityVisible = $derived(!!stage02 && showActivity);
-  let showSecondary = $derived(showEnvironment || activityVisible);
+  let showSecondary = $derived(showEnvironment || activityVisible || !!sceneReviewSessionId);
   let workspaceHeading = $state<HTMLHeadingElement>();
+  function leaveSceneReview() {
+    showSceneReview = false;
+    if (window.location.hash === sceneReviewHash) {
+      const url = new URL(window.location.href);
+      url.hash = '';
+      window.history.replaceState(window.history.state, '', url);
+    }
+  }
+  async function openSceneReview() {
+    if (!sceneReview || !view?.sessionId) return;
+    showEnvironment = false;
+    showActivity = false;
+    showSceneReview = true;
+    const url = new URL(window.location.href);
+    url.hash = sceneReviewHash;
+    window.history.replaceState(window.history.state, '', url);
+    await tick();
+    if (sceneReviewSessionId) workspaceHeading?.focus();
+  }
+  async function reopenChat() {
+    backToChat();
+    await tick();
+    workspaceHeading?.focus();
+  }
   async function openActivity() {
+    leaveSceneReview();
     showEnvironment = false;
     showActivity = true;
     await tick();
     if (activityVisible) workspaceHeading?.focus();
   }
   function backToChat() {
+    leaveSceneReview();
     showEnvironment = false;
     showActivity = false;
   }
   function openEnvironment() {
+    leaveSceneReview();
     showActivity = false;
     openedEnvironment = true;
     showEnvironment = true;
@@ -301,6 +331,7 @@
         </nav>
       {/if}
       <div class="sidebar-bottom">
+        {#if sceneReview && view?.sessionId}<Button.Root type="button" class="settings-link" aria-pressed={!!sceneReviewSessionId} onclick={openSceneReview}>Scene Review</Button.Root>{/if}
         {#if stage02}<Button.Root type="button" class="settings-link" aria-pressed={activityVisible} onclick={openActivity}><ActivityIcon size={16} aria-hidden="true" /> Activity</Button.Root>{/if}
         {#if hasSettings}<Button.Root type="button" class="settings-link" aria-pressed={showEnvironment} onclick={openEnvironment}><SettingsIcon size={16} aria-hidden="true" /> Settings</Button.Root>{/if}
         {#if view?.qualificationMode}<small>Local preview</small>{/if}
@@ -311,7 +342,7 @@
       <header class="topbar">
         <div class="heading">
           <span class="mobile-brand" aria-hidden="true">T</span>
-          <h1 tabindex="-1" bind:this={workspaceHeading}>{showEnvironment && view ? 'Settings' : activityVisible ? 'Activity' : session?.title ?? 'Tori'}</h1>
+          <h1 tabindex="-1" bind:this={workspaceHeading}>{sceneReviewSessionId ? 'Scene Review' : showEnvironment && view ? 'Settings' : activityVisible ? 'Activity' : session?.title ?? 'Tori'}</h1>
           {#if !showSecondary && view?.conversationModel && view.qualificationMode==='synthetic'}<small class="chat-preview-label">Isolated preview · Simulated replies</small>{/if}
         </div>
         {#if view}
@@ -333,10 +364,15 @@
               <div class="mobile-chat-management">{#if currentChat}<ChatActions chat={currentChat} disabled={pending||currentChat.busy} manage={chatAction} fallback={chatActionFallback} />{/if}</div>
               <Button.Root type="button" class="top-settings only-mobile archived-chats" aria-label="Archived chats" title="Archived chats" onclick={openArchived}><ArchiveIcon size={16} aria-hidden="true" /></Button.Root>
             {/if}
-            {#if stage02 && !activityVisible}
+            {#if sceneReview && view.sessionId && !sceneReviewSessionId}
+              <Button.Root type="button" class="top-settings only-mobile" onclick={openSceneReview}>Scene Review</Button.Root>
+            {/if}
+            {#if stage02 && !activityVisible && !sceneReviewSessionId}
               <Button.Root type="button" class="top-settings only-mobile" aria-label="Open activity" title="Activity" onclick={openActivity}><ActivityIcon size={16} aria-hidden="true" /></Button.Root>
             {/if}
-            {#if activityVisible}
+            {#if sceneReviewSessionId}
+              <Button.Root type="button" class="top-settings" onclick={reopenChat}><ArrowLeft size={16} aria-hidden="true" /> Back to chat</Button.Root>
+            {:else if activityVisible}
               <Button.Root type="button" class="top-settings" onclick={backToChat}><ArrowLeft size={16} aria-hidden="true" /> Back to chat</Button.Root>
             {:else if hasSettings}
               <Button.Root type="button" class={showEnvironment ? "top-settings" : "top-settings only-mobile"} aria-label={showEnvironment ? undefined : "Open settings"} title={showEnvironment ? undefined : "Settings"} onclick={() => showEnvironment ? backToChat() : openEnvironment()}>
@@ -365,6 +401,9 @@
         {#if stage02 && activityVisible}
           <div class="settings-page"><Stage02Activity port={stage02} /></div>
         {/if}
+        {#if sceneReview && sceneReviewSessionId}
+          {@render sceneReview(sceneReviewSessionId)}
+        {:else}
         <div class="chat-page" class:setup-required={setupRequired} class:chat-empty={!view.messages.length} hidden={showSecondary}>
           {#if !nativeConversationRequired && (view.agents.length > 1 || agentUnavailable)}
             <div class="agent-controls">
@@ -469,6 +508,7 @@
             </div>
           {/if}
         </div>
+        {/if}
       {:else if !error}
         <p class="workspace-message" role="status">Opening Tori…</p>
       {/if}
