@@ -49,7 +49,7 @@ test('native scene draft completes once; Stop reaches a started Mastra provider 
   const registry=new AgentProfileRegistry();
   const instructions={id:'scene.instructions',revision:'1'},memoryPolicy={id:'scene.memory',revision:'1'};
   registry.installArtifacts([{kind:'instructions',...instructions,text:'Draft only this fictional scene.'},
-    {kind:'memory-policy',...memoryPolicy,config:{lastMessages:4,workingMemory:{enabled:false},semanticRecall:false}}]);
+    {kind:'memory-policy',...memoryPolicy,config:{lastMessages:false,workingMemory:{enabled:false},semanticRecall:false}}]);
   const profile={schema:AGENT_PROFILE_SCHEMA,id:'scene.drafter',revision:'1',instructions,memoryPolicy,
     modelProfile:{id:'fixture-model',revision:'1',provider:OFFLINE_MODEL_PROVIDER,routerModel:OFFLINE_MODEL_PROVIDER+'/'+OFFLINE_MODEL_ID},
     generation:{},adapter:MASTRA_ADAPTER_COMPATIBILITY,
