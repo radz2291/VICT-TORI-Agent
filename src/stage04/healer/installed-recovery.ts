@@ -17,7 +17,7 @@ type AuthenticatedDiagnostics=Readonly<{
   attempt(request:AppInspectorAttemptRequest):Promise<AppInspectorAttemptLookupResult>;
   execution(selection:HealerSelection):Promise<Pick<ExecutionStore,'getRun'|'listEvents'>|undefined>;
 }>;
-type Stage04RepairReference=Readonly<{candidateId:string;revision:number;kind:'install'|'rollback'}>;
+type Stage04RepairReference=Readonly<{candidateId:string;revision:string;kind:'install'|'rollback'}>;
 const same=(a:HealerSelection,b:HealerSelection|undefined)=>!!b&&a.applicationId===b.applicationId&&
   a.releaseVersion===b.releaseVersion&&a.occurrence===b.occurrence&&a.generation===b.generation;
 
