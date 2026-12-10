@@ -1,4 +1,4 @@
-# Stage 03 Gate 3: provisional integration evidence
+# Stage 03 Gate 3: qualification evidence
 
 The first published [integration candidate](https://github.com/radz2291/VICT-TORI-Agent/commit/423c6e08da8d18e2054e5395c7cd4b3407a95d2e) has exact tree `598db3d80e06916d439d28d5db374c97def3b272`. That interim candidate was independently held and its results remain historical; it is not a release or an approval. [The implementation brief](gate3-foundry-brief.md) identifies the installed VICT tools, pins and ownership.
 
@@ -34,3 +34,7 @@ Live qualification used the exact backend [`c2ce576`](https://github.com/radz229
 - No normal workspace was opened or changed. Only fictional prompts were sent. All disposable live hosts were stopped and their data, including temporary encrypted connections, was removed. No credential, browser bootstrap URL, or provider trace payload is included here. No merge, deployment, or Stage 04 was performed.
 
 A final Windows negative test found that registration refusal could leave the schedule database open during cleanup. The candidate explicitly closes the journal and control stores on that setup error. The exact [`e40c167` backend](https://github.com/radz2291/VICT-TORI-Agent/commit/e40c167bcf02c5d5670ec92c998da604bf011424) passed five focused Windows tests, including the unchanged card and epoch checks, both second-package checks, and the live-route no-network preflight. The additional code runs only when package registration refuses; it did not change the successful path tested with live GLM.
+
+## Final independent Foundry delta: PASS
+
+The reviewer independently installed exact backend `e40c167bcf02c5d5670ec92c998da604bf011424` (tree `d9697a0732e4d374675abc34f70824d698e91dae`) on Linux, verified all 19 pinned archives and passed 7/7 focused native tests. Those covered card scope, validation and replay, the held-offer epoch fence, Stage 02 Daily Brief and two-extension restart behavior, the no-network provider preflight, the second fixture lifecycle, and malformed registration cleanup. Successful offers return registered labels only after authorization; rejected offers stay rejected. The wording change is conditional on contextual-result chat tools, and ordinary/no-extension plans retain their original instructions. The cleanup at e40 is exclusive to registration refusal and does not change the success path proven on live GLM at c2. The reviewer did not make a provider request. This supplements the earlier independent Foundry and actual Chromium checks, the isolated live GLM result, and the scoped Windows regression above. Full Windows regression and complete App Map coverage are not claimed. This candidate is ready for owner review in Rolladice Work, not merged or deployed.
