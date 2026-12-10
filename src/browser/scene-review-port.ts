@@ -28,7 +28,7 @@ export const sceneReviewActions = {
   stop: 'tori.scene-review.stop',
 } as const;
 
-export type SceneReviewRunState = 'waiting' | 'completed' | 'cancelled' | 'failed' | 'running';
+export type SceneReviewRunState = 'waiting' | 'completed' | 'cancelled' | 'failed' | 'running' | 'expired' | 'unavailable';
 
 export interface SceneReviewQuestion {
   readonly id: string;
