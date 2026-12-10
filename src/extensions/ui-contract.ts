@@ -1,6 +1,6 @@
 import type {NativeWorkspaceChatTool} from '../host/native-fixture.ts';
 import type {RegisteredChatCard,createChatExtensionCards} from '../host/chat-extension-cards.ts';
-import type {NativeActionRequest,NativeActionResult,NativeActor,NativeAgentActionRegistration} from '@victframework/application';
+import type {ApplicationPlan,NativeActionRequest,NativeActionResult,NativeActor,NativeAgentActionRegistration} from '@victframework/application';
 import type {AgentTurnStartResult} from '@victframework/control';
 import type {AgentTurnRecord,CapabilityDefinition} from '@victframework/runtime';
 import type {Contract} from '@victframework/sdk';
@@ -27,9 +27,18 @@ export type ExtensionSurfaceRequest=Readonly<{
   activation:ExtensionActivation;sessionId:string;method:'GET'|'POST';tail:string;query:URLSearchParams;command?:unknown;
 }>;
 export type ExtensionSurfaceResponse=Readonly<{status:number;body:unknown}>;
-export type RegisteredExtensionSurface=Readonly<{
-  id:string;revision:string;title:string;handle(request:ExtensionSurfaceRequest):Promise<ExtensionSurfaceResponse>|ExtensionSurfaceResponse;
+export type NativeFormSurfaceView=Readonly<{
+  path:string;plan:Pick<ApplicationPlan,'applicationId'|'applicationRevision'|'applicationVersion'|'routes'|'screens'|'views'|'forms'|'actions'|'components'|'manifest'>;
 }>;
+export type NativeFormSubmission=Readonly<{
+  activation:ExtensionActivation; sessionId:string; actionId:string; requestId:string; input:unknown;
+  /** Bound by the host to this selected route/action and lease; no caller-supplied action or grant. */
+  dispatch(context:unknown):Promise<NativeActionResult>;
+}>;
+export type RegisteredExtensionSurface=Readonly<{id:string;revision:string;title:string}> & (
+  Readonly<{handle(request:ExtensionSurfaceRequest):Promise<ExtensionSurfaceResponse>|ExtensionSurfaceResponse;nativeForm?:never}> |
+  Readonly<{nativeForm:{submit(request:NativeFormSubmission):Promise<NativeActionResult>};handle?:never}>
+);
 export interface WorkspaceExtensionHost {
   readonly extensionId:string;
   readonly directory:string;

@@ -1,0 +1,35 @@
+id: write-proof
+actions:
+  - id: tori.write-proof.record
+    revision: "1"
+    kind: capability
+    capabilityId: tori.write-proof.record.effect
+    capabilityRevision: "1"
+    inputContractId: tori.write-proof.record.input
+    inputContractRevision: "1"
+    outputContractId: tori.write-proof.record.result
+    outputContractRevision: "1"
+workflows:
+  - id: tori.write-proof.record.workflow
+    revision: "1"
+    actionId: tori.write-proof.record
+    agent:
+      id: tori
+      revision: "1"
+    graph:
+      id: tori.write-proof.record.workflow
+      entry: record
+      nodes:
+        - id: record
+          capability: tori.write-proof.record.effect
+      edges: []
+contractRefs:
+  - id: tori.write-proof.record.input
+    revision: "1"
+  - id: tori.write-proof.record.result
+    revision: "1"
+capabilityRefs:
+  - id: tori.write-proof.record.effect
+    revision: "1"
+purposes:
+  action:tori.write-proof.record: Record a fictional detail through a protected typed effect.

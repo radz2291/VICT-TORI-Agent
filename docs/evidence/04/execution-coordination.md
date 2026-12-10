@@ -25,4 +25,14 @@ This index is a starting record. Add exact worker revisions and approved decisio
 
 ## First installed proof integrated
 
-TORIS4-002 passed its **bounded read** gate and is in Review, not stage acceptance. [Exact independently rerun fixture evidence](https://github.com/radz2291/VICT-TORI-Agent/blob/9225f8d783810ccca5f7f5fcecb08501cd4f8315/docs/evidence/04/native-first.md) is also integrated here as [native-first.md](native-first.md). Native Chromium Send, typed scope and read refusal were witnessed; original artifact survived Disable and restart. The production write path still must be verified. TORIS4-003 and -004 are in Review. Two disjoint remediation lanes (011 native write admission, 012 stock form) continue in parallel. Workboard approval of the first three tickets unlocks later dependent claims; it does not approve a live provider, actual Stage 4 extension activation, or GitHub merge.
+TORIS4-002 passed its **bounded read** gate and was accepted with 003 and 004 in Rolladice. [Exact independently rerun fixture evidence](https://github.com/radz2291/VICT-TORI-Agent/blob/9225f8d783810ccca5f7f5fcecb08501cd4f8315/docs/evidence/04/native-first.md) is also integrated here as [native-first.md](native-first.md). Native Chromium Send, typed scope and read refusal were witnessed; original artifact survived Disable and restart.
+
+## Write, form and worker proofs composed
+
+- 005 [worker and typed broker](worker-broker.md), `121aeff20741469738d4d5bcccaeb4d17c57ed63`: isolated Linux typed execution, atomic receipt and record, scoped replay/denial/abort/restart. The native adapter still must check the mounted selection/grants and fence them through the broker effect.
+- 011 [native write admission](native-write-admission.md), `4a2ea5dd1d797d4b958bcf30d7a616f9d0078a7a`: actual VICT approval and scoped write using a distinct synthetic approver at isolated bootstrap only. No production approval route or live model enabled by this fixture.
+- 012 [native stock form](native-form.md), `a6a4e3fc7e83fc9640787b9341a05b4be1ba1210`: Chromium desktop and narrow layouts, selected plan and native capability graph, accepted-record persistence, rejected replay and old epoch. This is not a Film Practice Log or approved generic worker dispatch by itself.
+
+On the composed tree: 19-package pin verified, Vite build passed, first read/write/form inspection/worker suite 6/6, Chromium 131 native write plus lifecycle/card regressions 9/9, and stock form browser walkthrough passed at both widths (two complete native runs, activation epoch 1 to 3). The product must still connect these seams through installed extensions, not promote the fixtures as the feature.
+
+005/011/012 are submitted for review. 006/007 are the next implementation gates. Required remaining evidence: a generated candidate and preview, exact owner approval and native selection/rollback, controlled Healer recovery, focused live-provider candidate transition, and independent Foundry verification. Workboard acceptance does not approve a specific generated candidate, provider credential use, or main merge/deployment.

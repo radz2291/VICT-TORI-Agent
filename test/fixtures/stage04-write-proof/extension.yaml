@@ -1,0 +1,10 @@
+format: tori.extension@1
+id: tori.write-proof
+version: 1.0.0
+requires: {extensionApi: "^1.0", vict: "0.4.0-rc.1", renderer: "0.4.0-rc.1"}
+modules: [declarations/write-proof.yaml]
+contributions:
+  - {kind: action, id: tori.write-proof.record, revision: "1", contract: "tori.write-proof.record.input@1", implementation: "tori.write-proof.native@1", effect: write, scope: workspace, module: declarations/write-proof.yaml}
+  - {kind: capability, id: tori.write-proof.record.effect, revision: "1", contract: "tori.write-proof.record.input@1", implementation: "tori.write-proof.native@1", effect: write, scope: workspace, module: declarations/write-proof.yaml}
+grants: [artifact.write-proof.write]
+secretSlots: []

@@ -1,3 +1,5 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
+import {isDeepStrictEqual} from 'node:util';
 import { TREE_DELETE_ACTION,treeDeleteAuthoringContracts,treeDeleteContracts,type ArchivedTreeSelection,type createTreeDeleteBinding } from './branch-tree-owner-action.ts';
 import { verifyDedicatedBranchTreeReview } from './dedicated-deletion-startup.ts';
 import type { DedicatedDeletionStartupPermit } from './dedicated-deletion-startup.ts';
@@ -44,6 +46,9 @@ import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-
 import type { WorkspaceModelSelection } from './workspace-projection.ts';
 import {createOrderedTurnTrace} from './ordered-turn-trace.ts';
 import { createPlanSummaryPort } from './plan-summary-port.ts';
+import {pinChatWriteWorkflow,readChatWriteDecision,syntheticChatWriteApprover,
+  type ChatWriteAuthority,type ChatWriteInvocationContext,type ChatWriteRegistration,type SyntheticChatWriteOperator} from './stage04-chat-write.ts';
+import type { ActivationManifest } from '@victframework/runtime';
 import type { UiLocalStateDecl } from '@victframework/ui';
 import type { AgentMutation } from '../settings/agent-management.ts';
 import type { CredentialCheck, SettingsCatalog } from '../settings/owner-settings.ts';
@@ -168,16 +173,21 @@ type ExtensionRoute=Readonly<{routeId:string;providerId:string;modelId:string}>;
 type ExtensionChatSubject=Readonly<{
   actorId:string;workspaceId:string;profileId:string;releaseVersion:string;selectionRevision:number;
 }>;
+type ExtensionChatInvocation=ExtensionChatSubject & Readonly<{
+  sessionId:string;threadId:string;turnId:string;epoch?:string;signal?:AbortSignal;write?:ChatWriteAuthority;
+}>;
 export interface NativeWorkspaceChatTool {
   readonly actionId:string;
   readonly description:string;
   readonly input?:Contract;
-  acceptResult?(subject:ExtensionChatSubject & Readonly<{sessionId:string;threadId:string;turnId:string;epoch?:string;signal?:AbortSignal}>,result:NativeActionResult):unknown|Promise<unknown>;
+  /** Trusted host registration only. Reads remain the default; writes require native decision. */
+  readonly write?:ChatWriteRegistration;
+  acceptResult?(subject:ExtensionChatInvocation,result:NativeActionResult):unknown|Promise<unknown>;
   /** Host-derived stable effect policy token; undefined means this tool cannot be admitted. */
   admissionEpoch?():string|undefined;
   modelRouteSupported(route:ExtensionRoute):boolean;
   eligible(subject:ExtensionChatSubject):Promise<boolean>;
-  invoke(subject:ExtensionChatSubject & Readonly<{sessionId:string;threadId:string;turnId:string;epoch?:string;signal?:AbortSignal}>,input:unknown):NativeActionResult|Promise<NativeActionResult>;
+  invoke(subject:ExtensionChatInvocation,input:unknown):NativeActionResult|Promise<NativeActionResult>;
 }
 function registeredChatTools(extensions:NativeWorkspaceExtensions|undefined){
   const tools=[...(extensions?.chatTool?[extensions.chatTool]:[]),...(extensions?.chatTools??[])];
@@ -374,17 +384,20 @@ async function prepareMount(context:{
        declared.some(({actionId,graph})=>registered.filter(row=>row.actionId===actionId&&row.graphId===graph.id).length!==1))
       throw new Error('TORI_EXTENSION_WORKFLOW_BINDING_MISMATCH');
   }
+  const writeWorkflows=new Map<string,Awaited<ReturnType<typeof pinChatWriteWorkflow>>>();
   for(const ref of context.chatRefs??[]){
     const registration=preparedWorkflows?.workflows.find(({actionId})=>actionId===ref.id);
     const authored=candidate.assembly.workflows.find(({actionId})=>actionId===ref.id);
     const stored=registration&&await registration.catalog.get(registration.activationVersion);
-    const canonical=stored?JSON.parse(stored.canonicalManifest):undefined;
-    const allBindings=canonical?.bindings&&typeof canonical.bindings==='object'?Object.values(canonical.bindings):[];
-    if(!authored||authored.agent?.id!=='tori'||authored.agent.revision!=='1'||
-      !allBindings.length||allBindings.some(binding=>{
-        const effect=(binding as {effect?:unknown}|null)?.effect;
-        return effect!=='pure'&&effect!=='read';
-      }))throw new Error('TORI_EXTENSION_CHAT_READ_BINDING_REQUIRED');
+    const canonical=stored?JSON.parse(stored.canonicalManifest) as ActivationManifest:undefined;
+    const tool=registeredChatTools(extensions).find(tool=>tool.actionId===ref.id);
+    const forTori=authored?.agent?.id==='tori'&&authored.agent.revision==='1';
+    if(tool?.write){
+      if(!forTori||!tool.admissionEpoch||tool.acceptResult)throw Error('TORI_EXTENSION_CHAT_WRITE_BINDING_MISMATCH');
+      writeWorkflows.set(ref.id,pinChatWriteWorkflow(plan.actions[ref.id],registration,canonical,tool.write,tool.input));
+    }else if(!forTori||!canonical?.bindings?.length||
+      canonical.bindings.some(binding=>binding.effect!=='pure'&&binding.effect!=='read'))
+      throw new Error('TORI_EXTENSION_CHAT_READ_BINDING_REQUIRED');
   }
   const extensionAgentActions:NativeAgentActionRegistration<unknown>[]=(extensions?.extensionAgentTurns?.registrations??[]).map(row=>{
     if(row.operation==='send')return {...row,start(input,authority,value){
@@ -436,6 +449,7 @@ async function prepareMount(context:{
       return (await extensions.authorizeSelection(extensionCandidate))?.selectionRevision===selectionRevision;
     } catch { return false; }
   }
+  const chatWrites=new AsyncLocalStorage<Readonly<{actionId:string;actorId:string;input:unknown;authority:ChatWriteAuthority}>>();
   const extensionMarker=Symbol('tori-native-extension-dispatch');
   const actions=new Set([...candidate.assembly.workflows.map(workflow=>workflow.actionId),...extensionAgentActions.map(row=>row.actionId)]);
   type Wrapped=Readonly<{marker:symbol;request:NativeActionRequest;context:unknown}>;
@@ -451,10 +465,14 @@ async function prepareMount(context:{
       if(isExtensionContext(context)){
         const request=context.request;
         if(!actions.has(request.actionId))return;
+        const scoped=chatWrites.getStore();
+        if(writeWorkflows.has(request.actionId)&&(!scoped||scoped.actionId!==request.actionId||
+          !isDeepStrictEqual(request.input,scoped.input)||!await scoped.authority.authorizes()))return;
         const actor=await extensions.authorizeDispatch({
           request,context:context.context,selectionRevision,releaseVersion:extensionCandidate!.releaseVersion,
         });
-        return actor&&await stillAuthorized()?actor:undefined;
+        return actor&&(!writeWorkflows.has(request.actionId)||scoped?.actorId===actor.actor)&&
+          await stillAuthorized()?actor:undefined;
       }
       return installed?.authorize(context as ConversationContext);
     }:installed?(value)=>installed.authorize(value as ConversationContext):()=>undefined,
@@ -474,7 +492,10 @@ async function prepareMount(context:{
     },
   });
   return {
-    host,selection,selectionRevision,activations,extensionHost,extensionCandidate,stillAuthorized,
+    host,selection,selectionRevision,activations,extensionHost,extensionCandidate,stillAuthorized,writeWorkflows,
+    withinChatWrite<T>(scope:Readonly<{actionId:string;actorId:string;input:unknown;authority:ChatWriteAuthority}>,run:()=>T){
+      return chatWrites.run(scope,run);
+    },
     installedConversation:installed?.bind(host),nativeDraft:installed?.bindDraft(host),
   };
 }
@@ -492,6 +513,8 @@ interface RuntimeOptions {
   readonly directory:string;
   readonly vaultKey:Uint8Array;
   readonly extensions?:NativeWorkspaceExtensions;
+  /** In-process disposable coordinator only; no browser or extension may supply it. */
+  readonly syntheticChatWriteOperator?:SyntheticChatWriteOperator;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
   readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>;developmentGlm?:true;ownerLocalSettings?:true}>;
   /** Synthetic test barrier. The actual turn cancellation signal must reach the model. */
@@ -640,6 +663,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const ownerId=plan?'tori.qualification.owner':nativeConversation?'tori.native.owner':'tori.fixture.owner';
   const database=plan?'plan-control.sqlite':switchProof?'switch-control.sqlite':'fixture-control.sqlite';
   const ownerConfig=switchProof?.ownerConfig;
+  const syntheticOperator=options.syntheticChatWriteOperator;
+  if(syntheticOperator&&(!ownerConfig?.adapters.length||ownerConfig.adapters.some(a=>a.providerId!==OFFLINE_MODEL_PROVIDER)||
+    options.guardedTreeDelete||options.dedicatedDeletionStartup||plan||toolQualification))
+    throw Error('TORI_SYNTHETIC_WRITE_OPERATOR_OFFLINE_ONLY');
   const shared=ownerConfig?.sharedConversation===true;
   const inlineReview=ownerConfig?.experimentalInlineVersionReview!==undefined;
   const glmReview=ownerConfig?.experimentalInlineVersionReview==='approved-development-glm';
@@ -724,6 +751,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     if(!existingActor) await stores.actors.upsert(actorRecord);
     const actor=authenticatedActorContext(await stores.actors.get(ownerId),ownerId);
     if(options.guardedTreeDelete&&!actor.scopes.includes(TREE_DELETE_ACTION))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
+    if(syntheticOperator&&native.writeWorkflows.size)await stores.actors.upsert({
+      actorId:syntheticChatWriteApprover,roles:['approver'],scopes:[],status:'active',createdAt:Date.now(),
+    });
     const owner=product.forOwner(actor);
     const visibleSession=(id:string)=>!options.dedicatedDeletionStartup||owner.listSessions().some(row=>row.id===id);
     const management=owner.profiles?.();
@@ -846,7 +876,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       const ref=generated?.chatRefs.find(candidate=>candidate.id===tool.actionId);
       if(!ref)throw Error('TORI_EXTENSION_CHAT_TOOL_INACTIVE');
       const definition=defineCapability({
-        ...ref,effect:'read',description:tool.description,
+        ...ref,effect:tool.write?'write':'read',description:tool.description,
+        ...(tool.write?{output:tool.write.output,idempotency:'keyed' as const}:{}),
         input:tool.input??defineContract({
           id:ref.id+'-chat-input',revision:'1',expected:'Empty read request',
           descriptiveJsonSchema:{type:'object',properties:{},additionalProperties:false},
@@ -869,12 +900,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const selected=extensionChatTools.find(item=>item.definition===cap);
         const parsed=selected?.definition.input?.parse(arg);
         if(!selected||!native.extensionHost||!parsed?.ok) return denyTool();
-        const trusted=ctx as typeof ctx & {victTurnId?:string;victActorId?:string;signal?:AbortSignal};
+        const trusted=ctx as typeof ctx & ChatWriteInvocationContext & {victTurnId?:string;victActorId?:string};
         if(trusted.victActorId!==actor.actorId||!trusted.victTurnId||trusted.signal?.aborted||!await native.stillAuthorized())
           return denyTool();
         const turn=await service.getTurn(actor,trusted.victTurnId);
         const binding=turn.admission;
-        if(turn.status!=='running'||!binding||binding.applicationReleaseVersion!==native.selection.releaseVersion||
+        const isAdmittedState=(status:typeof turn.status)=>status==='running'||(!!selected.tool.write&&status==='awaiting-approval');
+        if(!isAdmittedState(turn.status)||!binding||binding.applicationReleaseVersion!==native.selection.releaseVersion||
           binding.releaseSelectionRevision!==native.selectionRevision||
           !binding.allowedTools.some(ref=>ref.capabilityId===selected.ref.capabilityId&&ref.capabilityRevision===selected.ref.capabilityRevision))return denyTool();
         const session=authorizedSession(actor,turn.threadId);
@@ -894,18 +926,48 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const unavailable=()=>selected.tool.acceptResult?{offered:false}:denyTool();
         const admitted=await pin();
         if(!admitted||trusted.signal?.aborted)return unavailable();
-        const subject={
+        let active=true;
+        let write:ChatWriteAuthority|undefined;
+        if(selected.tool.write){
+          const workflow=native.writeWorkflows.get(selected.tool.actionId);
+          const decision=workflow?.active()&&await readChatWriteDecision(stores,turn,trusted,selected.ref,parsed.value);
+          if(!workflow||!decision||!admitted.epoch)return denyTool();
+          write=Object.freeze({
+            invocationId:decision.invocation.invocationId,approvalId:decision.approvalId,
+            idempotencyKey:decision.invocation.idempotencyKey,workflowActivationVersion:workflow.version,
+            async authorizes(){
+              if(!active||trusted.signal?.aborted||!workflow.active()||!await native.stillAuthorized())return false;
+              const current=await service.getTurn(actor,turn.turnId);
+              const choice=await pin();
+              const scope=authorizedSession(actor,turn.threadId);
+              if(!isAdmittedState(current.status)||scope?.id!==session!.id||scope.workspaceId!==session!.workspaceId||
+                choice?.epoch!==admitted!.epoch)return false;
+              const currentDecision=await readChatWriteDecision(stores,current,trusted,selected!.ref,parsed!.value,decision.invocation);
+              return currentDecision?.approvalId===decision.approvalId&&active&&!trusted.signal?.aborted&&workflow.active()&&
+                selected!.tool.admissionEpoch?.()===admitted!.epoch;
+            },
+          });
+        }
+        const subject=Object.freeze({
           actorId:actor.actorId,workspaceId:session.workspaceId,profileId:session.profileId,
           releaseVersion:native.selection.releaseVersion,selectionRevision:native.selectionRevision,
           sessionId:session.id,threadId:turn.threadId,turnId:turn.turnId,
           ...(admitted.epoch===undefined?{}:{epoch:admitted.epoch}),...(trusted.signal?{signal:trusted.signal}:{}),
-        };
+          ...(write?{write}:{}),
+        });
         let result:NativeActionResult;
-        try{result=await track(Promise.resolve(selected.tool.invoke(subject,parsed.value)));}
-        catch{return unavailable();}
+        try{
+          if(write&&!await write.authorizes())return unavailable();
+          const invoke=()=>track(Promise.resolve(selected.tool.invoke(subject,parsed.value)));
+          result=await (write?native.withinChatWrite({
+            actionId:selected.tool.actionId,actorId:actor.actorId,input:structuredClone(parsed.value),authority:write,
+          },invoke):invoke());
+        }catch{return unavailable();}
+        finally{active=false;}
         if(trusted.signal?.aborted||!await native.stillAuthorized()||!(await pin()))return unavailable();
         if(!result.ok||result.receipt?.actionId!==selected.tool.actionId||result.receipt.releaseVersion!==native.selection.releaseVersion||
-           result.receipt.generation!==native.selection.generation||result.receipt.runStatus!=='completed')return unavailable();
+           result.receipt.generation!==native.selection.generation||result.receipt.runStatus!=='completed'||
+           (write&&result.receipt.activationVersion!==write.workflowActivationVersion))return unavailable();
         if(!selected.tool.acceptResult)return result.value;
         try{return await selected.tool.acceptResult(subject,result);}
         catch{return unavailable();}
@@ -916,7 +978,29 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       settleInvocationPending:args=>stores.invocations.settleInvocationPending(args),
       reconcileAbandonedRun:args=>stores.invocations.reconcileAbandonedRun(args),
       requestApproval:args=>service.requestApproval(args),
-      consumeApproval:args=>service.consumeApproval(args),
+      async findExistingApproval(invocationId){
+        const approvals=await stores.approvals.listApprovalsForInvocation(invocationId);
+        if(approvals.length>1)throw Error('TORI_EXTENSION_CHAT_APPROVAL_AMBIGUOUS');
+        return approvals[0]?.approvalId;
+      },
+      async pollApprovalDecision(approvalId){
+        // A suspended tool must not keep a deselected/closing host alive until
+        // approval expiry. VICT settles the unexecuted attempt fail closed.
+        if(!await native.stillAuthorized())return;
+        const approval=await stores.approvals.getApproval(approvalId);
+        return approval&&await stillPendingWrite(approval)?approval:undefined;
+      },
+      async consumeApproval(args){
+        const consumed=await service.consumeApproval(args);
+        if(consumed.approved){
+          // The inherited bridge resumes the tool after consumption but does
+          // not restore the durable turn phase for later tools/public context.
+          const turn=await stores.turns.getTurn(args.turnId);
+          if(turn?.status==='awaiting-approval'&&!await stores.turns.hasCancelIntent(args.turnId))
+            await stores.turns.resumeTurn(args.turnId,Date.now());
+        }
+        return consumed;
+      },
       updateInvocationStatus:args=>stores.invocations.updateInvocationStatus(args),
     }:{
       resolveCapability:()=>undefined,invoke:denyTool,recordInvocationIntent:denyTool,
@@ -1262,6 +1346,30 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const active=paths?.active(id);
       return active?{...session,threadId:mastraThreadIdForConversation(active)}:session;
     }
+    async function stillPendingWrite(approval:AgentApprovalRecord){
+      if(approval.effect!=='write'||approval.actorId!==actor.actorId||
+        !native.writeWorkflows.get(approval.capabilityId)?.active()||!await native.stillAuthorized())return false;
+      const turn=await stores.turns.getTurn(approval.turnId);
+      const bound=turn?.admission;
+      if(turn?.status!=='awaiting-approval'||!bound||bound.applicationReleaseVersion!==native.selection.releaseVersion||
+        bound.releaseSelectionRevision!==native.selectionRevision||await stores.turns.hasCancelIntent(approval.turnId))return false;
+      const session=authorizedSession(actor,turn.threadId);
+      const choice=session&&await readSelection(actor,session,bound.selectionId);
+      return !!choice&&choice.policyRevision===bound.policyRevision&&choice.settingsRevision===bound.settingsRevision&&
+        choice.permittedTools.some(ref=>ref.capabilityId===approval.capabilityId&&ref.capabilityRevision===approval.capabilityRevision);
+    }
+    if(syntheticOperator&&native.writeWorkflows.size)syntheticOperator.bind(async intent=>{
+      if(!await native.stillAuthorized())throw Error('TORI_SYNTHETIC_WRITE_DECISION_DENIED');
+      const approval=await stores.approvals.getApproval(intent.approvalId);
+      const invocation=approval&&await stores.invocations.getInvocation(approval.invocationId);
+      if(!approval||approval.status!=='pending'||approval.effect!=='write'||approval.actorId!==actor.actorId||
+        approval.approvalId!==intent.approvalId||approval.turnId!==intent.turnId||approval.invocationId!==intent.invocationId||
+        approval.argDigest!==intent.argDigest||invocation?.argDigest!==approval.argDigest||
+        invocation.capabilityId!==approval.capabilityId||invocation.capabilityRevision!==approval.capabilityRevision||
+        !await stillPendingWrite(approval))throw Error('TORI_SYNTHETIC_WRITE_DECISION_DENIED');
+      const operator=authenticatedActorContext(await stores.actors.get(syntheticChatWriteApprover),syntheticChatWriteApprover);
+      return service.decideToolApproval(operator,{approvalId:approval.approvalId,decision:intent.decision});
+    });
     function track<T>(operation:Promise<T>):Promise<T> {
       inFlight.add(operation);
       void operation.then(()=>inFlight.delete(operation),()=>inFlight.delete(operation));
