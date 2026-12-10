@@ -22,9 +22,9 @@ The exact-release Foundry rerun caught a missing stock transcript action outlet 
 
 The owner accepted the installed extension lifecycle and the Agents-style Tori controls after independent VICT Foundry review. See the [Stage 02 closure](docs/stages/02-extensions.md#owner-accepted-closure--10-december-2026-myt) and [control evidence](docs/evidence/02/tori-extension-controls.md). TORIS2-001 and TORIS2-010 capture the handoff. The Windows cleanup and workflow-store disposal fixes are recorded in the [release follow-up](docs/stages/02-extensions.md#windows-release-follow-up). No deployment, live-provider cutover, or owner workspace change is claimed. Stage 03 was subsequently implemented as a separate review candidate.
 
-## Stage 03 — Scene Review qualified for review
+## Stage 03 — Gates 1–2 verified; Gate 3 pending
 
-The [Stage 03 verification record](docs/evidence/03/qualification.md) records independent Linux proof and the scoped MyTingkap Windows browser/host proof, including actual draft Stop and restart recovery. The broad Windows regression was not certified due to an inherited test fixture permission error and incomplete run. TORIS3-001 is in Review; no merge, deployment or activation.
+The [Stage 03 verification record](docs/evidence/03/qualification.md) records independent Linux proof and the scoped MyTingkap Windows browser/host proof, including actual draft Stop and restart recovery. The broad Windows regression was not certified due to an inherited test fixture permission error and incomplete run. TORIS3-001 records the earlier built-in preview. The owner subsequently expanded Stage 03 closure to require [Gate 3](docs/stages/03-scene-review.md#gate-3-real-ui-extension-and-agent-turn-ui-required-for-stage-03-closure): installable UI extension, graceful live enable/disable and an extension component from a real agent turn in chat. Gate 3 is specified, not implemented or qualified. No merge, deployment or activation.
 
 ## Earlier Stage 01 core qualification (historical)
 
