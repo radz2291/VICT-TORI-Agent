@@ -319,6 +319,8 @@ test('native required transport refuses legacy shortcuts and accepts only the ex
   const accepted: NativeConversationRequest[] = [];
   const { host, authorize, post } = await setup(t, undefined, async request => {
     if (request.sessionId !== 'private-session') return false;
+    if(request.actionId==='tori.conversation.send'&&request.text==='controlled admission fault')
+      throw Error('PRIVATE_RUNTIME_DIAGNOSTIC');
     accepted.push(request);
     return true;
   });
@@ -338,6 +340,9 @@ test('native required transport refuses legacy shortcuts and accepts only the ex
   assert.equal(await status({...send,requestId:'invalid'}),400);
   assert.equal(await status({...stop,projectionRevision:-1}),400);
   assert.equal(await status({...stop,sessionId:'wrong-session'}),409);
+  const threw=await post(cookie,{...send,text:'controlled admission fault'},host.origin);
+  assert.equal(threw.status,409);
+  assert.deepEqual(await threw.json(),{error:'CONVERSATION_ACTION_UNAVAILABLE'});
   assert.deepEqual(accepted,[]);
   assert.equal(await status(send),200);
   assert.equal(await status(stop),200);
