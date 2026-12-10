@@ -69,15 +69,15 @@ export function openProposalQualificationPermit(
   const permitKey=hash(JSON.stringify([consentHash,scopeKey,argDigest,expiresAt,consent.operation,consent.environment]));
   database.exec(`CREATE TABLE IF NOT EXISTS stage04_live_proposal_permit (
     permit TEXT PRIMARY KEY, consent TEXT NOT NULL UNIQUE, scope TEXT NOT NULL, args TEXT NOT NULL,
-    expires_at INTEGER NOT NULL, reservation TEXT, status TEXT NOT NULL CHECK (status IN ('open','claimed','revoked'))
+    expires_at INTEGER NOT NULL, dispatch_turn TEXT, reservation TEXT, status TEXT NOT NULL CHECK (status IN ('open','claimed','revoked'))
   ) STRICT`);
   // Owner consent is finite and non-reopenable: even a reissue with changed
   // scope or expiry cannot arm a second host from the same receipt.
   if(!database.prepare(`INSERT INTO stage04_live_proposal_permit
-    VALUES (?,?,?,?,?,NULL,'open') ON CONFLICT DO NOTHING`).run(permitKey,consentHash,hash(scopeKey),argDigest,expiresAt).changes)
+    VALUES (?,?,?,?,?,NULL,NULL,'open') ON CONFLICT DO NOTHING`).run(permitKey,consentHash,hash(scopeKey),argDigest,expiresAt).changes)
     throw denied();
   let active=true;
-  const row=()=>database.prepare('SELECT status,reservation FROM stage04_live_proposal_permit WHERE permit=?').get(permitKey);
+  const row=()=>database.prepare('SELECT status,dispatch_turn,reservation FROM stage04_live_proposal_permit WHERE permit=?').get(permitKey);
   function current(value:ProposalPermitScope,signal?:AbortSignal){
     return active&&!signal?.aborted&&now()<expiresAt&&identity(value)===scopeKey&&options.isCurrent(scope)===true;
   }
@@ -86,12 +86,19 @@ export function openProposalQualificationPermit(
     /** Per executor. Do not pass this into the shared bridge or persist it as settings. */
     policyFor(value:ProposalPermitScope, admitted:readonly {capabilityId:string;capabilityRevision:string}[]):
       HostQuietWriteApprovalPolicy|undefined {
-      if(!current(value)||row()?.status!=='open'||admitted.length!==1||
+      const saved=row();
+      if(!current(value)||saved?.status!=='open'||saved.dispatch_turn!==null||admitted.length!==1||
         admitted[0]?.capabilityId!==scope.capabilityId||admitted[0].capabilityRevision!==scope.capabilityRevision)return;
       return Object.freeze({
         policyIdentity:'tori.stage04.proposal.'+permitKey.slice(7),
         entries:Object.freeze([Object.freeze({capabilityId:scope.capabilityId,capabilityRevision:scope.capabilityRevision})]),
       });
+    },
+    /** Consumes the single provider-turn slot before entering the executor. */
+    beginTurn(value:ProposalPermitScope,turnId:string,signal:AbortSignal){
+      if(!signal||!turnId.trim()||!current(value,signal))return false;
+      return database.prepare(`UPDATE stage04_live_proposal_permit SET dispatch_turn=?
+        WHERE permit=? AND status='open' AND dispatch_turn IS NULL`).run(turnId,permitKey).changes===1;
     },
     /** Only valid after VICT recorded and claimed the real write. Cannot mint a run. */
     claim(attempt:ProposalAttempt){
@@ -106,7 +113,7 @@ export function openProposalQualificationPermit(
         record.turnId,record.toolCallId,record.invocationId,record.idempotencyKey,record.runFenceToken,record.argDigest,
       ]));
       const changed=database.prepare(`UPDATE stage04_live_proposal_permit SET reservation=?,status='claimed'
-        WHERE permit=? AND status='open'`).run(reservation,permitKey);
+        WHERE permit=? AND status='open' AND dispatch_turn=?`).run(reservation,permitKey,record.turnId);
       if(changed.changes!==1||!current(attempt.scope,signal))throw denied();
       const operationId=record.idempotencyKey;
       let invocationOpen=true,boundRun:string|undefined;

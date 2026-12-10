@@ -46,7 +46,9 @@ import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-
 import type { WorkspaceModelSelection } from './workspace-projection.ts';
 import {createOrderedTurnTrace} from './ordered-turn-trace.ts';
 import { createPlanSummaryPort } from './plan-summary-port.ts';
-import {pinChatWriteWorkflow,readChatWriteDecision,syntheticChatWriteApprover,
+import {isStage04LiveQualification,stage04ProposalBinding,type Stage04LiveQualification} from '../stage04/live/host-qualification.ts';
+import {stage04QualificationRoute} from '../stage04/live/proposal-permit.ts';
+import {pinChatWriteWorkflow,readChatWriteDecision,readClaimedChatWrite,syntheticChatWriteApprover,
   type ChatWriteAuthority,type ChatWriteInvocationContext,type ChatWriteRegistration,type SyntheticChatWriteOperator} from './stage04-chat-write.ts';
 import type { ActivationManifest } from '@victframework/runtime';
 import type { UiLocalStateDecl } from '@victframework/ui';
@@ -515,6 +517,7 @@ interface RuntimeOptions {
   readonly extensions?:NativeWorkspaceExtensions;
   /** In-process disposable coordinator only; no browser or extension may supply it. */
   readonly syntheticChatWriteOperator?:SyntheticChatWriteOperator;
+  readonly stage04LiveQualification?:Stage04LiveQualification;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
   readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>;developmentGlm?:true;ownerLocalSettings?:true}>;
   /** Synthetic test barrier. The actual turn cancellation signal must reach the model. */
@@ -664,6 +667,14 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const database=plan?'plan-control.sqlite':switchProof?'switch-control.sqlite':'fixture-control.sqlite';
   const ownerConfig=switchProof?.ownerConfig;
   const syntheticOperator=options.syntheticChatWriteOperator;
+  const stage04Qualification=options.stage04LiveQualification;
+  if(stage04Qualification&&(process.platform!=='linux'||!isStage04LiveQualification(stage04Qualification)||syntheticOperator||plan||toolQualification||
+    options.guardedTreeDelete||options.dedicatedDeletionStartup||!ownerConfig?.sharedConversation||
+    ownerConfig.experimentalInlineVersionReview!=='approved-development-glm'||ownerConfig.adapters.length!==1||
+    ownerConfig.adapters[0]?.routeId!==stage04QualificationRoute.routeId||
+    ownerConfig.adapters[0]?.providerId!==stage04QualificationRoute.providerId||ownerConfig.adapters[0]?.models.length!==1||
+    ownerConfig.adapters[0]?.models[0]?.id!==stage04QualificationRoute.modelId))
+    throw Error('TORI_STAGE04_QUALIFICATION_DENIED');
   if(syntheticOperator&&(!ownerConfig?.adapters.length||ownerConfig.adapters.some(a=>a.providerId!==OFFLINE_MODEL_PROVIDER)||
     options.guardedTreeDelete||options.dedicatedDeletionStartup||plan||toolQualification))
     throw Error('TORI_SYNTHETIC_WRITE_OPERATOR_OFFLINE_ONLY');
@@ -891,6 +902,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       });
       return Object.freeze({tool,definition,ref:{capabilityId:definition.id,capabilityRevision:definition.revision}});
     });
+    type ProposalLease=NonNullable<ReturnType<Stage04LiveQualification['prepare']>>;
+    const proposalLease=new AsyncLocalStorage<ProposalLease>();
     const capabilityBridge:MastraTurnExecutorDeps['capabilityBridge']=toolQualification||extensionChatTools.length?{
       resolveCapability:(id,revision)=>toolQualification?fixtureTools.find(tool=>tool.id===id&&tool.revision===revision):
         extensionChatTools.find(item=>item.definition.id===id&&item.definition.revision===revision)?.definition,
@@ -928,13 +941,24 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         if(!admitted||trusted.signal?.aborted)return unavailable();
         let active=true;
         let write:ChatWriteAuthority|undefined;
+        let closeQualification:(()=>void)|undefined;
         if(selected.tool.write){
           const workflow=native.writeWorkflows.get(selected.tool.actionId);
-          const decision=workflow?.active()&&await readChatWriteDecision(stores,turn,trusted,selected.ref,parsed.value);
-          if(!workflow||!decision||!admitted.epoch)return denyTool();
+          if(!workflow?.active()||!admitted.epoch)return denyTool();
+          const qualification=proposalLease.getStore();
+          if(qualification&&!trusted.signal)return denyTool();
+          const decision=qualification?undefined:await readChatWriteDecision(stores,turn,trusted,selected.ref,parsed.value);
+          const invocation=qualification?await readClaimedChatWrite(stores,turn,trusted,selected.ref,parsed.value):decision?.invocation;
+          if(!invocation)return denyTool();
+          const claimed=qualification?.claim({scope:qualification.scope,record:invocation,input:parsed.value,signal:trusted.signal!});
+          closeQualification=claimed?.close;
           write=Object.freeze({
-            invocationId:decision.invocation.invocationId,approvalId:decision.approvalId,
-            idempotencyKey:decision.invocation.idempotencyKey,workflowActivationVersion:workflow.version,
+            invocationId:invocation.invocationId,idempotencyKey:invocation.idempotencyKey,workflowActivationVersion:workflow.version,
+            ...(decision?{approvalId:decision.approvalId}:{}),
+            ...(claimed&&qualification?{
+              permitEvidence:claimed.permitEvidence,
+              bindQualificationBroker:(nativeRunId:string)=>claimed.bindBrokerRun(qualification.scope,nativeRunId),
+            }:{}),
             async authorizes(){
               if(!active||trusted.signal?.aborted||!workflow.active()||!await native.stillAuthorized())return false;
               const current=await service.getTurn(actor,turn.turnId);
@@ -942,9 +966,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               const scope=authorizedSession(actor,turn.threadId);
               if(!isAdmittedState(current.status)||scope?.id!==session!.id||scope.workspaceId!==session!.workspaceId||
                 choice?.epoch!==admitted!.epoch)return false;
-              const currentDecision=await readChatWriteDecision(stores,current,trusted,selected!.ref,parsed!.value,decision.invocation);
-              return currentDecision?.approvalId===decision.approvalId&&active&&!trusted.signal?.aborted&&workflow.active()&&
-                selected!.tool.admissionEpoch?.()===admitted!.epoch;
+              const valid=decision
+                ?(await readChatWriteDecision(stores,current,trusted,selected!.ref,parsed!.value,invocation))?.approvalId===decision.approvalId
+                :!!claimed&&!!await readClaimedChatWrite(stores,current,trusted,selected!.ref,parsed!.value,invocation);
+              return valid&&active&&!trusted.signal?.aborted&&workflow.active()&&selected!.tool.admissionEpoch?.()===admitted!.epoch;
             },
           });
         }
@@ -963,7 +988,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             actionId:selected.tool.actionId,actorId:actor.actorId,input:structuredClone(parsed.value),authority:write,
           },invoke):invoke());
         }catch{return unavailable();}
-        finally{active=false;}
+        finally{active=false;closeQualification?.();}
         if(trusted.signal?.aborted||!await native.stillAuthorized()||!(await pin()))return unavailable();
         if(!result.ok||result.receipt?.actionId!==selected.tool.actionId||result.receipt.releaseVersion!==native.selection.releaseVersion||
            result.receipt.generation!==native.selection.generation||result.receipt.runStatus!=='completed'||
@@ -1266,6 +1291,29 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             const adapter=configured?.adapter;
             if(!configured||!adapter||configured.route.providerId!==binding.providerId||
               configured.route.providerConnectionId!==binding.providerConnectionId||configured.route.modelId!==binding.modelId) return;
+            let qualification:ProposalLease|undefined;
+            if(stage04Qualification){
+              const exact=extensionChatTools.find(item=>item.ref.capabilityId===stage04ProposalBinding.action&&
+                item.ref.capabilityRevision===stage04ProposalBinding.revision&&item.tool.input?.id===stage04ProposalBinding.input&&
+                item.tool.input.revision===stage04ProposalBinding.revision&&item.tool.write?.capabilityId===stage04ProposalBinding.effect&&
+                item.tool.write.capabilityRevision===stage04ProposalBinding.revision);
+              const workflow=exact&&native.writeWorkflows.get(exact.tool.actionId);
+              const epoch=exact?.tool.admissionEpoch?.();
+              if(!exact||!workflow?.active()||!epoch||!options.extensions||!shared||choice.appliedInstructionsRevision!==undefined||
+                configured.effective.endpoint!==undefined||binding.allowedTools.length!==1||
+                binding.allowedTools[0]?.capabilityId!==exact.ref.capabilityId||
+                binding.allowedTools[0].capabilityRevision!==exact.ref.capabilityRevision)return;
+              qualification=stage04Qualification.prepare({
+                actorId:actor.actorId,workspaceId:session.workspaceId,sessionId:session.id,threadId:session.threadId,
+                routeId:configured.route.routeId,providerId:binding.providerId,providerConnectionId:binding.providerConnectionId,
+                modelId:binding.modelId,settingsRevision:binding.settingsRevision,policyRevision:binding.policyRevision,
+                agentActivation:binding.activationVersion,releaseVersion:native.selection.releaseVersion,
+                selectionRevision:native.selectionRevision,extensionEpoch:epoch,workflowActivation:workflow.version,
+                capabilityId:exact.ref.capabilityId,capabilityRevision:exact.ref.capabilityRevision,
+                packageDigest:options.extensions.contributionSetDigest,
+              },binding.allowedTools,()=>!closed&&workflow.active()&&exact.tool.admissionEpoch?.()===epoch);
+              if(!qualification)return;
+            }
             let credential:string|undefined;
             try{credential=await product.credentials.get(configured.route.credentialRef);}
             catch{return;}
@@ -1291,7 +1339,11 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             const displayBinding=displayPort===nativeThinkingPort&&
               (configured.effective.endpoint!==undefined||adapter.routeId!=='mastra-api:'+binding.providerId)
               ?undefined:displayPort?.binding;
-            return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:binding.allowedTools,
+            const bridge:typeof capabilityBridge=qualification?{
+              ...capabilityBridge,quietWriteApprovals:qualification.quietWriteApprovals,
+              invoke:(...args)=>proposalLease.run(qualification!,()=>capabilityBridge.invoke(...args)),
+            }:capabilityBridge;
+            const observed=observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge:bridge,allowedTools:binding.allowedTools,
               ...(displayBinding?{providerSummary:displayBinding}:{}),
               agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
                 ...(shared?{sharedConversation:{
@@ -1314,6 +1366,18 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               },
             }),true,custom?()=>management!.rememberAuthor(
               custom.id,derived.activationVersion,derived.agentProfileVersion,custom.title):undefined);
+            if(!qualification)return observed;
+            return {...observed,async executeTurn(command,handle){
+              // No owner history, customized instructions, arbitrary prompt
+              // or second provider turn enters this isolated qualification.
+              const choice=await readSelection(actor,session,binding.selectionId);
+              if(choice?.policyRevision!==binding.policyRevision||choice.settingsRevision!==binding.settingsRevision||
+                (await settledTranscript(session.id)).length||await stores.turns.hasCancelIntent(command.turnId)||
+                !await native.stillAuthorized()||!qualification!.beginTurn(command,handle.abortSignal))
+                return {status:'failed' as const,errorCode:'TORI_STAGE04_QUALIFICATION_DENIED'};
+              try{return await observed.executeTurn(command,handle);}
+              finally{stage04Qualification!.revoke();}
+            }};
           }
           if(!switchModels.some(id=>id===binding.modelId)) return;
           const response={kind:'text' as const,text:'Synthetic reply from '+binding.modelId};

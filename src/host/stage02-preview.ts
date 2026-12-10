@@ -1,3 +1,4 @@
+import {isStage04LiveQualification,type Stage04LiveQualification} from '../stage04/live/host-qualification.ts';
 import type {SyntheticChatWriteOperator} from './stage04-chat-write.ts';
 import {createChatExtensionCards} from './chat-extension-cards.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -55,10 +56,14 @@ type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarde
   syntheticChatWriteOperator?:SyntheticChatWriteOperator;
   /** Opt-in review only, never select an owner directory. No local secret seeding. */
   isolatedDevelopmentGlm?:true;
+  stage04LiveQualification?:Stage04LiveQualification;
 };
 export async function openStage02Coordinator(input:CoordinatorInput){
   if(input.guarded&&input.workspaceExtensions?.length)throw new Error('TORI_EXTENSION_PREVIEW_LANE_REQUIRED');
   const live=input.isolatedDevelopmentGlm===true;
+  if(input.stage04LiveQualification&&(process.platform!=='linux'||!live||input.guarded||input.syntheticChatWriteOperator||
+    !isStage04LiveQualification(input.stage04LiveQualification)))
+    throw Error('TORI_STAGE04_QUALIFICATION_DENIED');
   if(input.syntheticChatWriteOperator&&(live||input.guarded||!input.generatedChatCard))
     throw Error('TORI_SYNTHETIC_WRITE_OPERATOR_OFFLINE_ONLY');
   if(live&&(input.guarded||input.generatedExtensionModel||input.generatedChatCard||input.bootstrapGeneratedExtensions?.length||!input.workspaceExtensions?.length))
@@ -204,7 +209,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,
     experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
     modeId,adapters:[live?stage03DevelopmentProvider():offlineAdapter],
-    syntheticChatWriteOperator:input.syntheticChatWriteOperator};
+    syntheticChatWriteOperator:input.syntheticChatWriteOperator,stage04LiveQualification:input.stage04LiveQualification};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
     scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants}));
   const refs=(items:readonly {id:string;revision:string}[])=>items.map(({id,revision})=>({id,revision}));

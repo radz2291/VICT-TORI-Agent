@@ -1,3 +1,4 @@
+import type {ProposalCommitBinding} from '../stage04/live/proposal-permit.ts';
 import {canonicalArgDigest} from '@victframework/mastra';
 import {authenticatedActorContext} from '@victframework/runtime';
 import type {ApplicationPlan,NativeWorkflowRegistration} from '@victframework/application';
@@ -14,7 +15,9 @@ export type ChatWriteRegistration=Readonly<{
 export type ChatWriteAuthority=Readonly<{
   invocationId:string;
   idempotencyKey:string;
-  approvalId:string;
+  approvalId?:string;
+  permitEvidence?:string;
+  bindQualificationBroker?(nativeRunId:string):(binding:ProposalCommitBinding,verb:string)=>'allow'|'denied';
   workflowActivationVersion:string;
   /** Recheck durable authority immediately before the extension broker's atomic commit. */
   authorizes():Promise<boolean>;
@@ -52,7 +55,7 @@ export type ChatWriteInvocationContext=Readonly<{
   signal?:AbortSignal;
 }>;
 
-export async function readChatWriteDecision(stores:AgentControlStores,turn:AgentTurnRecord,context:ChatWriteInvocationContext,
+export async function readClaimedChatWrite(stores:AgentControlStores,turn:AgentTurnRecord,context:ChatWriteInvocationContext,
   ref:{capabilityId:string;capabilityRevision:string},input:unknown,expected?:AgentToolInvocationRecord){
   if(!context.victInvocationId||!context.victToolCallId||!context.victIdempotencyKey||
     !context.signal||context.signal.aborted||await stores.turns.hasCancelIntent(turn.turnId))return;
@@ -62,7 +65,14 @@ export async function readChatWriteDecision(stores:AgentControlStores,turn:Agent
     invocation.turnId!==turn.turnId||invocation.actorId!==turn.actorId||
     invocation.toolCallId!==context.victToolCallId||invocation.idempotencyKey!==context.victIdempotencyKey||
     invocation.capabilityId!==ref.capabilityId||invocation.capabilityRevision!==ref.capabilityRevision||
-    invocation.argDigest!==canonicalArgDigest(input)||invocation.effect!=='write'||invocation.approvalRequired!==true||invocation.approvalDisposition!=='default-effect-policy')return;
+    invocation.argDigest!==canonicalArgDigest(input)||invocation.effect!=='write')return;
+  return invocation;
+}
+
+export async function readChatWriteDecision(stores:AgentControlStores,turn:AgentTurnRecord,context:ChatWriteInvocationContext,
+  ref:{capabilityId:string;capabilityRevision:string},input:unknown,expected?:AgentToolInvocationRecord){
+  const invocation=await readClaimedChatWrite(stores,turn,context,ref,input,expected);
+  if(!invocation||invocation.approvalRequired!==true||invocation.approvalDisposition!=='default-effect-policy'||!context.signal)return;
   const approvals=await stores.approvals.listApprovalsForInvocation(invocation.invocationId);
   const approval=approvals.length===1?approvals[0]:undefined;
   if(!approval||approval.status!=='approved'||approval.requiredApproverRole!=='approver'||approval.environment!=='local'||approval.expiresAt<=Date.now()||
