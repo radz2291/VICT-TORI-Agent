@@ -21,6 +21,7 @@ type Options=Readonly<{
   catalog:readonly Offered[];
   operator:Pick<ControlPlaneService,'publishRelease'|'propose'|'executeChangeSetCheck'|'attachValidationEvidence'|
     'attachSimulationEvidence'|'decide'|'commit'|'decline'|'get'>;
+  beforeApproval?():Promise<void>;
   readNativeSelection():Promise<Stage02Selection|undefined>;
   readPublishedRelease(releaseVersion:string):Promise<ApplicationReleaseRecord|undefined>;
   // Source/compiler only. Must not publish or dispatch.
@@ -151,6 +152,7 @@ export function openStage02Environment(options:Options):Stage02Port&{
           else if(change.status!=='declined'&&change.status!=='expired')throw new Stage02Error('STALE');
           advance();
         }else{
+          await options.beforeApproval?.();
           if(change.status==='draft')await options.operator.decide(options.owner,{changesetId:p.changesetId,decision:'approved'});
           const result=await options.operator.commit(options.installer,{changesetId:p.changesetId});
           const accepted=await options.readNativeSelection();

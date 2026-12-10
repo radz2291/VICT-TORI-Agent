@@ -49,7 +49,7 @@
     if (active) void refresh(port);
   });
   async function command(intent: Intent, trigger?: EventTarget | null) {
-    if (!view || busy || loading) return;
+    if (!view || view.restartRequired || busy || loading) return;
     const host = port;
     const current = view;
     busy = true;
@@ -64,7 +64,7 @@
         await tick();
         reviewHeading?.focus();
       } else if (intent.kind === 'withdraw' || intent.kind === 'approve') {
-        notice = intent.kind === 'withdraw' ? 'Candidate withdrawn.' : 'Review submitted. Check the selected extension below.';
+        notice = intent.kind === 'withdraw' ? 'Candidate withdrawn.' : next.restartRequired ? '' : 'Review submitted. Check the selected extension below.';
         busy = false;
         await tick();
         if (reviewTrigger?.isConnected) reviewTrigger.focus();
@@ -91,6 +91,7 @@
     <div><h2 id="extension-title">Workspace extensions</h2><p>Choose what can run in this workspace and review its access before enabling it.</p></div>
     <Button.Root type="button" variant="outline" disabled={busy || loading} onclick={() => void refresh()}>Refresh</Button.Root>
   </header>
+  {#if view?.restartRequired}<p role="status">Restart Tori to continue, then check the selected release. Changes are paused until restart.</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status" class="notice">{notice}</p>{/if}
   {#if !view && loading}<p role="status">Loading extensions…</p>{/if}
@@ -106,9 +107,9 @@
         <dt>Requested access</dt><dd>{candidate.access.length ? candidate.access.join(', ') : 'None'}</dd>
       </dl>
       <div class="actions">
-        <Button.Root type="button" variant="outline" disabled={busy || loading}
+        <Button.Root type="button" variant="outline" disabled={busy || loading || view?.restartRequired}
           onclick={() => void command({ kind: 'withdraw', candidateId: candidate.id })}>Withdraw</Button.Root>
-        <Button.Root type="button" disabled={busy || loading}
+        <Button.Root type="button" disabled={busy || loading || view?.restartRequired}
           onclick={() => void command({ kind: 'approve', candidateId: candidate.id })}>Approve {changes[candidate.action].toLowerCase()}</Button.Root>
       </div>
     </section>
@@ -129,21 +130,21 @@
             <div class="actions">
               {#if entry.state === 'available' || entry.state === 'removed'}
                 <Button.Root type="button" variant="outline" aria-label={'Review enable for ' + entry.title}
-                  disabled={busy || loading || !!view.candidate}
+                  disabled={busy || loading || !!view.candidate || view.restartRequired}
                   onclick={(event) => void command({ kind: 'prepare', action: 'enable', extensionId: entry.id }, event.currentTarget)}>Review enable</Button.Root>
               {:else if entry.state === 'enabled' || entry.state === 'paused'}
                 <Button.Root type="button" variant="outline" aria-label={'Run ' + entry.title + ' now'}
-                    disabled={busy || loading || !!view.candidate} onclick={() => void command({ kind: 'run', extensionId: entry.id })}>Run now</Button.Root>
+                    disabled={busy || loading || !!view.candidate || view.restartRequired} onclick={() => void command({ kind: 'run', extensionId: entry.id })}>Run now</Button.Root>
                 {@const policy = entry.state === 'paused' ? 'resume' : 'pause'}
                 <Button.Root type="button" variant="outline" aria-label={(policy === 'pause' ? 'Pause ' : 'Resume ') + entry.title}
-                  disabled={busy || loading || !!view.candidate} onclick={() => void command({ kind: policy, extensionId: entry.id })}>{policy === 'pause' ? 'Pause schedule' : 'Resume schedule'}</Button.Root>
+                  disabled={busy || loading || !!view.candidate || view.restartRequired} onclick={() => void command({ kind: policy, extensionId: entry.id })}>{policy === 'pause' ? 'Pause schedule' : 'Resume schedule'}</Button.Root>
                 {#if entry.upgradeVersion}
                   <Button.Root type="button" variant="outline" aria-label={'Review upgrade for ' + entry.title}
-                    disabled={busy || loading || !!view.candidate}
+                    disabled={busy || loading || !!view.candidate || view.restartRequired}
                     onclick={(event) => void command({ kind: 'prepare', action: 'upgrade', extensionId: entry.id }, event.currentTarget)}>Review upgrade to {entry.upgradeVersion}</Button.Root>
                 {/if}
                 <Button.Root type="button" variant="ghost" aria-label={'Review removal of ' + entry.title}
-                  disabled={busy || loading || !!view.candidate}
+                  disabled={busy || loading || !!view.candidate || view.restartRequired}
                   onclick={(event) => void command({ kind: 'prepare', action: 'remove', extensionId: entry.id }, event.currentTarget)}>Review removal</Button.Root>
               {/if}
             </div>

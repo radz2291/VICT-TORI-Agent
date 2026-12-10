@@ -239,5 +239,10 @@ export function openStage02ScheduleJournal(path: string) {
     if (clock - Date.parse(due) < schedule.windowSeconds * 1000) return { state: 'window-open' };
     return { state: 'missed' };
   }
-  return Object.freeze({ recordPolicy, policyAt, claimStore, recordOutcome, inspectOccurrence, close: () => db.close() });
+  // Carry an owner's pause to a newly selected definition with the same scoped
+  // identity. This is a preference only, not evidence of prior due/claim status.
+  function wasPaused(scope:Stage02ScheduleScope,at:string):boolean{
+    return asOfPolicy.get(...exactScope(scope),utc(at))?.state==='paused';
+  }
+  return Object.freeze({ recordPolicy, policyAt, wasPaused, claimStore, recordOutcome, inspectOccurrence, close: () => db.close() });
 }

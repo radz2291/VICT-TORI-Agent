@@ -96,27 +96,14 @@
     {
       "name": "@victframework/mastra",
       "version": "0.4.0-rc.1",
-      "archive": "vendor/stage01/victframework-mastra-0.4.0-rc.1.tgz",
-      "baseIntegrity": "sha512-/Uj/Bi0VhTGsQfGVTOWWMXUW6/BrKSciCUbaBMBE7pkS9pzUwsEz89vFdLoL7CDbpGMSFIOVah+sYS5S8BDYTQ==",
-      "integrity": "sha512-uzv9yDMkqk2EavBTqPAx4f1Hg8EqxN26tq7bvKwpylz992WQdZOZ4b8IOpOgFuQTy8Ng73Du8X+1tw7CGYqAbw==",
+      "archive": "vendor/stage02/victframework-mastra-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-uzv9yDMkqk2EavBTqPAx4f1Hg8EqxN26tq7bvKwpylz992WQdZOZ4b8IOpOgFuQTy8Ng73Du8X+1tw7CGYqAbw==",
+      "integrity": "sha512-7DspLBAT70db/jnwRGMQblS14J9EZz+D9jvNu63Dh/qQuiW+KkvJZp+CjwjX44a7pkv5e+4q/dhFBTGk3I+FyQ==",
       "changes": [
-        "dist/adapter.js",
-        "dist/index.js",
-        "dist/provider-model.js",
-        "dist/provider-summary.js",
-        "dist/public-reasoning.js",
-        "dist/provider-model.js.map",
-        "dist/provider-summary.js.map",
-        "dist/public-reasoning.js.map",
-        "dist/index.d.ts",
-        "dist/provider-summary.d.ts",
-        "dist/router-reasoning-catalog.d.ts",
-        "dist/router-reasoning-catalog.js",
-        "dist/router-reasoning-catalog.js.map",
-        "dist/zai-coding-plan-reasoning.d.ts",
-        "dist/zai-coding-plan-reasoning.js",
-        "dist/zai-coding-plan-reasoning.js.map"
-      ]
+        "package/dist/adapter.js",
+        "package/dist/guarded-completion.js"
+      ],
+      "sourceCommit": "1ec3127287d139f6d1448a6c89d1bb0790e6bd5d"
     },
     {
       "name": "@victframework/runtime",

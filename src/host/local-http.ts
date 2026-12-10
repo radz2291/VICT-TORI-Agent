@@ -190,6 +190,7 @@ function parseAgentMutation(value:unknown):AgentMutation|undefined{
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
   stage02?:Stage02Port;
+  transitionGate?:Readonly<{begin():boolean;end():void}>;
   archivedDeletion?:ArchivedDeletePort;
   providerConnections?: ProviderConnectionsPort;
   providerSignIn?: EnvironmentPlanSignIn;
@@ -223,9 +224,13 @@ export async function startLocalWorkspaceServer(options: {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    // Only the authenticated extensions handler can ask its launcher to freeze.
+    const watching=!!options.transitionGate&&req.url!==stage02Endpoint&&
+      (req.method!=='GET'&&req.method!=='HEAD'||(req.url??'').startsWith('/auth/callback?'));
+    if(watching&&!options.transitionGate!.begin()){respond(res,423,{error:'WORKSPACE_RESTART_REQUIRED'});return;}
     void handle(req, res).catch(() => {
       if (res.headersSent) res.destroy(); else respond(res, 500, { error: 'TORI_WORKSPACE_UNAVAILABLE' });
-    });
+    }).finally(()=>{if(watching)options.transitionGate!.end();});
   });
 
   function respond(res: ServerResponse, status: number, body: unknown) {

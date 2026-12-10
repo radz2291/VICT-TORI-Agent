@@ -1,8 +1,7 @@
 # Stage 02 protected candidate package pins
 
 This local candidate updates the existing release set with exact SDK,
-Application and Scaffolder archives. All other archive bytes are the merged
-Stage 01 pins. Do not substitute current VICT main for the audited source line.
+Application and Scaffolder archives, plus the guarded VICT–Mastra tool completion overlay. All other archive bytes are the merged Stage 01 pins. Do not substitute current VICT main for the audited source line.
 
 - `manifest.json` and the npm lock select each archive by SHA-512.
 - `overlay-receipt.json` records the exact upstream Stage 02 source commit,
@@ -13,6 +12,7 @@ Stage 01 pins. Do not substitute current VICT main for the audited source line.
   that source checkpoint. Preserve its original package bytes as overlay inputs.
 - `vict-stage02-native-source.patch` records the native composition/schedule
   source, tests, Foundry reference revisions and overlay packing script.
+- [Guarded Mastra overlay](mastra-source/README.md) records the source checkpoint, exact base/parity changes and the byte-reproducible packing recipe.
 - `application-*-dist.patch` records targeted merges preserving the exact
   installed Stage 01 chat/version and owner-command seams. The full upstream
   Application package must not be swapped in place of this overlay.

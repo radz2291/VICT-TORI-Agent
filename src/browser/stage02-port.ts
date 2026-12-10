@@ -19,6 +19,7 @@ export type Stage02Activity=Readonly<{
 }>;
 export interface Stage02View {
   readonly revision:number;
+  readonly restartRequired?:boolean;
   readonly entries:readonly Stage02Entry[];
   readonly candidate?:Stage02Candidate;
   readonly activity:readonly Stage02Activity[];

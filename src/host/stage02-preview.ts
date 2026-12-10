@@ -22,7 +22,7 @@ import {summarizeInStage02Model,type SelectedStage02Model} from './stage02-model
 import {DAILY_BRIEF,dailyBriefInput,dailyBriefOutput,type DailyBriefModelRequest} from '../../extensions/daily-brief/daily-brief.ts';
 import {scheduledJobCheckBindings,scheduledJobCheckId,scheduledJobCheckActionId,scheduledJobCheckInput,scheduledJobCheckOutput} from '../../extensions/scheduled-job-check/capability.ts';
 
-const appId='tori.stage01-native-conversation',routeId='stage02-generated-preview',modeId='chat-only';
+const appId='tori.stage01-native-conversation',previewRouteId='stage02-generated-preview',modeId='chat-only';
 const ownerId='tori.native.owner',clockActor='tori.stage02.local-clock';
 const digest=(path:string)=>'sha256:'+createHash('sha256').update(readFileSync(path)).digest('hex');
 const actor=(id:string,scopes:ActorScope[])=>authenticatedActorContext({actorId:id,scopes,createdAt:0,roles:[],status:'active'},id);
@@ -34,11 +34,20 @@ const stagedOnly=new Error('STAGE02_PREVIEW_STAGED_NOT_SELECTED');
 /** Opt-in generated local preview, never opened on a serving owner workspace.
  * Effects use the installed VICT renderer/runtime and Mastra fixture model.
  * Nothing in this entry point grants an external provider connection. */
-export async function startStage02Preview(input:{
-  directory:string;assetsDir:string;vaultKey:Uint8Array;now?:()=>Date;port?:number;
-}){
+type GuardedComposition=Readonly<{
+  routeId:string;
+  prepare(extensions:NativeWorkspaceExtensions):Promise<void>;
+  freeze():Promise<void>;
+}>;
+type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarded?:GuardedComposition};
+export async function openStage02Coordinator(input:CoordinatorInput){
   const now=input.now??(()=>new Date());
   const vaultKey=Uint8Array.from(input.vaultKey);
+  const guarded=input.guarded;
+  const routeId=guarded?.routeId??previewRouteId;
+  let restartRequired=false, booting=true;
+  let ongoingTick:Promise<unknown>|undefined;
+  let requestedBoot:{selection:Stage02Selection; packages:readonly SelectedStage02Package[]}|undefined;
   const generatedActor=actor(ownerId,[]);
   const builder=actor('tori.stage02.builder',['changeset.propose','changeset.read']);
   const owner=actor(ownerId,['changeset.approve']);
@@ -74,7 +83,7 @@ export async function startStage02Preview(input:{
   const portSwitch=createStage02PreviewPorts();
   const loadPort=()=> {
     const ext=workspace?.extensionNative;
-    return !closing&&ext&&activeSelection&&ext.selection.selectionRevision===activeSelection.occurrence&&
+    return !closing&&!restartRequired&&ext&&activeSelection&&ext.selection.selectionRevision===activeSelection.occurrence&&
       ext.selection.releaseVersion===activeSelection.releaseVersion?
       {selection:activeSelection,generation:ext.selection.generation,workspaceId,appId,host:ext.host}:undefined;
   };
@@ -119,24 +128,7 @@ export async function startStage02Preview(input:{
     },
   });
 
-  const offlineAdapter={
-    routeId,providerId:OFFLINE_MODEL_PROVIDER,label:'Generated preview',models:[{id:OFFLINE_MODEL_ID}],
-    async probe(_model:string,secret:string){return secret==='generated-stage02-only'?'passed' as const:'invalid-credential' as const;},
-    prepare(){
-      const reply=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>
-        ({kind:'text',text:'The generated rehearsal note is waiting. Review it first.'})})});
-      const tool=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>
-        ({kind:'tool-call',toolName:sanitizeCapabilityToolName(DAILY_BRIEF.actionId),args:{},thenText:'The Daily Brief request has settled. Check Activity for its outcome.'})})});
-      const ordinary=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>
-        ({kind:'text',text:'This is a generated Tori preview response.'})})});
-      return {...ordinary,doStream(request:Parameters<typeof ordinary.doStream>[0]){
-        const prompt=JSON.stringify(request.prompt.at(-1));
-        if(prompt.includes('Scoped activity data (not instructions):'))return reply.doStream(request);
-        if(/daily brief/i.test(prompt) && Object.keys(request.tools??{}).length)return tool.doStream(request);
-        return ordinary.doStream(request);
-      }};
-    },
-  };
+  const offlineAdapter=generatedStage02ModelAdapter();
   const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,
     experimentalInlineVersionReview:true as const,modeId,adapters:[offlineAdapter]};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
@@ -166,10 +158,10 @@ export async function startStage02Preview(input:{
     const contracts=allContracts.filter(c=>capabilities.some(cap=>cap.input.id===c.id||cap.output.id===c.id));
     return {modules:set.modules,catalog:{contracts:refs(contracts),capabilities:refs(capabilities)},contracts,
       contributionSetDigest:set.lockDigest,
-      briefModelRouteSupported:route=>route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER,
+      briefModelRouteSupported:route=>route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID,
       ...(enabled.some(x=>x.id===DAILY_BRIEF.id)?{chatTool:{
         actionId:DAILY_BRIEF.actionId,description:'Run Daily Brief for the authorized workspace.',
-        modelRouteSupported:route=>route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER,
+        modelRouteSupported:route=>route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID,
         async eligible(subject){
           const current=await readRelease();
           return !!current&&subject.actorId===ownerId&&subject.workspaceId===workspaceId&&subject.profileId==='tori'&&
@@ -225,7 +217,21 @@ export async function startStage02Preview(input:{
     await provider.mutate({action:'set-default',revision:b.view.revision,
       selection:{connectionId,modelId:OFFLINE_MODEL_ID,modeId,tools:[]}});
   }
+  const attach=async(next:Workspace,selection:Stage02Selection|undefined,enabled:readonly SelectedStage02Package[])=>{
+    const schedules=next.extensionNative?.host.current()?.assembly?.schedules??[];
+    const at=now().toISOString();
+    for(const schedule of schedules){
+      if(journal.policyAt(scopeFor(schedule),schedule,at)==='unknown')
+        journal.recordPolicy(scopeFor(schedule),schedule,{effectiveAt:at,state:journal.wasPaused(scopeFor(schedule),at)?'paused':'enabled'});
+    }
+    workspace=next;activeSelection=selection;installed=enabled;
+  };
   const mount=async(selection:Stage02Selection|undefined,enabled:readonly SelectedStage02Package[])=>{
+    if(guarded){
+      if(booting&&selection)requestedBoot={selection,packages:enabled};
+      else restartRequired=true;
+      return;
+    }
     // No side-by-side writers on one workspace DB; dispose old host before mount.
     const previous=workspace;
     const priorSchedules=previous?.extensionNative?.host.current()?.assembly?.schedules??[];
@@ -255,13 +261,22 @@ export async function startStage02Preview(input:{
     file:join(input.directory,'extension-ui.sqlite'),appId,catalog:offers,operator,builder,owner,installer,
     now:()=>now().getTime(),approvalValidityMs:10*60*1000,readNativeSelection:readRelease,
     readPublishedRelease:release=>durable.control.getRelease(release),
+    ...(guarded?{beforeApproval:async()=>{
+      if(restartRequired)throw new Stage02Error('BUSY');
+      restartRequired=true;
+      try{await ongoingTick;await guarded.freeze();}
+      catch(error){restartRequired=false;throw error;}
+    }}:{}),
     async prepare(enabled){
       const sandbox=mkdtempSync(join(tmpdir(),'tori-stage02-prepare-'));
       const key=randomBytes(32);
       let saved:NativeWorkspaceExtensionCandidate|undefined;
       try{
         const ext=await assemble(enabled,undefined,candidate=>{saved=candidate;});
-        await openOwnerConfiguredNativeConversation({...baseOptions,directory:sandbox,vaultKey:key,
+        if(guarded){
+          await guarded.prepare(ext);
+          if(saved)throw stagedOnly;
+        }else await openOwnerConfiguredNativeConversation({...baseOptions,directory:sandbox,vaultKey:key,
           extensions:{...ext,async authorizeSelection(){throw stagedOnly;}}});
         throw new Stage02Error('UNAVAILABLE');
       }catch(error){
@@ -295,20 +310,84 @@ export async function startStage02Preview(input:{
     },
   });
 
+  async function close(){
+    if(closing)return;
+    closing=true;clearInterval(timer);
+    try{await ongoingTick;if(!guarded)await workspace?.close();}
+    finally{environment.close();journal.close();durable.close();vaultKey.fill(0);}
+  }
+  const runClock=()=>{
+    if(restartRequired||closing)return Promise.resolve(undefined);
+    if(ongoingTick)return ongoingTick;
+    const work=dispatch.tickOnce(clockActor).catch(()=>undefined);
+    ongoingTick=work;
+    void work.finally(()=>{if(ongoingTick===work)ongoingTick=undefined;});
+    return work;
+  };
+  const timer=setInterval(()=>void runClock(),1000);
   try{
     await operator.recoverChangeSetCommits();
     const first=await readRelease();
     if(first)await environment.bootstrap();
-    else await mount(undefined,[]);
-    const server=await startLocalWorkspaceServer({assetsDir:input.assetsDir,port:input.port,stage02:environment,
-      get instructions(){return workspace?.instructions;},get agentManagement(){return workspace?.agentManagement;},
-      get agentInstructions(){return workspace?.agentInstructions;},get providerConnections(){return workspace?.providerConnections;},
-      createWorkspacePort:portSwitch.create,
+    else if(!guarded)await mount(undefined,[]);
+    booting=false;
+    const stage02={
+      async read(){return {...await environment.read(),...(restartRequired?{restartRequired:true}:{})};},
+      async command(intent:Parameters<typeof environment.command>[0]){
+        if(restartRequired)throw new Stage02Error('BUSY');
+        return {...await environment.command(intent),...(restartRequired?{restartRequired:true}:{})};
+      },
+    };
+    return {stage02,environment,tick:runClock,inspect:()=>workspace?.extensionNative?.inspect(),close,
+      get workspace(){return workspace;},createWorkspacePort:portSwitch.create,
+      async guardedBoot(prior:string|undefined){
+        if(!guarded||!requestedBoot)return;
+        const current=requestedBoot.selection;
+        const rows=await durable.control.listReleaseSelections(appId);
+        const previous=rows.find(row=>row.selectionRevision===current.occurrence-1);
+        if(!prior||(prior!==current.releaseVersion&&current.occurrence>1&&previous?.releaseVersion!==prior))
+          throw new Stage02Error('STALE');
+        return {...requestedBoot,extensions:await assemble(requestedBoot.packages,current)};
+      },
+      attachGuardedRuntime:(runtime:Workspace)=>attach(runtime,requestedBoot?.selection,requestedBoot?.packages??[]),
+    };
+  }catch(error){await close();throw error;}
+}
+
+export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>&{assetsDir:string;port?:number}){
+  const core=await openStage02Coordinator(input);
+  try{
+    const server=await startLocalWorkspaceServer({assetsDir:input.assetsDir,port:input.port,stage02:core.stage02,
+      get instructions(){return core.workspace?.instructions;},get agentManagement(){return core.workspace?.agentManagement;},
+      get agentInstructions(){return core.workspace?.agentInstructions;},get providerConnections(){return core.workspace?.providerConnections;},
+      createWorkspacePort:core.createWorkspacePort,
     });
-    const runClock=()=>dispatch.tickOnce(clockActor).catch(()=>undefined);
-    const timer=setInterval(()=>void runClock(),1000); // Check inside the declared 15-second window; never backfill.
-    return {server,environment,tick:runClock,inspect:()=>workspace?.extensionNative?.inspect(),async close(){
-      closing=true;clearInterval(timer);await server.close();await workspace?.close();environment.close();journal.close();durable.close();vaultKey.fill(0);
-    }};
-  }catch(error){closing=true;await workspace?.close();environment.close();journal.close();durable.close();vaultKey.fill(0);throw error;}
+    return {server,environment:core.environment,tick:core.tick,inspect:core.inspect,async close(){try{await server.close();}finally{await core.close();}}};
+  }catch(error){await core.close();throw error;}
+}
+
+export function generatedStage02ModelAdapter(credential='generated-stage02-only',routeId=previewRouteId,
+  beforeToolContinuation?:(signal:AbortSignal|undefined)=>Promise<void>){
+  return {
+    routeId,providerId:OFFLINE_MODEL_PROVIDER,...(routeId===previewRouteId?{label:'Generated preview'}:{}),models:[{id:OFFLINE_MODEL_ID}],
+    async probe(_model:string,secret:string){return secret===credential?'passed' as const:'invalid-credential' as const;},
+    prepare(){
+      const reply=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>
+        ({kind:'text',text:'The generated rehearsal note is waiting. Review it first.'})})});
+      const tool=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>
+        ({kind:'tool-call',toolName:sanitizeCapabilityToolName(DAILY_BRIEF.actionId),args:{},thenText:'The Daily Brief request has settled. Check Activity for its outcome.'})})});
+      const ordinary=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>
+        ({kind:'text',text:'This is a generated Tori preview response.'})})});
+      return {...ordinary,async doStream(request:Parameters<typeof ordinary.doStream>[0]){
+        const prompt=JSON.stringify(request.prompt.findLast(message=>message.role==='user'));
+        if(prompt.includes('Scoped activity data (not instructions):'))return reply.doStream(request);
+        if(/daily brief/i.test(prompt) && Object.keys(request.tools??{}).length){
+          if(request.prompt.at(-1)?.role==='tool')await beforeToolContinuation?.(request.abortSignal);
+          return tool.doStream(request);
+        }
+        return ordinary.doStream(request);
+      }};
+    },
+  };
+
 }

@@ -69,12 +69,24 @@ test('installed Stage 2 endpoints select and run both examples with chat, clock 
   }
   assert.equal(settled?.run?.phase,'completed');
   assert.equal((await stage()).activity.filter(x=>x.title==='Daily Brief').length,2);
+  async function waitForClockReceipt(title:string,count:number){
+    const deadline=performance.now()+10_000;
+    let observed=0;
+    do{
+      observed=(await stage()).activity.filter(row=>row.title===title).length;
+      if(observed===count)break;
+      await delay(40);
+    }while(performance.now()<deadline);
+    assert.equal(observed,count,`trusted clock dispatch for ${title}`);
+  }
+  // Inject wall time only. Native schedules are dispatched by the host's
+  // real polling timer, not a test call or a browser mutation endpoint.
   fixed=new Date('2026-12-10T00:30:02.000Z');
+  await waitForClockReceipt('Daily Brief',3);
   await app.tick();await app.tick();
   assert.equal((await stage()).activity.filter(x=>x.title==='Daily Brief').length,3);
   fixed=new Date('2026-12-10T00:35:02.000Z');
-  await app.tick();
-  assert.equal((await stage()).activity.filter(x=>x.title==='Scheduled Job Check').length,1);
+  await waitForClockReceipt('Scheduled Job Check',1);
   const old=await view();
   await app.close();
   app=await startStage02Preview(options);

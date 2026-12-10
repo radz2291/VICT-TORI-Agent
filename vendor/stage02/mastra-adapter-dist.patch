@@ -1,0 +1,69 @@
+--- a/package/dist/adapter.js
++++ b/package/dist/adapter.js
+@@ -18,6 +18,7 @@
+ import { isCapabilityToolFailureCode } from './tool-bridge.js';
+ import { inspectControlField } from './control-envelope.js';
+ import { VictMastraCompositionError } from './memory.js';
++import { appendSettledGuardedToolTurn } from './guarded-completion.js';
+ import { assertBranchStoreAgentMode, guardedBranchLifecycle, guardedBranchMemoryOptions, isGuardedBranchStore } from './branch-store-protection.js';
+ /** Structured, non-echoing adapter configuration/execution failure. */
+ export class VictMastraAdapterError extends Error {
+@@ -673,6 +674,7 @@
+                 const tracingPolicy = this.#tracing;
+                 // 2. The REAL pinned Mastra stream, memory-scoped by VICT identities.
+                 const memoryResource = `vict-actor-${request.actorId}`;
++                const guardedToolTurn = isGuardedBranchStore(this.#store) && this.#activation.capabilities.length > 0;
+                 let stream;
+                 try {
+                     const memoryThread = await this.#ensureThread(request.threadId, memoryResource);
+@@ -703,11 +705,12 @@
+                     stream = await this.#agent.stream(inputText, {
+                         ...(publicContext ? { context: publicContext.map(({ role, content }) => ({ role, content })) } : {}),
+                         ...(selected ? { context: selected.context, system: selected.systemMessage } : {}),
+-                        memory: { thread: memoryThread, resource: memoryResource },
+-                        // Durable milestone discipline: messages flush to the dedicated
+-                        // store at each step finish (not only via the debounced queue), so
+-                        // a turn's content is durable before the terminal event.
+-                        savePerStep: true,
++                        memory: { thread: memoryThread, resource: memoryResource, ...(guardedToolTurn ? {options:{readOnly:true}} : {}) },
++                        // Guarded tool continuation can revisit an earlier assistant ID.
++                        // Its native stream only reads memory. Append the settled batch
++                        // once before the existing durable acknowledgement below.
++                        // All other turns retain original per-step persistence.
++                        savePerStep: !guardedToolTurn,
+                         ...(profile.turnPolicy.schema === 'vict.agent-turn-policy@2'
+                             ? { stopWhen: () => false }
+                             : { maxSteps: profile.turnPolicy.maxSteps }),
+@@ -1074,7 +1077,7 @@
+                 }
+                 // Await the same authoritative store used by successful responses before
+                 // exposing the cutoff receipt. No second transcript or completed milestone.
+-                if (errorCode === 'VICT_AGENT_PROVIDER_OUTPUT_LIMIT' && completedText !== '') {
++                if (!guardedToolTurn && errorCode === 'VICT_AGENT_PROVIDER_OUTPUT_LIMIT' && completedText !== '') {
+                     this.#knownThreads.add(request.threadId);
+                     let settled = false;
+                     try {
+@@ -1128,7 +1131,7 @@
+                 // the same existing thread, after proving the current native input.
+                 // Leave mixed/multi-step traces to native persistence, rather than
+                 // duplicating their existing assistant rows or tool interactions.
+-                if (nativeStreamDropped && status === 'failed' &&
++                if (!guardedToolTurn && nativeStreamDropped && status === 'failed' &&
+                     errorCode === 'VICT_AGENT_TURN_FAILED' && completedText !== '' &&
+                     pendingToolCalls.size === 0 &&
+                     removeWorkingMemoryTags(completedText) === completedText &&
+@@ -1203,6 +1206,14 @@
+                             ? transcript.input.db().filter((message) => message.role === 'user')
+                             : assistant;
+                         await this.#memory.settled();
++                        if (guardedToolTurn) {
++                            await appendSettledGuardedToolTurn({
++                                threadId: request.threadId, resourceId: memoryResource,
++                                users: transcript.input.db().filter(message => message.role === 'user'),
++                                assistants: assistant, memory: await this.#store.getStore('memory'),
++                                signal: context.abortSignal,
++                            });
++                        }
+                         settled = await this.#awaitDurableTurnPersistence(request.threadId, memoryResource, expectedMessages, context.abortSignal);
+                         const shared = this.#sharedConversation;
+                         if (settled && shared) {

@@ -46,6 +46,20 @@
         "package/dist/composite.js.map"
       ],
       "removed": []
+    },
+    "mastra": {
+      "archive": "victframework-mastra-0.4.0-rc.1.tgz",
+      "baseIntegrity": "sha512-uzv9yDMkqk2EavBTqPAx4f1Hg8EqxN26tq7bvKwpylz992WQdZOZ4b8IOpOgFuQTy8Ng73Du8X+1tw7CGYqAbw==",
+      "integrity": "sha512-7DspLBAT70db/jnwRGMQblS14J9EZz+D9jvNu63Dh/qQuiW+KkvJZp+CjwjX44a7pkv5e+4q/dhFBTGk3I+FyQ==",
+      "sourceCommit": "1ec3127287d139f6d1448a6c89d1bb0790e6bd5d",
+      "sourceBaseline": "74147c3cd4a771ea4b1c102ba6a82d97b1092d8b",
+      "sourceDigest": "sha256:9de673fefccbd8cf26b93a362e90050084baa86b1e10cd95bcaa287ed9c0a719",
+      "distPatchDigest": "sha256:aede825434805daccc90d6e8b872648dc2e126afbbae1bd6d22425d43b650007",
+      "changes": [
+        "package/dist/adapter.js",
+        "package/dist/guarded-completion.js"
+      ],
+      "removed": []
     }
   }
 }
