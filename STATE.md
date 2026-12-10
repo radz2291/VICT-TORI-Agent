@@ -20,7 +20,7 @@ The exact-release Foundry rerun caught a missing stock transcript action outlet 
 
 ## Stage 02 · Owner accepted and closed (10 December 2026 MYT)
 
-The owner accepted the installed extension lifecycle and the Agents-style Tori controls after independent VICT Foundry review. See the [Stage 02 closure](docs/stages/02-extensions.md#owner-accepted-closure--10-december-2026-myt) and [control evidence](docs/evidence/02/tori-extension-controls.md). TORIS2-001 and TORIS2-010 capture the handoff. The reviewed branch is not merged or deployed. No live-provider cutover or owner workspace change is claimed. Stage 03 has not started.
+The owner accepted the installed extension lifecycle and the Agents-style Tori controls after independent VICT Foundry review. See the [Stage 02 closure](docs/stages/02-extensions.md#owner-accepted-closure--10-december-2026-myt) and [control evidence](docs/evidence/02/tori-extension-controls.md). TORIS2-001 and TORIS2-010 capture the handoff. The Windows cleanup and workflow-store disposal fixes are recorded in the [release follow-up](docs/stages/02-extensions.md#windows-release-follow-up). No deployment, live-provider cutover, or owner workspace change is claimed. Stage 03 has not started.
 
 ## Earlier Stage 01 core qualification (historical)
 
