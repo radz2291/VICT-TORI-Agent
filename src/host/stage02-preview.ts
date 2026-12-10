@@ -26,6 +26,7 @@ import {openWorkspaceExtensions} from './workspace-extensions.ts';
 import type {ExtensionActivation,TrustedWorkspaceExtension} from '../extensions/ui-contract.ts';
 import {summarizeInStage02Model,type SelectedStage02Model} from './stage02-model.ts';
 import {DAILY_BRIEF,dailyBriefInput,dailyBriefOutput,type DailyBriefModelRequest} from '../../extensions/daily-brief/daily-brief.ts';
+import {deskPulseId,deskPulseAction,deskPulseBindings,deskPulseInput,deskPulseOutput} from '../../extensions/desk-pulse/capability.ts';
 import {scheduledJobCheckBindings,scheduledJobCheckId,scheduledJobCheckActionId,scheduledJobCheckInput,scheduledJobCheckOutput} from '../../extensions/scheduled-job-check/capability.ts';
 
 const appId='tori.stage01-native-conversation',previewRouteId='stage02-generated-preview',modeId='chat-only';
@@ -85,6 +86,8 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       title:'Daily Brief',description:'Summarizes approved workspace activity.',scheduleLabel:'08:32 MYT daily'},
     {id:scheduledJobCheckId,dir:'extensions/scheduled-job-check',effect:scheduledJobCheckActionId,adapter:'capability.ts',
       title:'Scheduled Job Check',description:'Flags missed or unsettled jobs without retrying them.',scheduleLabel:'08:35 MYT daily'},
+    {id:deskPulseId,dir:'extensions/desk-pulse',effect:deskPulseAction,adapter:'capability.ts',manualRun:true,
+      title:'Desk Pulse',description:'Checks a fictional desk and reports the result in Activity.'},
   ].map(row=>({...row,snapshot:loadExtensionPackage(row.dir),implementationDigest:digest(join(row.adapterRoot??row.dir,row.adapter))}));
   const readRelease=async()=>{
     const rows=await durable.control.listReleaseSelections(appId);
@@ -199,7 +202,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
     modeId,adapters:[live?stage03DevelopmentProvider():offlineAdapter]};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
-    scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants}));
+    scheduleLabel:p.scheduleLabel,manualRun:'manualRun' in p?p.manualRun:undefined,access:p.snapshot.manifest.grants}));
   const refs=(items:readonly {id:string;revision:string}[])=>items.map(({id,revision})=>({id,revision}));
 
   async function assemble(enabled:readonly SelectedStage02Package[],mounted?:Stage02Selection,
@@ -211,6 +214,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       return row;
     });
     const registry:RegisteredContribution[]=snapshots.flatMap(p=>{
+      if(p.id===deskPulseId)return [...deskPulseBindings(p.implementationDigest)];
       if(p.id===scheduledJobCheckId)return [...scheduledJobCheckBindings(p.implementationDigest)];
       return p.snapshot.manifest.contributions.map(({module:_,whenDependency:__,...ref})=>({
         ...ref,extensionId:p.id,implementationDigest:p.implementationDigest,
@@ -220,7 +224,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       compatibility:{packageSetDigest:kit.packageSetDigest,extensionApi:'1.0.0',vict:'0.4.0-rc.1',renderer:'0.4.0-rc.1'},
       expected:{release:current?.releaseVersion??null,occurrence:current?.occurrence??0},
       registry:{contributions:registry,grants:snapshots.flatMap(p=>p.snapshot.manifest.grants)}});
-    const allContracts=[dailyBriefInput,dailyBriefOutput,scheduledJobCheckInput,scheduledJobCheckOutput] as const;
+    const allContracts=[dailyBriefInput,dailyBriefOutput,scheduledJobCheckInput,scheduledJobCheckOutput,deskPulseInput,deskPulseOutput] as const;
     const contributionCapabilities=dispatch.capabilities.filter(cap=>set.contributions.some(ref=>ref.id===cap.id&&ref.kind==='capability'));
     const contributionContracts=allContracts.filter(c=>contributionCapabilities.some(cap=>cap.input.id===c.id||cap.output.id===c.id));
     const workspaceUi=extensionUi.installed(set,mounted?.releaseVersion??'');

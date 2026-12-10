@@ -1,0 +1,32 @@
+id: desk-pulse
+actions:
+  - id: tori.desk-pulse.run
+    revision: "1"
+    kind: capability
+    capabilityId: tori.desk-pulse.inspect
+    capabilityRevision: "1"
+    inputContractId: tori.desk-pulse.input
+    inputContractRevision: "1"
+    outputContractId: tori.desk-pulse.result
+    outputContractRevision: "1"
+workflows:
+  - id: tori.desk-pulse.workflow
+    revision: "1"
+    actionId: tori.desk-pulse.run
+    graph:
+      id: tori.desk-pulse.workflow
+      entry: inspect
+      nodes:
+        - id: inspect
+          capability: tori.desk-pulse.inspect
+      edges: []
+contractRefs:
+  - id: tori.desk-pulse.input
+    revision: "1"
+  - id: tori.desk-pulse.result
+    revision: "1"
+capabilityRefs:
+  - id: tori.desk-pulse.inspect
+    revision: "1"
+purposes:
+  action:tori.desk-pulse.run: Run a fictional desk status check.

@@ -11,6 +11,7 @@ import {
   createScheduledJobCheckCapability,scheduledJobCheckOutput,scheduledJobCheckActionId,scheduledJobCheckId,
   scheduledJobCheckPermission,type ScheduledJobObservation,
 } from '../../extensions/scheduled-job-check/capability.ts';
+import {deskPulseId,deskPulseAction,deskPulsePermission,deskPulseCapability,deskPulseOutput} from '../../extensions/desk-pulse/capability.ts';
 import type {Stage02Activity} from '../browser/stage02-port.ts';
 import {Stage02Error} from './stage02-http.ts';
 import type {Stage02Selection} from './stage02-environment.ts';
@@ -25,6 +26,7 @@ type RawHost=Readonly<{
 type Selected=Readonly<{selection:Stage02Selection;generation:string;workspaceId:string;appId:string;host:RawHost}>;
 type Entry=Readonly<{id:string;actionId:string;permission:string}>;
 const entries:readonly Entry[]=[
+  {id:deskPulseId,actionId:deskPulseAction,permission:deskPulsePermission},
   {id:DAILY_BRIEF.id,actionId:DAILY_BRIEF.actionId,permission:DAILY_BRIEF.executePermission},
   {id:scheduledJobCheckId,actionId:scheduledJobCheckActionId,permission:scheduledJobCheckPermission},
 ];
@@ -124,6 +126,11 @@ export function createStage02Dispatch(options:Inputs){
       if(!parsed.ok)return;
       options.recordActivity(scope.active.workspaceId,{id:'brief-'+r.runId,title:'Daily Brief',at,status:'completed',
         detail:parsed.value.brief,runId:r.runId});
+    }else if(scope.entry.id===deskPulseId){
+      const parsed=deskPulseOutput.parse(result.value);
+      if(!parsed.ok)return;
+      options.recordActivity(scope.active.workspaceId,{id:'desk-'+r.runId,title:'Desk Pulse',at,status:'completed',
+        detail:parsed.value.summary,runId:r.runId});
     }else{
       const parsed=scheduledJobCheckOutput.parse(result.value);
       if(!parsed.ok)return;
@@ -173,5 +180,5 @@ export function createStage02Dispatch(options:Inputs){
       }
     }finally{queued=false;}
   }
-  return {authorizeDispatch,capabilities:[brief,check] as const,run,tickOnce};
+  return {authorizeDispatch,capabilities:[brief,check,deskPulseCapability] as const,run,tickOnce};
 }

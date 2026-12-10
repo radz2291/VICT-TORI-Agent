@@ -1,0 +1,36 @@
+format: tori.extension@1
+id: tori.desk-pulse
+version: 1.0.0
+requires:
+  extensionApi: "^1.0"
+  vict: "0.4.0-rc.1"
+  renderer: "0.4.0-rc.1"
+  extensions: {}
+modules: [declaration/check.yaml]
+contributions:
+  - kind: capability
+    id: tori.desk-pulse.inspect
+    revision: "1"
+    contract: tori.desk-pulse.input-result@1
+    implementation: tori.desk-pulse.native@1
+    effect: read
+    scope: workspace
+    module: declaration/check.yaml
+  - kind: action
+    id: tori.desk-pulse.run
+    revision: "1"
+    contract: tori.desk-pulse.input-result@1
+    implementation: tori.desk-pulse.native-action@1
+    effect: read
+    scope: workspace
+    module: declaration/check.yaml
+  - kind: workflow
+    id: tori.desk-pulse.workflow
+    revision: "1"
+    contract: tori.desk-pulse.input-result@1
+    implementation: tori.desk-pulse.native-workflow@1
+    effect: read
+    scope: workspace
+    module: declaration/check.yaml
+grants: []
+secretSlots: []
