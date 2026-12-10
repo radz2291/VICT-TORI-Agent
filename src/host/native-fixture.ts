@@ -654,7 +654,11 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const guardedMode=options.guardedTreeDelete?.mode??guardedInline;
   const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));
   const modeId=ownerConfig?.modeId??switchMode;
-  const activeInstructions=ownerConfig?planInstructions:offlineInstructions;
+  const activeInstructions=ownerConfig
+    ? options.extensions?.chatTools?.some(tool=>tool.acceptResult)
+      ? 'You are Tori. Respond concisely to the owner. Claim that an interactive card is shown only if a tool in this turn reports offered: true. If no card was offered, say the interactive card is unavailable and offer a plain-text alternative without claiming to show a card. If a card was offered, point to the card and do not invent or replace its options.'
+      : planInstructions
+    : offlineInstructions;
   const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
     ownerActorId:ownerId,sharedConversation:shared,...(ownerLocal||glmReview?{retainDisplayDiagnostics:true as const}:{}),dedicatedDeletionStartup:options.dedicatedDeletionStartup,...(options.guardedTreeDelete?{guardedBranchTreeReview:true as const}:{}),catalog:switchProof?{
       routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel,normalizeEndpoint})=>({id:routeId,models,label,probesWithModel,customEndpoint:!!normalizeEndpoint})):
