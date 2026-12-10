@@ -6,14 +6,48 @@ import {resolve} from 'node:path';
 import {createDisposableBranchTreeReviewDirectory,startDisposableBranchTreeReview} from '../../src/host/dedicated-branch-tree-launcher.ts';
 import {acceptReasoning,parseBrowserReasoning,reconcileReasoning} from '../../src/browser/reasoning-view.ts';
 const assetPath=resolve(process.argv[2]!);
+
+const fixture=process.argv[3]==='--provider-fixture';
+const originalFetch=globalThis.fetch;
+const fixturePiece='Tori test Thinking canary '.repeat(24);
+const fixtureFrames=48;
+if(fixture){
+  globalThis.fetch=async(input,init)=>{
+    const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url);
+    if(url.protocol==='http:'&&url.hostname==='127.0.0.1')return originalFetch(input,init);
+    assert.equal(url.href,'https://api.z.ai/api/coding/paas/v4/chat/completions');
+    const base={id:'tori-thinking-test',created:1,model:'glm-5.3-flash',object:'chat.completion.chunk'};
+    const providerFrames=[
+      ...Array.from({length:fixtureFrames},(_,i)=>({...base,choices:[{index:0,delta:{...(i===0?{role:'assistant'}:{}),reasoning_content:fixturePiece}}]})),
+      {...base,choices:[{index:0,delta:{content:'Generated test reply.'}}]},
+      {...base,choices:[{index:0,delta:{},finish_reason:'stop'}],usage:{prompt_tokens:5,completion_tokens:6,total_tokens:11}},
+    ];
+    let i=0, cancelled=false;
+    const encoder=new TextEncoder();
+    return new Response(new ReadableStream<Uint8Array>({
+      async pull(controller){
+        await new Promise(resolve=>setTimeout(resolve,14));
+        if(cancelled)return;
+        if(i===providerFrames.length){
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+          return;
+        }
+        controller.enqueue(encoder.encode('data: '+JSON.stringify(providerFrames[i++])+'\n\n'));
+      },
+      cancel(){cancelled=true;},
+    }),{headers:{'content-type':'text/event-stream'}});
+  };
+}
+
 const keyPath=process.env.TORI_REVIEW_DEV_KEY_FILE!;
-assert.ok(keyPath,'Use the approved local development credential file.');
+if(!fixture)assert.ok(keyPath,'Use the approved local development credential file.');
 const controller=new AbortController();
 const timer=setTimeout(()=>controller.abort(new Error('REVIEW_PROBE_TIMEOUT')),120_000);
 let ready;
 try{
   ready=await startDisposableBranchTreeReview(createDisposableBranchTreeReviewDirectory('glm-development'),assetPath,{
-    mode:'glm-development',async readDevelopmentCredential(){return (await readFile(keyPath,'utf8')).split(/\r?\n/,1)[0]!.trim();},
+    mode:'glm-development',async readDevelopmentCredential(){if(fixture)return 'not-a-real.fixture-key';return (await readFile(keyPath,'utf8')).split(/\r?\n/,1)[0]!.trim();},
   });
   const boot=await fetch(ready.host.server.bootstrapUrl,{redirect:'manual',signal:controller.signal});
   assert.equal(boot.status,303);
@@ -83,11 +117,18 @@ try{
       const matching=final.messages.filter((m:any)=>m.role==='assistant'&&m.replyToRun===id);
       assert.equal(matching.length,1);
       assert.ok(matching[0].text.trim());
+      if(fixture){
+        assert.equal(kept?.segment?.interrupted,undefined);
+        assert.equal(deltas,fixtureFrames);
+        assert.equal(units,fixtureFrames*fixturePiece.length);
+        assert.ok(units>16_384);
+        assert.ok(!JSON.stringify(final).includes(fixturePiece));
+      }
     }
     return {deltas,phase:final.run.phase,ended,units,outcome,retained:!!kept};
   }
   const normal=await run(false,'Compute 17 plus 26. Give only the number.');
   const stopped=await run(true,'Find and justify the minimum number of comparisons needed to find both the minimum and maximum of 37 distinct items, and then give a general proof for odd and even n.');
   await reader.cancel();
-  console.log(JSON.stringify({provider:'zai-coding-plan',model:'glm-5.3-flash',normal,stopped}));
-}finally{clearTimeout(timer);controller.abort();if(ready)await ready.close();}
+  console.log(JSON.stringify({provider:'zai-coding-plan',model:'glm-5.3-flash',mode:fixture?'provider-wire fixture':'live provider',normal,stopped}));
+}finally{clearTimeout(timer);controller.abort();try{if(ready)await ready.close();}finally{globalThis.fetch=originalFetch;}}
