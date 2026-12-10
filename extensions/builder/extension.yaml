@@ -1,0 +1,10 @@
+format: tori.extension@1
+id: tori.builder
+version: 1.0.0
+requires: {extensionApi: "^1.0", vict: "0.4.0-rc.1", renderer: "0.4.0-rc.1"}
+modules: [declarations/proposal.yaml]
+contributions:
+  - {kind: action, id: tori.builder.prepare, revision: "1", contract: "tori.builder.prepare.input@1", implementation: "tori.builder.native@1", effect: write, scope: workspace, module: declarations/proposal.yaml}
+  - {kind: capability, id: tori.builder.prepare.effect, revision: "1", contract: "tori.builder.prepare.input@1", implementation: "tori.builder.native@1", effect: write, scope: workspace, module: declarations/proposal.yaml}
+grants: [tori.builder.prepare]
+secretSlots: []

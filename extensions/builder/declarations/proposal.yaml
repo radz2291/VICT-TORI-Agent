@@ -1,0 +1,35 @@
+id: tori-builder
+actions:
+  - id: tori.builder.prepare
+    revision: "1"
+    kind: capability
+    capabilityId: tori.builder.prepare.effect
+    capabilityRevision: "1"
+    inputContractId: tori.builder.prepare.input
+    inputContractRevision: "1"
+    outputContractId: tori.builder.prepare.result
+    outputContractRevision: "1"
+workflows:
+  - id: tori.builder.prepare.workflow
+    revision: "1"
+    actionId: tori.builder.prepare
+    agent:
+      id: tori
+      revision: "1"
+    graph:
+      id: tori.builder.prepare.workflow
+      entry: record
+      nodes:
+        - id: record
+          capability: tori.builder.prepare.effect
+      edges: []
+contractRefs:
+  - id: tori.builder.prepare.input
+    revision: "1"
+  - id: tori.builder.prepare.result
+    revision: "1"
+capabilityRefs:
+  - id: tori.builder.prepare.effect
+    revision: "1"
+purposes:
+  action:tori.builder.prepare: Prepare a checked candidate without release selection authority.
