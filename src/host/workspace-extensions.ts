@@ -2,7 +2,7 @@ import type {ApplicationPlan, NativeActionResult, NativeSelectedApplicationAssem
 import {loadExtensionPackage,type ResolvedExtensionCandidate} from '../extensions/index.ts';
 import {sameExtensionActivation,validExtensionKey,type ExtensionActivation,type ExtensionLifecycle,type ExtensionSurfaceResponse,
   type ExtensionSurfaceRequest,type TrustedWorkspaceExtension,type WorkspaceExtensionHost,type WorkspaceExtensionRuntime,
-  type WorkspaceExtensionSurface,type WorkspaceExtensionMount,type WorkspaceExtensionReference,type NativeFormSurfaceView} from '../extensions/ui-contract.ts';
+  type WorkspaceExtensionSurface,type WorkspaceExtensionMount,type WorkspaceExtensionReference,type NativeFormSurfaceView,type NativeFormProjection} from '../extensions/ui-contract.ts';
 import type {Stage02Selection,SelectedStage02Package} from './stage02-environment.ts';
 
 type CoreContext=Omit<WorkspaceExtensionHost,'extensionId'|'lifecycle'|'current'|'readDocument'|'startAgentTurn'>;
@@ -67,6 +67,32 @@ export async function openWorkspaceExtensions(options:Options){
     return {view,actionId:action.id,generation:mounted.generation};
   }
   const opened=new Map<string,WorkspaceExtensionRuntime>();
+  // A trusted extension still supplies only text projected onto its declared columns.
+  // Unknown fields never enter the response, and cursor faults are explicit.
+  function sanitizeProjection(page:NativeFormProjection):NativeFormProjection|undefined {
+    const keys=new Set<string>(),ids=new Set<string>();
+    if(!Array.isArray(page.columns)||!page.columns.length||!Array.isArray(page.rows)||
+      (page.nextCursor!==null&&(!validCursor(page.nextCursor)||!page.rows.length)))return;
+    for(const col of page.columns){
+      if(!col||!validExtensionKey(col.key)||typeof col.label!=='string'||!col.label.trim()||keys.has(col.key))return;
+      keys.add(col.key);
+    }
+    if(page.groupBy!==undefined&&!keys.has(page.groupBy))return;
+    if(page.summary!==undefined&&(!Array.isArray(page.summary)||page.summary.some(
+      item=>!item||typeof item.label!=='string'||!item.label.trim()||typeof item.value!=='string')))return;
+    const rows:NativeFormProjection['rows'][number][]=[];
+    for(const row of page.rows){
+      if(!row||!validExtensionKey(row.id)||ids.has(row.id)||!row.fields||Array.isArray(row.fields)||typeof row.fields!=='object')return;
+      ids.add(row.id);
+      if(Object.keys(row.fields).some(key=>!keys.has(key)||typeof row.fields[key]!=='string'))return;
+      if(page.groupBy!==undefined&&(!Object.hasOwn(row.fields,page.groupBy)||!row.fields[page.groupBy]?.trim()))return;
+      rows.push({id:row.id,fields:Object.fromEntries(Object.entries(row.fields))});
+    }
+    return {columns:page.columns.map(({key,label})=>({key,label})),rows,nextCursor:page.nextCursor,
+      ...(page.groupBy===undefined?{}:{groupBy:page.groupBy}),
+      ...(page.summary===undefined?{}:{summary:page.summary.map(({label,value})=>({label,value}))})};
+  }
+  const validCursor=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=2048;
   type Lease={activation:ExtensionActivation;mounted:WorkspaceExtensionMount;current:WorkspaceExtensionMount};
   const leases=new Map<string,Lease>();
   function capture(extensionId:string):ExtensionActivation|undefined{
@@ -208,10 +234,27 @@ export async function openWorkspaceExtensions(options:Options){
         if(binding.occurrence!==activation.selectionOccurrence||binding.epoch!==activation.epoch)return stale;
         if(request.method==='POST'&&(!expected||!sameExtensionActivation(activation,expected)))return stale;
         if(registration.nativeForm){
-          if(request.tail!==''||request.query.size)return denied;
+          if(request.tail!==''||(request.method==='POST'&&request.query.size))return denied;
           const form=formView(activation,surfaceId);
           if(!form)return denied;
-          if(request.method==='GET')return {status:200,body:{activation,nativeForm:form.view}};
+          if(request.method==='GET'){
+            const cursors=request.query.getAll('cursor');
+            if(request.query.size!==cursors.length||cursors.length>1||(cursors.length===1&&!validCursor(cursors[0])))return denied;
+            if(!registration.nativeForm.readProjection){
+              if(cursors.length)return denied;
+              return {status:200,body:{activation,nativeForm:form.view}};
+            }
+            const cursor=cursors[0];
+            let projection:NativeFormProjection|undefined;
+            try {
+              const page=await registration.nativeForm.readProjection({activation,sessionId,...(cursor===undefined?{}:{cursor})});
+              if(page)projection=sanitizeProjection(page);
+            } catch {return denied;}
+            if(!projection||(cursor!==undefined&&projection.nextCursor===cursor)||!await lifecycle.authorizes(activation)||
+              !await options.authorizeSession(options.ownerActorId,options.workspaceId,sessionId)||
+              !lifecycle.isCurrent(activation)||formView(activation,surfaceId)?.generation!==form.generation)return denied;
+            return {status:200,body:{activation,nativeForm:form.view,projection}};
+          }
           const command=request.command;
           if(!command||typeof command!=='object'||Array.isArray(command))return denied;
           const input=command as Record<string,unknown>;

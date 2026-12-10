@@ -30,6 +30,14 @@ export type ExtensionSurfaceResponse=Readonly<{status:number;body:unknown}>;
 export type NativeFormSurfaceView=Readonly<{
   path:string;plan:Pick<ApplicationPlan,'applicationId'|'applicationRevision'|'applicationVersion'|'routes'|'screens'|'views'|'forms'|'actions'|'components'|'manifest'>;
 }>;
+export type NativeFormProjection=Readonly<{
+  columns:readonly Readonly<{key:string;label:string}>[];
+  rows:readonly Readonly<{id:string;fields:Readonly<Record<string,string>>}>[];
+  nextCursor:string|null;
+  groupBy?:string;
+  summary?:readonly Readonly<{label:string;value:string}>[];
+}>;
+export type NativeFormProjectionRequest=Readonly<{activation:ExtensionActivation;sessionId:string;cursor?:string}>;
 export type NativeFormSubmission=Readonly<{
   activation:ExtensionActivation; sessionId:string; actionId:string; requestId:string; input:unknown;
   /** Bound by the host to this selected route/action and lease; no caller-supplied action or grant. */
@@ -37,7 +45,7 @@ export type NativeFormSubmission=Readonly<{
 }>;
 export type RegisteredExtensionSurface=Readonly<{id:string;revision:string;title:string}> & (
   Readonly<{handle(request:ExtensionSurfaceRequest):Promise<ExtensionSurfaceResponse>|ExtensionSurfaceResponse;nativeForm?:never}> |
-  Readonly<{nativeForm:{submit(request:NativeFormSubmission):Promise<NativeActionResult>};handle?:never}>
+  Readonly<{nativeForm:{submit(request:NativeFormSubmission):Promise<NativeActionResult>;readProjection?(request:NativeFormProjectionRequest):Promise<NativeFormProjection|undefined>};handle?:never}>
 );
 export interface WorkspaceExtensionHost {
   readonly extensionId:string;
