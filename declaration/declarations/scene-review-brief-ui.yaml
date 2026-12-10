@@ -114,7 +114,7 @@ documents:
         classes: [tori-brief-history]
         attributes:
           aria-label: Revision history
-        children: [brief-versions, brief-version-heading, brief-version-content, brief-use-latest]
+        children: [brief-versions, brief-version-heading, brief-version-content]
       brief-versions:
         id: brief-versions
         kind: component
@@ -164,31 +164,6 @@ documents:
           expression:
             type: ref
             path: view.toriBriefSelectedContent
-      brief-use-latest:
-        id: brief-use-latest
-        kind: conditional
-        branches:
-          - when: can-use-latest
-            children: [brief-use-latest-button]
-      brief-use-latest-button:
-        id: brief-use-latest-button
-        kind: component
-        definitionId: vict.catalog.button
-        revision: "1"
-        props:
-          label:
-            type: literal
-            value: Use reviewed revision as base
-          disabled:
-            type: ref
-            path: state.actionsDisabled
-        outputs:
-          press:
-            setState:
-              key: useReviewedBase
-              value:
-                type: literal
-                value: true
       brief-observe:
         id: brief-observe
         kind: component
@@ -236,21 +211,7 @@ documents:
         key: saveDisabled
         type: boolean
         initial: true
-      rebaseVisible:
-        key: rebaseVisible
-        type: boolean
-        initial: false
-      useReviewedBase:
-        key: useReviewedBase
-        type: boolean
-        initial: false
-    conditions:
-      can-use-latest:
-        id: can-use-latest
-        kind: localState
-        when:
-          type: ref
-          path: state.rebaseVisible
+    conditions: {}
     componentDefinitions: {}
     styleSources: {}
     tokens: {}
