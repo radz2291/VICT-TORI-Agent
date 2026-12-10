@@ -1,6 +1,6 @@
 # Stage 03 — Scene Review
 
-Status: approved demo, implementation and qualification pending. This execution brief implements Master Specification §5 and Stage 03, not a replacement for those contracts.
+Status: implementation and scoped Linux/Windows qualification complete; awaiting release review. See the [verification record](../evidence/03/qualification.md) for proof and the broad Windows regression limitation. This execution brief implements Master Specification §5 and Stage 03, not a replacement for those contracts.
 
 ## What Radzi should be able to do
 
