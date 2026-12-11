@@ -27,7 +27,10 @@ The supervisor verifies the exact Job, low integrity, exact fresh profile SID, z
 - **Independent review.** A separate reviewer ran the four native worker tests at `81ffce75ccc9fab07ea63c940da7535e11a0d1b3` (4/4) and reviewed the final delta at [e7c74c1](https://github.com/radz2291/VICT-TORI-Agent/commit/e7c74c1941af3656a727b93748b83d79831babcb). The reviewer verified the preview-scope test and reproduced 200 Close, a fired scope AbortSignal and 409 for the held submit in a synthetic concurrency check. The stock browser walkthrough covered Close and replay. It did not time Close against an active native guest. The final delta threads the host's abort signal through detached dispatch, the worker and the broker. It also keeps the launcher available if Stop invalidates a pending synthetic approval.
 - **Handoff.** The finished app opened at its clean local address in a Chrome Guest window with the full prompt ready to send. The Codex in-app browser was unavailable to the Windows tool session. The walkthrough uses fictional data and the deterministic provider. Owner acceptance, Linux rerun of the refactored transport, and deployment remain outside this evidence.
 
+An additional headless Chrome run drove the same full prompt and stock form against a separate instance of the standalone Windows launcher. The launcher provided the exact synthetic write approval, the browser completed its explicit disposable Settings decision, and the stop-file shutdown removed the private ready file.
+
 ## Reproduce from an isolated checkout
+
 
 Install the locked packages with `npm ci` and build assets with `npm run build`. Use the official Wasmtime Windows x64 ZIP and QuickJS-NG WASI module above. Set `TORI_BUILDER_PROOF_CHROMIUM` and use a Python environment containing Playwright 1.56.0 for the browser drives.
 
