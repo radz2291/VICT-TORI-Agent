@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
+import {mkdtempSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -111,5 +112,5 @@ test('actual Tori selected mount: stage, owner approve, form write, disable/reop
     assert.equal((await row())?.state,undefined);
     assert.equal((await request(stage04OwnerReviewEndpoint,decision)).status,200);
     assert.equal((await latest()).length,3);assert.equal(count(),1);
-  }finally{await app?.close();vaultKey.fill(0);rmSync(directory,{recursive:true,force:true});}
+  }finally{await app?.close();vaultKey.fill(0);await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
 });

@@ -32,6 +32,7 @@ export async function runLinuxWorker({payload, policy, signal, directory}) {
     ...libraryMounts, '--ro-bind', policy.node.path, '/runtime/node',
     '--ro-bind', resolve(directory, 'entry.mjs'), '/runtime/entry.mjs',
     '--ro-bind', resolve(directory, 'program.mjs'), '/runtime/program.mjs',
+    '--ro-bind', resolve(directory, 'rules.mjs'), '/runtime/rules.mjs',
     '--dir', '/work', '--remount-ro', '/', '--chdir', '/work',
     '/runtime/node', '--jitless', '--max-old-space-size=' + policy.heapMiB, '/runtime/entry.mjs'];
   return await new Promise((resolvePromise, reject) => {

@@ -1,5 +1,6 @@
 import {randomBytes} from 'node:crypto';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {isAbsolute,join} from 'node:path';
 import {OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER} from '@victframework/mastra';
@@ -24,7 +25,7 @@ type Options=Readonly<{
   interactivePreviewValidityMs?:number;
   qualifyForOwnerReview:(evidence:Readonly<BuilderCandidate & {extensionId:string;requestedGrants:readonly string[];
     detachedEvidenceDigest:string}>)=>boolean|Promise<boolean>;
-  offlineChat:Readonly<{prompt:string;args:Record<string,unknown>}>;
+  offlineChat:Readonly<{prompt:string;args:Record<string,unknown>;reply?:string}>;
   syntheticChatWriteOperator:SyntheticChatWriteOperator;
 }>;
 const route:Policies['allowedRoute']=r=>r.routeId==='stage02-generated-preview'&&r.providerId===OFFLINE_MODEL_PROVIDER&&r.modelId===OFFLINE_MODEL_ID;
@@ -56,7 +57,7 @@ export async function startStage04BuilderWorkspace(options:Options){
   async function close(){
     if(closing)return;closing=true;
     try{await trials.close();await app?.close();}
-    finally{rmSync(directory,{recursive:true,force:true,maxRetries:5,retryDelay:50});}
+    finally{await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
   }
   try{
     const builder=openBuilder({workerPolicy:options.workerPolicy,authorPolicy:options.authorPolicy,

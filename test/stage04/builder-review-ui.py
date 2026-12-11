@@ -39,7 +39,9 @@ with sync_playwright() as pw:
     pane = page.get_by_role("region", name="Interactive isolated form")
     expect(pane).to_be_visible()
     pane.get_by_label("Practice date", exact=False).fill("2026-11-18")
-    pane.get_by_label("Lesson", exact=False).fill("This fictional note must never be installed.")
+    pane.get_by_label("What I practiced", exact=False).fill("Timed a locked-off reveal.")
+    pane.get_by_label("What worked", exact=False).fill("A longer hold clarified the reveal.")
+    pane.get_by_label("Why it worked", exact=False).fill("There was time to notice the change in the frame.")
     pane.get_by_label("Next experiment", exact=False).fill("Test a new angle.")
     with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as saved:
         pane.get_by_test_id("form-submit").press("Enter")
@@ -64,7 +66,7 @@ with sync_playwright() as pw:
     with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as restarted:
         page.get_by_role("button", name="Try form", exact=True).press("Enter")
     assert restarted.value.json()["previewId"] != activate
-    expect(page.get_by_role("region", name="Interactive isolated form").get_by_label("Lesson", exact=False)).to_have_value("")
+    expect(page.get_by_role("region", name="Interactive isolated form").get_by_label("What worked", exact=False)).to_have_value("")
     review_link = page.get_by_role("link", name="Open installation review in Settings", exact=True)
     expect(review_link).to_be_visible(timeout=15000)
     assert review_link.get_attribute("href") == "#extensions-review/" + projection["reviewId"]

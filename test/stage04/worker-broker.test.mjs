@@ -103,7 +103,7 @@ test('unchanged launcher contains a test-only interpreter and rejects its forged
     writeFileSync(canary,'fictional adjacent data');
     const {mkdirSync}=await import('node:fs');
     mkdirSync(join(dir,'backends'));
-    for (const file of ['isolate.mjs','program.mjs','backends/linux.mjs']) {
+    for (const file of ['isolate.mjs','program.mjs','rules.mjs','backends/linux.mjs','backends/windows.mjs','backends/windows-guest.mjs']) {
       copyFileSync(new URL('../../src/stage04/worker/'+file,import.meta.url),join(dir,file));
     }
     writeFileSync(join(dir,'entry.mjs'),`

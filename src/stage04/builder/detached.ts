@@ -1,5 +1,6 @@
 import {randomBytes,randomUUID} from 'node:crypto';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {startStage02Preview} from '../../host/stage02-preview.ts';
@@ -23,7 +24,7 @@ export async function openDetachedForm(packet:any,options:Dependency,signal:Abor
   signal.addEventListener('abort',cancel,{once:true});
   async function close(){
     if(closed)return;closed=true;abort.abort();signal.removeEventListener('abort',cancel);
-    try{await preview?.close();}finally{rmSync(directory,{recursive:true,force:true,maxRetries:5,retryDelay:50});}
+    try{await preview?.close();}finally{await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
   }
   try{
     const files=materializeCandidate(packet,directory),id=files.snapshot.manifest.id,n=names(id);
