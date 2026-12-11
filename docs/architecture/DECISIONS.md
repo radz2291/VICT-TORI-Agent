@@ -22,3 +22,7 @@ When a decision changes, add a dated entry with the owner or evidence basis, the
 On 7 December, after Stage 00 acceptance, the owner required every stage to audit its effective limits. The pinned VICT turn command rejects input over 8,000 UTF-16 code units. Legacy generation and execution contracts have fixed ranges, and the existing cancellation-only mode bypasses step and tool counts. [Limits audit](../evidence/01/limits-audit.md)
 
 Use cancellation-only execution by default, provide optional explicit budgets and remove arbitrary ceilings from Tori's installed paths. Amend VICT where the contract belongs to it. Classify remaining limits and preserve full accepted content. A10 and the shared gate apply from Stage 01. [Governing rule](MASTER-SPEC.md#limits-and-data-integrity)
+
+## D12 · Confined Windows transport for Stage 04
+
+On 11 December 2026, the native MyTingkap proof reproduced Node's failure to start under the required capability-free LPAC. Use a Windows Job and LPAC to host the pinned QuickJS WASI guest inside the Wasmtime Pulley interpreter. Keep the same declared program semantics, host-side attestations, typed broker and exact VICT release authority. Secure the guest with no filesystem or network grants and an explicit resource budget. This decision covers the isolated Windows preview. [Worker evidence and bounds](../evidence/04/mytingkap-native-preview.md)

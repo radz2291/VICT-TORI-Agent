@@ -101,7 +101,9 @@ test('unchanged launcher contains a test-only interpreter and rejects its forged
   await new Promise(done=>server.listen(0,'127.0.0.1',done));
   try {
     writeFileSync(canary,'fictional adjacent data');
-    for (const file of ['isolate.mjs','program.mjs']) {
+    const {mkdirSync}=await import('node:fs');
+    mkdirSync(join(dir,'backends'));
+    for (const file of ['isolate.mjs','program.mjs','rules.mjs','backends/linux.mjs','backends/windows.mjs','backends/windows-guest.mjs']) {
       copyFileSync(new URL('../../src/stage04/worker/'+file,import.meta.url),join(dir,file));
     }
     writeFileSync(join(dir,'entry.mjs'),`
@@ -127,6 +129,10 @@ test('unchanged launcher contains a test-only interpreter and rejects its forged
     process.env.TORI_WORKER_SYNTHETIC='fictional environment canary';
     const result=await alternate({program,inputs,policy});
     assert.equal(result.inputDigest,digest(inputs));
+    const broker=new Stage04WorkerBroker(':memory:');
+    try {
+      assert.throws(()=>broker.commitStage04Intent({invocation:bound(),result,authorize:allow}),{code:'DENIED'});
+    } finally {broker.close();}
     writeFileSync(join(dir,'entry.mjs'),`
       process.stdin.resume();
       process.stdin.on('end',()=>process.stdout.write(JSON.stringify({
@@ -134,6 +140,15 @@ test('unchanged launcher contains a test-only interpreter and rejects its forged
       })));
     `);
     await assert.rejects(alternate({program,inputs,policy}),{code:'WORKER_PROTOCOL'});
+    const assertOutput = async (body, expected, budget={})=>{
+      writeFileSync(join(dir,'entry.mjs'), `process.stdin.resume();process.stdin.on('end',()=>{${body}});`);
+      await assert.rejects(alternate({program,inputs,policy:{...policy,...budget}}),{code:expected});
+    };
+    await assertOutput("process.stdout.write(Buffer.from([0xff]));", 'WORKER_PROTOCOL');
+    await assertOutput("process.stdout.write('[]{}');", 'WORKER_PROTOCOL');
+    await assertOutput("process.stdout.write('x'.repeat(320000));", 'WORKER_BUDGET');
+    await assertOutput("process.exit(3);", 'ISOLATION_UNAVAILABLE');
+    await assertOutput("setInterval(()=>{},1000);", 'WORKER_BUDGET',{wallMs:150});
   } finally {
     await new Promise(done=>server.close(done));
     delete process.env.TORI_WORKER_SYNTHETIC;

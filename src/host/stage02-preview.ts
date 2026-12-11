@@ -52,7 +52,7 @@ type GuardedComposition=Readonly<{
 }>;
 type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarded?:GuardedComposition;
   workspaceExtensions?:readonly TrustedWorkspaceExtension[];
-  generatedChatCard?:Readonly<{actionId:string;fixtureToolInput?:Readonly<{prompt:string;args:Record<string,unknown>}>;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>;
+  generatedChatCard?:Readonly<{actionId:string;fixtureToolInput?:Readonly<{prompt:string;args:Record<string,unknown>;reply?:string}>;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>;
   generatedExtensionModel?:Readonly<{text:string;beforeStream?:(signal:AbortSignal|undefined)=>Promise<void>}>;
   bootstrapGeneratedExtensions?:readonly string[];
   /** In-process synthetic operator, not an HTTP option. */
@@ -580,7 +580,7 @@ export function generatedStage02ModelAdapter(credential='generated-stage02-only'
   beforeToolContinuation?:(signal:AbortSignal|undefined)=>Promise<void>,
   extensionDraft?:Readonly<{isActive:()=>boolean;text:string;beforeStream?:(signal:AbortSignal|undefined)=>Promise<void>}>,
 
-  chatCard?:Readonly<{actionId:string;fixtureToolInput?:Readonly<{prompt:string;args:Record<string,unknown>}>;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>){
+  chatCard?:Readonly<{actionId:string;fixtureToolInput?:Readonly<{prompt:string;args:Record<string,unknown>;reply?:string}>;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>){
   return {
     routeId,providerId:OFFLINE_MODEL_PROVIDER,...(routeId===previewRouteId?{label:'Generated preview'}:{}),models:[{id:OFFLINE_MODEL_ID}],
     async probe(_model:string,secret:string){return secret===credential?'passed' as const:'invalid-credential' as const;},
@@ -593,7 +593,7 @@ export function generatedStage02ModelAdapter(credential='generated-stage02-only'
       const chatCardTool=chatCardToolName?createDeterministicOfflineModel({
         script:new Proxy(Object.create(null),{get:()=>({
           kind:'tool-call',toolName:chatCardToolName,args:chatCard?.fixtureToolInput?.args??{note:'A lantern lights an empty pier.'},
-          thenText:'The fictional scene review is ready. We can discuss the composition here.',
+          thenText:chatCard?.fixtureToolInput?.reply??'The fictional scene review is ready. We can discuss the composition here.',
         })}),
       }):undefined;
       const ordinary=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>

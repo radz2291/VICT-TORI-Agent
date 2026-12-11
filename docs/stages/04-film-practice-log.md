@@ -1,6 +1,6 @@
 # Stage 04 — Self-evolution with Film Practice Log
 
-**Status:** Owner selected Film Practice Log as the reference feature. Owner also requires a Stage 4 live-provider qualification check and real installed extensions for all feature-level acceptance demonstrations. This is the planning handoff, not an implementation, activation, deployment, or signed-off stage.
+**Status:** Owner selected Film Practice Log as the reference feature. Owner also requires a Stage 4 live-provider qualification check and real installed extensions for all feature-level acceptance demonstrations. See the MyTingkap preview handoff below for the current implementation and review boundary.
 
 **Baseline:** [merged Stage 3](https://github.com/radz2291/VICT-TORI-Agent/commit/774cb6d450dc18925ce76427e289c49d07be0798); recheck remote main and load [AGENTS.md](../../AGENTS.md), [master specification §7](../architecture/MASTER-SPEC.md#7-how-tori-changes-itself), [A8](../architecture/MASTER-SPEC.md#8-vict-amendments-and-limits), the [Foundry stage gate](../architecture/FOUNDRY-STAGE-GATE.md), and [Tori's extension-builder skill](../../.agents/skills/tori-extension-builder/SKILL.md). The Decision Log example's technical requirements carry over; only the product being built changes. Use [VICT App Foundry at the current pinned baseline](https://github.com/radz2291/vict-02/tree/4bfac02691539cb9f02aef3b7753a1030e99b2cf/.agents/skills/vict-app-foundry) with the exact 19 archived packages/lock; qualify any pin changes separately.
 
@@ -23,3 +23,7 @@
 ## Tracking and delivery
 
 Rolladice Work **TORIS4** holds the shared Foundry standard and worker tickets. The Codex lead owns baseline, integration and evidence, delegates disjoint work, posts updates on the project, and stops at review or at a demonstrated unsupported boundary. GitHub is canonical for declarations, code, stage state and receipts; workers link their exact candidate revisions. Do not start Stage 5 or merge/deploy from this planning handoff.
+
+## MyTingkap preview handoff · 11 December 2026 MYT
+
+The native Windows **Build → saved candidate → Try form** preview is ready for owner review on `codex/stage04-mytingkap-native-preview`. [Reviewed implementation](https://github.com/radz2291/VICT-TORI-Agent/commit/e7c74c1941af3656a727b93748b83d79831babcb) · [Windows evidence](../evidence/04/mytingkap-native-preview.md). The detached form, scope refusals, native Settings decision and recovery checks passed with synthetic data. The owner opened the review gate by requesting a working preview. Owner acceptance and release decisions remain open.

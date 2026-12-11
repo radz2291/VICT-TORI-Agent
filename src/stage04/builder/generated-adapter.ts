@@ -21,6 +21,7 @@ const epoch=(a:ExtensionActivation)=>JSON.stringify([a.releaseVersion,a.selectio
 export function createDeclarativeExtension(options:Readonly<{
   packet:Parameters<typeof verifyPacket>[0];materialized:ReturnType<typeof materializeCandidate>;
   workerPolicy:Parameters<typeof runStage04Worker>[0]['policy'];
+  formSignal?:AbortSignal;
   /** Separate trusted approval callback, always checked before effects; not the requested grants list. */
   hasGrant:(args:{actorId:string;workspaceId:string;grant:string;activation:ExtensionActivation})=>boolean;
   allowedRoute?:NativeWorkspaceChatTool['modelRouteSupported'];
@@ -129,7 +130,7 @@ export function createDeclarativeExtension(options:Readonly<{
           const p=input.parse(request.input);
           if(!p.ok)return {ok:false,code:'NATIVE_CONTRACT_REJECTED',message:'Check the required fields.'};
           const scope:Scope=Object.freeze({source:{kind:'form' as const,request},activation:request.activation,input:p.value,
-            sessionId:request.sessionId,operationId:'form:'+request.requestId});
+            sessionId:request.sessionId,operationId:'form:'+request.requestId,signal:options.formSignal});
           if(!await authorized(scope))return denied;
           return scopes.run(scope,()=>request.dispatch(scope));
         }}}],
