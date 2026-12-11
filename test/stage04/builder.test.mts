@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
+import {mkdtempSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -16,9 +17,11 @@ import {createDeclarativeExtension} from '../../src/stage04/builder/generated-ad
 import {names} from '../../src/stage04/builder/author.mjs';
 import {canonical} from '../../src/stage04/worker/program.mjs';
 import {type SyntheticChatWriteOperator} from '../../src/host/stage04-chat-write.ts';
+import {readWindowsWorkerPolicy} from '../../src/stage04/worker/windows-helper/policy.mjs';
 const pin=(path:string)=>({path,digest:'sha256:'+createHash('sha256').update(readFileSync(path)).digest('hex')});
 const bin=(name:string)=>pin(execFileSync('which',[name],{encoding:'utf8'}).trim());
-const workerPolicy={unshare:bin('unshare'),bwrap:bin('bwrap'),prlimit:bin('prlimit'),node:pin(process.execPath),
+const workerPolicy = () => process.platform === 'win32' ?
+  readWindowsWorkerPolicy(process.env.TORI_STAGE04_WINDOWS_WORKER) : {unshare:bin('unshare'),bwrap:bin('bwrap'),prlimit:bin('prlimit'),node:pin(process.execPath),
   libraries:[...new Set(execFileSync('ldd',[process.execPath],{encoding:'utf8'}).match(/\/lib(?:64)?\/[^\s]+/gu))].map(pin),
   cpuSeconds:3,addressBytes:1073741824,openFiles:64,wallMs:8000,heapMiB:64,messageBytes:262144};
 const packageSetDigest=JSON.parse(execFileSync(process.execPath,['scripts/verify-stage02-package-pins.mjs','vendor/stage02/manifest.json','package-lock.json'],{encoding:'utf8'})).packageSetDigest;
@@ -66,7 +69,7 @@ test('native Playbook and Scaffold author different real modules for different b
 });
 
 test('ordinary chat builds and seals an uninstalled extension; its exact detached stock form records under broker scope',
-  {timeout:60000},async()=>{
+  {timeout:60000,skip:process.platform==='win32'&&!process.env.TORI_STAGE04_WINDOWS_WORKER},async()=>{
   const directory=mkdtempSync(join(tmpdir(),'tori-stage04-builder-'));
   const previewDir=mkdtempSync(join(tmpdir(),'tori-stage04-detached-'));
   let decide:Parameters<SyntheticChatWriteOperator['bind']>[0]|undefined;
@@ -76,7 +79,7 @@ test('ordinary chat builds and seals an uninstalled extension; its exact detache
     generatedChatCard:{actionId,fixtureToolInput:{prompt,args:brief}},
     syntheticChatWriteOperator:{bind(next:NonNullable<typeof decide>){decide=next;}}};
   try{
-    app=await startStage02Preview({...initial,workspaceExtensions:[openBuilder({workerPolicy,authorPolicy,packageSetDigest,
+    app=await startStage02Preview({...initial,workspaceExtensions:[openBuilder({workerPolicy:workerPolicy(),authorPolicy,packageSetDigest,
       allowedRoute:supported,onReceipt:r=>receipts.push(r)})]});
     const api=await apiPort(app);
     async function mutate(cmd:object){return api.send(settings,{...cmd,expectedRevision:(await api.send(settings)).revision});}
@@ -120,7 +123,7 @@ test('ordinary chat builds and seals an uninstalled extension; its exact detache
       // Detached preview authorizes a fictional save only in this private, disposable store.
       // It does not add an owner release grant or select the serving Tori release.
       const simulatedPreviewGrant=n.action;
-      const extension=createDeclarativeExtension({packet,materialized:definition,workerPolicy,
+      const extension=createDeclarativeExtension({packet,materialized:definition,workerPolicy:workerPolicy(),
         hasGrant:check=>check.grant===simulatedPreviewGrant,history:{pageSize:1,canRead:b=>b.extensionId===definition.snapshot.manifest.id&&b.resource===n.artifact},onRecord:r=>records.push(r)});
       detached=await startStage02Preview({directory:previewDir,assetsDir,vaultKey:new Uint8Array(32).fill(19),
         workspaceExtensions:[extension]});
@@ -147,6 +150,6 @@ test('ordinary chat builds and seals an uninstalled extension; its exact detache
       assert.ok(records[0].runId&&records[0].recordId);
       assert.doesNotMatch(JSON.stringify(await api.send(settings)),/film-practice-log/i);
     }finally{await detached?.close();definition.remove();}
-  }finally{await app?.close();rmSync(directory,{recursive:true,force:true,maxRetries:5,retryDelay:50});
-    rmSync(previewDir,{recursive:true,force:true,maxRetries:5,retryDelay:50});}
+  }finally{await app?.close();await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});
+    await rm(previewDir,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
 });

@@ -39,7 +39,11 @@ try{
       // Exercise the native write decision for this fixture only. Settings
       // approval for the candidate is a separate owner action in the browser.
       if(decide&&a.capabilityId===actionId&&a.effect==='write'){
-        await decide({approvalId:a.approvalId,invocationId:a.invocationId,turnId:a.turnId,argDigest:a.argDigest,decision:'approved'});
+        try {
+          await decide({approvalId:a.approvalId,invocationId:a.invocationId,turnId:a.turnId,argDigest:a.argDigest,decision:'approved'});
+        } catch (error) {
+          if(!(error instanceof Error)||error.message!=='TORI_SYNTHETIC_WRITE_DECISION_DENIED')throw error;
+        }
       }
     }
     await sleep(200);

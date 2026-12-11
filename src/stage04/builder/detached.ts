@@ -31,7 +31,7 @@ export async function openDetachedForm(packet:any,options:Dependency,signal:Abor
     const records:{runId:string;recordId:string}[]=[];
     // Trusted synthetic permission in the fresh detached process only. The
     // normal host, review caller and generated package never receive it.
-    const definition=createDeclarativeExtension({packet,materialized:files,workerPolicy:options.workerPolicy,
+    const definition=createDeclarativeExtension({packet,materialized:files,workerPolicy:options.workerPolicy,formSignal:abort.signal,
       hasGrant:req=>req.activation.extensionId===id&&req.grant===n.action,onRecord:r=>records.push(r)});
     preview=await startStage02Preview({directory,assetsDir:options.assetsDir,vaultKey:randomBytes(32),
       workspaceExtensions:[definition],bootstrapGeneratedExtensions:[id]});
