@@ -4,6 +4,10 @@
 
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
+
+## Stage 04 · Native Windows preview ready for review
+
+The Film Practice Log preview passed on MyTingkap using the installed Builder and typed broker with a deterministic model. Its [candidate](https://github.com/radz2291/VICT-TORI-Agent/commit/e7c74c1941af3656a727b93748b83d79831babcb), [native Windows evidence](docs/evidence/04/mytingkap-native-preview.md), and [stage handoff](docs/stages/04-film-practice-log.md#mytingkap-preview-handoff--11-december-2026-myt) document the tested scope. The current authorized boundary is the disposable owner walkthrough and review. Stage acceptance, merge and deployment remain open.
 ## Verified baseline
 
 - The [complete accepted investigation](docs/architecture/MASTRA-VICT-INVESTIGATION.md) is preserved. Its seven installed synthetic probes passed again against eight matching VICT package archives.
@@ -49,4 +53,4 @@ The owner resumed Stage 01 after the evidence audit. Keep the new clean consumer
 
 ### Stage 03 owner acceptance
 
-All 11 Stage 03 tickets are Done in Rolladice Work, including TORIS3-006 after the [independent Foundry rerun and bounded whole-app audit](docs/evidence/03/foundry-rerun-restored-ui.md). The reviewed candidate preserves chat data across extension disable/enable and includes the scene note and layout repairs. Full App Map coverage remains outside this closure. On owner approval, GitHub `main` advanced from `80ca48d19df9e7d7641ae8f6e8fbd907f7355766` to the reviewed Stage 03 release `68acb719f6f4e91aa3968a85ce99fea9c53145c2` by fast-forward. Verified on GitHub. This is a source merge, not a deployment or an owner-workspace activation. Stage 04 has not started.
+All 11 Stage 03 tickets are Done in Rolladice Work, including TORIS3-006 after the [independent Foundry rerun and bounded whole-app audit](docs/evidence/03/foundry-rerun-restored-ui.md). The reviewed candidate preserves chat data across extension disable/enable and includes the scene note and layout repairs. Full App Map coverage remains outside this closure. On owner approval, GitHub `main` advanced from `80ca48d19df9e7d7641ae8f6e8fbd907f7355766` to the reviewed Stage 03 release `68acb719f6f4e91aa3968a85ce99fea9c53145c2` by fast-forward. Verified on GitHub. This is a source merge, not a deployment or an owner-workspace activation.
