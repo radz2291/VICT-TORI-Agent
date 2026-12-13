@@ -59,3 +59,5 @@ The next review candidate assembles the ordinary Stage 0–3 workspace and Stage
 ### Owner provider check
 
 The integrated workspace has the owner-configured GLM route enabled. The ordinary live reply and fresh Daily Reset request failed before any tool invocation. A separate deterministic integrated fixture completed the supported Daily Reset dated log, including explicit preparation approval, Save and history. The app is open at Models & providers. [Observed provider result, morning steps and relaunch](../evidence/04/integrated-owner-review.md#morning-handoff--13-december-2026-myt).
+
+The controlled Windows comparison reproduced the same successful reply, rejected request and stream failure states in both launchers. The integrated launcher also processed a scripted GLM tool response through explicit Builder preparation, Preview, Try form and isolated history. Live integrated chat and Build remain open. [Paired provider comparison](../evidence/04/integrated-glm-route-comparison.md).
