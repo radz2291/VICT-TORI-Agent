@@ -359,7 +359,9 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       }
       workspace=next;activeSelection=selection;installed=enabled;
       await extensionUi.reconcile();
+      const qualification=input.stage04LiveQualification;
       await portSwitch.switchTo(createWorkspacePorts(next,{qualificationMode:live?'development-glm':'synthetic',installedConversation:next.installedConversation,
+        ...(qualification?{stage04LiveSendMode:()=>qualification.isReviewOnly?.()?'review-only' as const:'one-shot' as const}:{}),
         ...((input.workspaceExtensions?.length||input.stage04Activation)?{extensionUi:extensionUi.project}:{}),
         ...(chatCards?{chatCards:{
           read:(sessionId,history)=>chatCards!.read(ownerId,workspaceId,sessionId,history),

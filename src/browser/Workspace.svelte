@@ -402,7 +402,7 @@
     }
   }
   let hasSettings = $derived(!!(port?.instructions || port?.providerConnections || view?.modelSelection || stage02));
-  let setupRequired = $derived(nativeConversationRequired && hasSettings && !running && !view?.run && !view?.conversationModel?.id &&
+  let setupRequired = $derived(nativeConversationRequired && hasSettings && view?.stage04LiveSendMode!=='review-only' && !running && !view?.run && !view?.conversationModel?.id &&
     !view?.messages.length && !!view?.nativeConversation?.projection &&
     !view.nativeConversation.projection.canSend && !view.nativeConversation.projection.canChooseModel);
   let defaultModel = $derived(view?.oneMessageModels?.models.find(item => item.id === view?.oneMessageModels?.selectedModelId));
@@ -598,7 +598,7 @@
                 onChatExtensionAnswer={port.chatExtensionAnswer} feedTail={responseTail} onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
                 replyThinking={visibleThinking} {orderedRows} agents={view.agents} onAgentChoice={id=>select('agent',id)}
                 agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
-                oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
+                oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired} stage04LiveSendMode={view.stage04LiveSendMode}
                 conversationModel={view.conversationModel} modelChanging={pending}
                 onModelUsed={choice=>{if(oneMessageChoice?.id===choice.id&&oneMessageChoice.settingsRevision===choice.settingsRevision)oneMessageChoice=undefined;}} />
             {:else}

@@ -79,6 +79,7 @@ export interface WorkspaceModelSelection {
 
 /** Bounded app projection over authoritative VICT run and conversation ports. */
 export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificationMode?:WorkspaceView['qualificationMode'];installedConversation?:InstalledConversationBinding;modelSelection?:WorkspaceModelSelection;
+  stage04LiveSendMode?:()=>NonNullable<WorkspaceView['stage04LiveSendMode']>;
   extensionUi?:(sessionId:string)=>Promise<{
     extensionSurfaces:readonly import('../extensions/ui-contract.ts').WorkspaceExtensionSurface[];
     extensionReferences:readonly import('../extensions/ui-contract.ts').WorkspaceExtensionReference[];
@@ -137,6 +138,8 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const extensionUi=id!==null&&await opts.extensionUi?.(id);
       const cards=id!==null&&opts.chatCards?await opts.chatCards.read(id,history):undefined;
       const byTurn=new Map(history.map(item=>[item.id,item.replyToRun]));
+      const stage04LiveSendMode=opts.stage04LiveSendMode?.();
+      const liveSendEnded=stage04LiveSendMode==='review-only';
       return {
         revision:rev,
         ...(extensionUi&&currentSessionId()===id?extensionUi:{}),
@@ -155,11 +158,12 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
             }))}),
             ...(inline?{inlineVersions:inline.view}:{}),
             ...(cards&&currentSessionId()===id?{chatExtensionCards:cards}:{}),
-            canChooseModel:!!oneMessageModels?.models.length&&!running&&!starting.has(id),
-            canSend:turnAvailable&&!running&&!starting.has(id)&&(!modelSelection||modelSelection.selectedModelId!==null),canStop:running,
+            canChooseModel:!liveSendEnded&&!!oneMessageModels?.models.length&&!running&&!starting.has(id),
+            canSend:!liveSendEnded&&turnAvailable&&!running&&!starting.has(id)&&(!modelSelection||modelSelection.selectedModelId!==null),canStop:running,
           }}:{}),
         }}:{}),
         ...(opts.qualificationMode===undefined?{}:{qualificationMode:opts.qualificationMode}),
+        ...(stage04LiveSendMode?{stage04LiveSendMode}:{}),
         ...(runtime.chatMetadata&&opts.installedConversation?.manageChat?{chatManagement:runtime.chatMetadata().map(item=>({...item,busy:busyChat(item.id)}))}:{}),
         sessions:sessions.map(({id,title})=>({id,title})),agents:runtime.agents,
         sessionId:id,agentId:session?.profileId??null,responderRevision:session?.responderRevision,

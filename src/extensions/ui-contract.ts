@@ -30,6 +30,7 @@ export type ExtensionSurfaceResponse=Readonly<{status:number;body:unknown}>;
 export type NativeFormSurfaceView=Readonly<{
   path:string;plan:Pick<ApplicationPlan,'applicationId'|'applicationRevision'|'applicationVersion'|'routes'|'screens'|'views'|'forms'|'actions'|'components'|'manifest'>;
 }>;
+export type NativeFormResponse=Readonly<{ok?:boolean;code?:string;fieldErrors?:Readonly<Record<string,string>>}>;
 export type NativeFormProjection=Readonly<{
   columns:readonly Readonly<{key:string;label:string}>[];
   rows:readonly Readonly<{id:string;fields:Readonly<Record<string,string>>}>[];
@@ -37,6 +38,7 @@ export type NativeFormProjection=Readonly<{
   groupBy?:string;
   summary?:readonly Readonly<{label:string;value:string}>[];
 }>;
+export const validNativeProjectionCursor=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=2048;
 export type NativeFormProjectionRequest=Readonly<{activation:ExtensionActivation;sessionId:string;cursor?:string}>;
 export type NativeFormSubmission=Readonly<{
   activation:ExtensionActivation; sessionId:string; actionId:string; requestId:string; input:unknown;

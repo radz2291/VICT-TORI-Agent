@@ -37,3 +37,17 @@ The owner requested one ordinary chat with real GLM on the reviewed Windows prev
 **PASS on MyTingkap.** Live GLM in ordinary Tori chat produced the exact sealed candidate on the corrected launcher. The same in-app tab opened Preview and Try form, saved a fictional entry, then reopened the same trial after reload. Read-back matched one detached broker record, and the serving selection was unchanged. All 29 scoped Stage 1–3 regressions passed with zero skips. The six Foundry checks and release gates are reconciled in the [closeout evidence](../evidence/04/mytingkap-closeout.md).
 
 [Draft PR #7](https://github.com/radz2291/VICT-TORI-Agent/pull/7) is ready for integration review. Owner acceptance, main merge, lasting installation and deployment remain open.
+
+## Owner review follow-up · 13 December 2026 MYT
+
+The isolated MyTingkap repair shows an inline Source link error for malformed or plain HTTP links, preserves the form draft, and tells the user separately when the trial expires. A valid HTTPS link and a blank optional link both saved. The original owner Save response remains unverified. [Repair and browser evidence](../evidence/04/source-link-validation.md).
+
+**Step 2 remains open for pre-approval history.** The saved candidate's Try form cannot show recent entries, distinct practice days or next-experiment detail. The stock List fixture used a separate disposable Settings selection. Owner acceptance remains open.
+
+## Pre-approval trial history · 13 December 2026 MYT
+
+**Engineering verification passed for step 2.** On native Windows the stock Try form shows recent test saves, one distinct date after two saves on the same day, and the latest next experiment. The stock List reads through the exact, short-lived trial. The Codex in-app browser has a new owner preview built from the earlier candidate's saved brief. The earlier candidate is bound to a different Builder release. [Browser, authority and candidate evidence](../evidence/04/preview-history.md). Owner acceptance remains open.
+
+## One-shot Send guidance · 13 December 2026 MYT
+
+The original one-shot Film Practice Log Build had already consumed its live permission when a new Send attempt was reported. The isolated repair explains the single-request limit and turns off Send when the preview enters review-only mode while keeping the draft editable. The saved Film Practice Log review was reopened separately. [Diagnosis and verification](../evidence/04/one-shot-send-review.md).

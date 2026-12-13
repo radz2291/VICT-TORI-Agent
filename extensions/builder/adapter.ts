@@ -43,7 +43,7 @@ export function openBuilder(options:Readonly<{
   workerPolicy:Parameters<typeof runStage04Worker>[0]['policy'];authorPolicy:{wallMs:number;messageBytes:number};
   packageSetDigest:string;allowedRoute:NativeWorkspaceChatTool['modelRouteSupported'];onReceipt?:(receipt:unknown)=>void;
   previewForm?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},
-    command:PreviewCommand,authorizes:()=>boolean)=>Promise<ExtensionSurfaceResponse>;
+    command:PreviewCommand,authorizes:()=>boolean|Promise<boolean>)=>Promise<ExtensionSurfaceResponse>;
   /** Trusted integration; must verify detached evidence and prepare a native proposal only. */
   prepareOwnerReview?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},signal:AbortSignal)=>
     Promise<Readonly<{id:string;candidateId:string;revision:string;kind:'install'|'rollback'}>|undefined>;
@@ -118,8 +118,10 @@ export function openBuilder(options:Readonly<{
             const staged=await readPreview(request.sessionId,cmd.candidateId);
             if(!staged?.canTry||!host.lifecycle.isCurrent(request.activation))return {status:404,body:{code:'UNAVAILABLE'}};
             const candidate={candidateId:staged.candidateId,revision:staged.revision,treeDigest:staged.treeDigest};
-            const current=()=>host.lifecycle.isCurrent(request.activation);
-            return options.previewForm(candidate,principal(request.sessionId),cmd,current);
+            const scope=principal(request.sessionId);
+            const current=async()=>await host.lifecycle.authorizes(request.activation)&&
+              !!await host.authorizeSession(scope.actorId,scope.workspaceId,scope.sessionId)&&host.lifecycle.isCurrent(request.activation);
+            return options.previewForm(candidate,scope,cmd,current);
           }
           if(request.tail||[...request.query.keys()].some(k=>k!=='candidate')||
             request.query.getAll('candidate').length>1)return {status:404,body:{code:'UNAVAILABLE'}};

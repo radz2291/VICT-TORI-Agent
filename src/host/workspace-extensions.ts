@@ -1,7 +1,7 @@
 import {wrapSelectedFormWrite} from './stage04-form-write.ts';
 import type {ApplicationPlan, NativeActionResult, NativeSelectedApplicationAssembly} from '@victframework/application';
 import {loadExtensionPackage,type ResolvedExtensionCandidate} from '../extensions/index.ts';
-import {sameExtensionActivation,validExtensionKey,type ExtensionActivation,type ExtensionLifecycle,type ExtensionSurfaceResponse,
+import {sameExtensionActivation,validExtensionKey,validNativeProjectionCursor,type ExtensionActivation,type ExtensionLifecycle,type ExtensionSurfaceResponse,
   type ExtensionSurfaceRequest,type TrustedWorkspaceExtension,type WorkspaceExtensionHost,type WorkspaceExtensionRuntime,
   type WorkspaceExtensionSurface,type WorkspaceExtensionMount,type WorkspaceExtensionReference,type NativeFormSurfaceView,type NativeFormProjection} from '../extensions/ui-contract.ts';
 import type {Stage02Selection,SelectedStage02Package} from './stage02-environment.ts';
@@ -65,7 +65,7 @@ export async function openWorkspaceExtensions(options:Options){
       path:route.path,plan:{applicationId:plan.applicationId,applicationRevision:plan.applicationRevision,applicationVersion:plan.applicationVersion,
         routes:[{route,screen:compiled.screen}],screens:{[compiled.screen.id]:compiled.screen},views:{},forms:{[form.formId]:form},actions:{[action.id]:action},components:[],manifest:{}},
     };
-    return {view,actionId:action.id,generation:mounted.generation};
+    return {view,actionId:action.id,fields:form.fields??[],generation:mounted.generation};
   }
   const opened=new Map<string,WorkspaceExtensionRuntime>();
   // A trusted extension still supplies only text projected onto its declared columns.
@@ -73,7 +73,7 @@ export async function openWorkspaceExtensions(options:Options){
   function sanitizeProjection(page:NativeFormProjection):NativeFormProjection|undefined {
     const keys=new Set<string>(),ids=new Set<string>();
     if(!Array.isArray(page.columns)||!page.columns.length||!Array.isArray(page.rows)||
-      (page.nextCursor!==null&&(!validCursor(page.nextCursor)||!page.rows.length)))return;
+      (page.nextCursor!==null&&(!validNativeProjectionCursor(page.nextCursor)||!page.rows.length)))return;
     for(const col of page.columns){
       if(!col||!validExtensionKey(col.key)||typeof col.label!=='string'||!col.label.trim()||keys.has(col.key))return;
       keys.add(col.key);
@@ -93,7 +93,6 @@ export async function openWorkspaceExtensions(options:Options){
       ...(page.groupBy===undefined?{}:{groupBy:page.groupBy}),
       ...(page.summary===undefined?{}:{summary:page.summary.map(({label,value})=>({label,value}))})};
   }
-  const validCursor=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=2048;
   type Lease={activation:ExtensionActivation;mounted:WorkspaceExtensionMount;current:WorkspaceExtensionMount};
   const leases=new Map<string,Lease>();
   function capture(extensionId:string):ExtensionActivation|undefined{
@@ -248,7 +247,7 @@ export async function openWorkspaceExtensions(options:Options){
           if(!form)return denied;
           if(request.method==='GET'){
             const cursors=request.query.getAll('cursor');
-            if(request.query.size!==cursors.length||cursors.length>1||(cursors.length===1&&!validCursor(cursors[0])))return denied;
+            if(request.query.size!==cursors.length||cursors.length>1||(cursors.length===1&&!validNativeProjectionCursor(cursors[0])))return denied;
             if(!registration.nativeForm.readProjection){
               if(cursors.length)return denied;
               return {status:200,body:{activation,nativeForm:form.view}};
@@ -293,8 +292,16 @@ export async function openWorkspaceExtensions(options:Options){
           // Neither extension output nor native receipts are exposed to the form browser.
           if(result===receipt&&result.ok&&result.receipt?.actionId===form.actionId&&result.receipt.generation===form.generation&&
             result.receipt.releaseVersion===activation.releaseVersion&&result.receipt.runStatus==='completed'&&validExtensionKey(result.receipt.runId))return {status:200,body:{ok:true}};
-          const invalid=!result.ok&&result.code==='NATIVE_CONTRACT_REJECTED';
-          return {status:invalid?422:409,body:{ok:false,code:invalid?'CONTRACT_REJECTED':'ACTION_UNAVAILABLE'}};
+          if(!result.ok&&result.code==='NATIVE_CONTRACT_REJECTED'){
+            // Only pre-dispatch, declared-field validation text enters the browser response.
+            const reported=called?undefined:result.fieldErrors;
+            const fieldErrors=Object.fromEntries(form.fields.flatMap(({name})=>{
+              const message=reported&&Object.hasOwn(reported,name)?reported[name]:undefined;
+              return typeof message==='string'&&message.trim()?[[name,message]]:[];
+            }));
+            return {status:422,body:{ok:false,code:'CONTRACT_REJECTED',fieldErrors}};
+          }
+          return {status:409,body:{ok:false,code:'ACTION_UNAVAILABLE'}};
         }
         const result=await registration.handle({...request,activation,sessionId});
         if(!await lifecycle.authorizes(activation))return denied;

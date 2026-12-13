@@ -29,6 +29,7 @@
     NativeConversationRequest,
     OneMessageModelChoice,
     ModelSelectionView,
+    WorkspaceView,
   } from './port';
 
   interface Props {
@@ -40,6 +41,7 @@
     readonly onAgentChoice?: (id: string) => void;
     readonly modelChoice?: OneMessageModelChoice;
     readonly setupRequired?: boolean;
+    readonly stage04LiveSendMode?: WorkspaceView['stage04LiveSendMode'];
     readonly oneMessageModels?: ModelSelectionView;
     readonly conversationModel?:Readonly<{id:string|null}>;
     readonly modelChanging?:boolean;
@@ -55,7 +57,7 @@
     readonly onChatExtensionAnswer?:(input:{sessionId:string;answer:ChatExtensionAnswer})=>Promise<boolean>;
   }
 
-  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, initialDraft='', onDraftChange, onChatExtensionAnswer, feedTail, orderedRows = new Map(), replyThinking = new Map() }: Props = $props();
+  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, stage04LiveSendMode, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, initialDraft='', onDraftChange, onChatExtensionAnswer, feedTail, orderedRows = new Map(), replyThinking = new Map() }: Props = $props();
 
   const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1','tori.composer-options@1']);
   const descriptors = [...aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision)), composerOptionsDescriptor];
@@ -260,7 +262,14 @@
     {#if unavailableConversationModel}<p role="alert">The model saved for this chat is unavailable. Choose another model or use the workspace default. Your draft stays here.</p>{/if}
     {#if modelUnavailableAt===scopeKey}<p role="alert">That model is no longer available for this message. Your draft is still here. Choose a model again, or use your default.</p>{/if}
     {#if oversizedAt===scopeKey}<p role="alert">This message is too large to send. Your draft is unchanged. Split it into smaller messages.</p>{/if}
-    {#if sendUnavailableAt===scopeKey}<p role="alert">Message not sent. Your draft is still here. Try again.</p>{/if}
+    {#if sendUnavailableAt===scopeKey}
+      <p role="alert">{stage04LiveSendMode?'Message not sent. Your draft is still here.':'Message not sent. Your draft is still here. Try again.'}</p>
+    {/if}
+    {#if stage04LiveSendMode==='review-only'}
+      <p role="status">Live sending has ended in this Film Practice Log preview. You can still review any saved candidate.</p>
+    {:else if stage04LiveSendMode==='one-shot'}
+      <p role="status">This preview sends only one approved Film Practice Log request.</p>
+    {/if}
     <div bind:this={conversationRoot} style="display:contents">
     <DocumentHost
       plan={selected.document.plan}

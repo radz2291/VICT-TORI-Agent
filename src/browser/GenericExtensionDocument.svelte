@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { Button, DocumentHost, List, VitApp, type ActionResult } from '@victframework/ui-svelte';
+  import { DocumentHost, VitApp, type ActionResult } from '@victframework/ui-svelte';
+  import NativeRecordList from './NativeRecordList.svelte';
   import { createComponentRegistry } from '@victframework/application/renderer';
   import type { UiRenderInstruction } from '@victframework/ui';
   import {
     extensionSurfaceEndpoint, parseExtensionActivation, sameExtensionActivation,
-    type ExtensionUiDocument, type WorkspaceExtensionSurface, type NativeFormSurfaceView, type NativeFormProjection,
+    type ExtensionUiDocument, type WorkspaceExtensionSurface, type NativeFormSurfaceView, type NativeFormProjection, type NativeFormResponse,
   } from '../extensions/ui-contract';
 
   let { surface }: { surface: WorkspaceExtensionSurface } = $props();
@@ -15,22 +16,6 @@
   let cursorHistory = $state<string[]>([]);
   let loadingPage = $state(false);
   let pageSequence = 0;
-  const groups = $derived.by(() => {
-    const result = new Map<string, {title: string; secondary?: string}[]>();
-    if (!projection) return [];
-    const columns = projection.columns.filter(column => column.key !== projection?.groupBy);
-    for (const row of projection.rows) {
-      const group = projection.groupBy ? row.fields[projection.groupBy] ?? '' : '';
-      const fields = columns.flatMap(({key,label}) => Object.hasOwn(row.fields,key) && row.fields[key]?.length
-        ? [{label,value:row.fields[key]}] : []);
-      const title = fields[0]?.value ?? group;
-      const secondary = fields.slice(1).map(({label,value}) => label + ': ' + value).join(' · ');
-      const items = result.get(group) ?? [];
-      items.push({title,...(secondary ? {secondary} : {})});
-      result.set(group,items);
-    }
-    return [...result.entries()];
-  });
   const emptyRegistry = createComponentRegistry('tori.native-form.stock-only', '1');
   let issue = $state('');
   const passiveTags = new Set(['section', 'article', 'div', 'p', 'span', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'strong', 'em', 'code', 'pre']);
@@ -79,12 +64,12 @@
         headers:{Accept:'application/json','Content-Type':'application/json'},
         body:JSON.stringify({activation:selected.activation,command:{actionId,requestId:crypto.randomUUID(),input}}),
       });
-      const result = await response.json() as {ok?:boolean;code?:string};
+      const result = await response.json() as NativeFormResponse;
       if(response.ok&&result.ok===true){
         if(active === control && !control.signal.aborted && projection)await readPage(selected,control,[]);
         return {ok:true};
       }
-      if(response.status===422&&result.code==='CONTRACT_REJECTED')return {ok:false,code:'CONTRACT_REJECTED'};
+      if(response.status===422&&result.code==='CONTRACT_REJECTED')return {ok:false,code:'CONTRACT_REJECTED',fieldErrors:result.fieldErrors};
     } catch { /* do not show a success when no receipt arrived */ }
     return {ok:false,code:'DATA_UNAUTHORIZED'};
   }
@@ -133,28 +118,9 @@
 {#if form}
   <VitApp plan={form.plan} path={form.path} registry={emptyRegistry} dispatch={submit} />
   {#if projection}
-    <section aria-label="Saved records">
-      <h2>Saved records</h2>
-      {#if projection.summary?.length}
-        <List items={projection.summary.map(({label,value})=>({title:label,secondary:value}))} />
-      {/if}
-      {#if groups.length}
-        {#each groups as [group,items] (group)}
-          {#if group}<h3>{group}</h3>{/if}
-          <List {items} />
-        {/each}
-      {:else}
-        <List items={[]} emptyMessage="No saved records yet." />
-      {/if}
-      {#if cursorHistory.length || projection.nextCursor !== null}
-        <nav aria-label="Saved records pages">
-          <Button label="Previous records" variant="secondary" disabled={loadingPage || !cursorHistory.length}
-            onclick={() => {if(active)void readPage(surface,active,cursorHistory.slice(0,-1));}} />
-          <Button label="Next records" variant="secondary" disabled={loadingPage || !projection.nextCursor}
-            onclick={() => {if(active && projection?.nextCursor)void readPage(surface,active,[...cursorHistory,projection.nextCursor]);}} />
-        </nav>
-      {/if}
-    </section>
+    <NativeRecordList {projection} hasPrevious={cursorHistory.length>0} {loadingPage}
+      previous={() => {if(active)void readPage(surface,active,cursorHistory.slice(0,-1));}}
+      next={() => {if(active && projection?.nextCursor)void readPage(surface,active,[...cursorHistory,projection.nextCursor]);}} />
   {:else if issue}
     <p role="status">{issue}</p>
   {/if}
