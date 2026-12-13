@@ -17,3 +17,26 @@ Tested executable [`e4beb9b`](https://github.com/radz2291/VICT-TORI-Agent/commit
 **Owner verification pending.** Connect the approved GLM route in this workspace's Settings. A normal live reply and a newly requested Builder candidate in this integrated session have not yet been verified. The Browser fixture supplied a deterministic brief for repeatable evidence, and the integrated launcher supplies no preset message or tool arguments. Daily Reset is suitable for a dated text log in the current Builder contract. Scheduling, reminders and external connectors are outside that contract. The integrated live session offers candidate preparation and disposable trials. Its generated-install decision remains qualified separately in the offline Settings walkthrough.
 
 Independent source review passed on the exact executable commit. It checked authenticated origin and session, exact active turn and native invocation binding, lifecycle and policy rechecks, and the separate native approver. Full typed arguments appear in the checked candidate after preparation. A decision recorded at the same time as Stop cannot replace the native consume and broker cancellation checks. The reviewer did not send a live request.
+
+## Morning handoff · 13 December 2026 MYT
+
+The owner saved the approved development connection in the integrated workspace. It is enabled and `glm-5.3-flash` is the default. Two fictional live turns were admitted in a new verification chat, one ordinary reply request and one fresh Daily Reset build request. Both ended with `VICT_AGENT_TURN_FAILED`. Neither created a tool invocation, approval or candidate. The app's independent tool-free **Test connection** returned “The provider could not be reached.” The installed adapter maps several upstream failures to that message. A credential-free Windows transport check reached the catalog endpoint and received the expected HTTP 401, so the evidence establishes basic transport and leaves the authenticated failure cause open. No key, vault data or private conversation content was inspected.
+
+A separate deterministic desktop fixture mounted Scene Review and Builder together, completed an ordinary simulated reply, then received a fresh Daily Reset proposal from chat. The explicit VICT preparation decision produced candidate `8171a7afecafda41d898b14d2b7864a6`, tree `sha256:eb9edb35f298f5616289482c3c59cb19eab629d40039353aff7ffea9931c5ff9`. Its stock Try form showed two fictional saves on the same date, one distinct date and the latest next step. The serving workspace held no installed Daily Reset extension. This fixture confirms the supported dated-log shape and the integrated control path independently of the failing live provider.
+
+The Codex in-app browser was left in **Settings → Models & providers** in the existing integrated review workspace. Choose **Test connection** for the saved GLM connection. Once it passes, return to chat and send an ordinary message. Then ask Builder for a new dated Daily Reset log, choose **Prepare candidate** for the exact proposal, and open **Preview → Try form**. Save two fictional entries on the same date and inspect Saved records. A reminder, scheduled automation or connector is outside this Builder brief.
+
+### Relaunch and stop
+
+The launcher creates a new disposable workspace each time. The checkout, build and evidence remain on disk. The review app needs MyTingkap running. Local review screens can open without Internet, while the approved provider needs Internet and working account access. A shutdown or restart ends the process. A new launch requires the owner to configure the approved development connection again in its Settings. That fresh workspace does not recover the old isolated session or its drafts. A local browser session is valid for up to 12 hours.
+
+An independent native Windows relaunch reproduced the same selected release, enabled Scene Review and Builder, showed the Daily Brief and Scheduled Job Check catalog entries, and opened Settings with no provider connection. Its stop marker shut it down and retired its ready file. The owner review process remained running.
+
+From the isolated checkout, use the prepared native Windows worker and pinned Node executable for a fresh launch. Use a new ready-file path in the ignored `var` directory.
+
+```powershell
+$reviewReady = Join-Path (Get-Location).Path ('var/integrated-review-' + [guid]::NewGuid().ToString('N') + '.json')
+& $toriReviewNode scripts/review-stage04-windows.mts $toriReviewWorker $reviewReady
+```
+
+The launcher remains running in that shell. Open the ready file's one-use `bootstrap` address in the Codex in-app browser within five minutes. Treat the address as private. To shut down this specific disposable workspace, use Ctrl+C in its launcher shell or create the file at `$reviewReady + '.stop'`. Normal shutdown closes the server, deletes that launcher’s scratch workspace and removes its ready file. The prior review and regular Tori use different processes and directories.

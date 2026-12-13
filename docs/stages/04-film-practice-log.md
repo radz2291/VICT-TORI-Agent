@@ -55,3 +55,7 @@ The original one-shot Film Practice Log Build had already consumed its live perm
 ## Integrated MyTingkap owner review · 13 December 2026 MYT
 
 The next review candidate assembles the ordinary Stage 0–3 workspace and Stage 4 Builder in one fresh native Windows session. Ordinary chat can request a new candidate. Preparing it waits for the owner's separate VICT tool decision. The trial still has the stock form and isolated history from PR #8. Live integrated verification is pending owner provider setup. [Assembly, exact proof and review gates](../evidence/04/integrated-owner-review.md).
+
+### Owner provider check
+
+The integrated workspace has the owner-configured GLM route enabled. The ordinary live reply and fresh Daily Reset request failed before any tool invocation. A separate deterministic integrated fixture completed the supported Daily Reset dated log, including explicit preparation approval, Save and history. The app is open at Models & providers. [Observed provider result, morning steps and relaunch](../evidence/04/integrated-owner-review.md#morning-handoff--13-december-2026-myt).
