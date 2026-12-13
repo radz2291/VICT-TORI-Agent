@@ -69,3 +69,7 @@ The integrated Windows successor passed the compiled browser lifecycle with scri
 ## Standard Z.AI API review · 14 December 2026 MYT
 
 The isolated integrated Windows launcher now has an explicit standard Z.AI API option. The pinned VICT Mastra route passed the controlled native and compiled browser tests, including streamed Builder and record calls, separate installation approval and rollback. Existing Coding Plan launch and the exact one-shot permit regressions passed. Live standard API verification and owner acceptance remain open. [Exact executable, assets and launch procedure](../evidence/04/standard-zai-review.md).
+
+## Cumulative provider catalog review · 14 December 2026 MYT
+
+The owner reported missing provider and setup options in the single-provider launchers. The cumulative Windows entry restores the exact accepted Settings catalog from VICT–Mastra, including 316 API-key choices and ChatGPT account sign-in. Ordinary chat remains available to enabled models across the catalog. The existing extension chat route qualifications apply separately. Native and rendered browser checks passed catalog parity and the governed lifecycle with intercepted responses. Review is on executable `605bfca674c29c24ec0758201ab279f5f64c5f9f`. Live verification on this exact assembly and owner acceptance remain open. [Catalog, assets and owner handoff](../evidence/04/cumulative-provider-catalog.md)
