@@ -26,7 +26,7 @@ import {openStage02Environment,type Stage02Selection,type SelectedStage02Package
 import {openStage02ScheduleJournal} from './stage02-schedule-journal.ts';
 import {createStage02Dispatch} from './stage02-dispatch.ts';
 import {createStage02PreviewPorts} from './stage02-preview-ports.ts';
-import {stage03DevelopmentProvider} from './stage03-development-provider.ts';
+import {stage03DevelopmentProvider,stage04StandardZai} from './stage03-development-provider.ts';
 import {Stage02Error} from './stage02-http.ts';
 import {openWorkspaceExtensions} from './workspace-extensions.ts';
 import type {ExtensionActivation,TrustedWorkspaceExtension} from '../extensions/ui-contract.ts';
@@ -59,7 +59,7 @@ type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarde
   /** In-process synthetic operator, not an HTTP option. */
   syntheticChatWriteOperator?:SyntheticChatWriteOperator;
   /** Opt-in review only, never select an owner directory. No local secret seeding. */
-  isolatedDevelopmentGlm?:true;
+  isolatedDevelopmentGlm?:true|'standard-zai';
   /** Exact checked material for disposable Stage 4 review. */
   stage04Activation?:Stage04ActivationInput;
   stage04LiveQualification?:Stage04LiveQualification;
@@ -67,10 +67,12 @@ type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarde
 };
 export async function openStage02Coordinator(input:CoordinatorInput){
   if(input.guarded&&input.workspaceExtensions?.length)throw new Error('TORI_EXTENSION_PREVIEW_LANE_REQUIRED');
-  const live=input.isolatedDevelopmentGlm===true;
+  const standardZai=input.isolatedDevelopmentGlm==='standard-zai';
+  const live=input.isolatedDevelopmentGlm===true||standardZai;
   const stage04Activation=input.stage04Activation;
   const integratedReview=!!stage04Activation&&live&&input.ownerBuilderPreparation===true&&!input.stage04LiveQualification&&
     !input.syntheticChatWriteOperator&&isIntegratedStage04Review(stage04Activation,input.directory);
+  if(standardZai&&!integratedReview)throw Error('TORI_STAGE04_STANDARD_ZAI_REVIEW_REQUIRED');
   if(stage04Activation&&(input.guarded||live&&!integratedReview))throw Error('TORI_STAGE04_ACTIVATION_OFFLINE_ONLY');
   const fence=stage04Activation?createStage04MutationFence():undefined;
   const restored=await (stage04Activation?.restoreDefinitions?.()??[]);
@@ -224,8 +226,9 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   }:undefined,input.generatedChatCard);
   const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,
     experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
-    modeId,adapters:[live?stage03DevelopmentProvider():offlineAdapter],
+    modeId,adapters:[live?stage03DevelopmentProvider(standardZai?stage04StandardZai:undefined):offlineAdapter],
     syntheticChatWriteOperator:input.syntheticChatWriteOperator,stage04LiveQualification:input.stage04LiveQualification,
+    ...(standardZai?{stage04StandardZaiReview:stage04Activation}:{}),
     ownerBuilderPreparation:input.ownerBuilderPreparation};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
     scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants,

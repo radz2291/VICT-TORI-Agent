@@ -49,6 +49,9 @@ import {createOrderedTurnTrace} from './ordered-turn-trace.ts';
 import { createPlanSummaryPort } from './plan-summary-port.ts';
 import {isStage04LiveQualificationForHost,stage04ProposalBinding,type Stage04LiveQualification} from '../stage04/live/host-qualification.ts';
 import {stage04QualificationRoute} from '../stage04/live/proposal-permit.ts';
+import {isIntegratedStage04Review} from '../stage04/builder/review.ts';
+import type {Stage04ActivationInput} from '../stage04/operator/coordinator.ts';
+import {stage04StandardZai} from './stage03-development-provider.ts';
 import {pinChatWriteWorkflow,readChatWriteDecision,readClaimedChatWrite,syntheticChatWriteApprover,
   type ChatWriteAuthority,type ChatWriteInvocationContext,type ChatWriteRegistration,type SyntheticChatWriteOperator} from './stage04-chat-write.ts';
 import type { ActivationManifest } from '@victframework/runtime';
@@ -531,6 +534,8 @@ interface RuntimeOptions {
   readonly syntheticChatWriteOperator?:SyntheticChatWriteOperator;
   readonly ownerBuilderPreparation?:true;
   readonly stage04LiveQualification?:Stage04LiveQualification;
+  /** Host-only proof of a fresh integrated review workspace for the standard API. */
+  readonly stage04StandardZaiReview?:Stage04ActivationInput;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
   readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>;developmentGlm?:true;ownerLocalSettings?:true}>;
   /** Synthetic test barrier. The actual turn cancellation signal must reach the model. */
@@ -703,7 +708,15 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-reopen'?'reopen-existing':undefined;
   if(options.guardedTreeDelete&&(!inlineReview||glmReview!==(options.guardedTreeDelete.developmentGlm===true)||guardedInline||!options.dedicatedDeletionStartup||
      !verifyDedicatedBranchTreeReview(options.directory,options.dedicatedDeletionStartup)))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
-  if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>ownerLocal?adapter.providerId===OFFLINE_MODEL_PROVIDER:glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
+  const standardReview=options.stage04StandardZaiReview;
+  const standardAdapter=ownerConfig?.adapters[0];
+  const standardZai=!!standardReview&&glmReview&&options.ownerBuilderPreparation===true&&
+    !options.guardedTreeDelete&&!options.dedicatedDeletionStartup&&isIntegratedStage04Review(standardReview,options.directory)&&
+    ownerConfig?.adapters.length===1&&standardAdapter?.routeId===stage04StandardZai.routeId&&
+    standardAdapter.providerId===stage04StandardZai.providerId&&standardAdapter.models.length===1&&
+    standardAdapter.models[0]?.id===stage04StandardZai.modelId;
+  if(standardReview&&!standardZai)throw Error('TORI_STAGE04_STANDARD_ZAI_REVIEW_REQUIRED');
+  if(inlineReview&&(!shared||!ownerConfig?.adapters.length||!standardZai&&ownerConfig.adapters.some(adapter=>ownerLocal?adapter.providerId===OFFLINE_MODEL_PROVIDER:glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
     throw new Error('TORI_INLINE_REVIEW_OFFLINE_ONLY');
   const guardedMode=options.guardedTreeDelete?.mode??guardedInline;
   const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));
