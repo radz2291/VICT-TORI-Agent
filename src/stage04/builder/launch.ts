@@ -57,7 +57,7 @@ export async function startStage04BuilderWorkspace(options:Options){
   try{
     const builder=openBuilder({workerPolicy:options.workerPolicy,authorPolicy:options.authorPolicy,
       packageSetDigest:options.packageSetDigest,allowedRoute:route,
-      previewForm:(candidate,scope,cmd,authorizes)=>trials.handle(scope,candidate,cmd,authorizes),
+      previewForm:trials.handle,
       async prepareOwnerReview(candidate,scope,signal){
         const packet=getPacket(candidate,scope);
         if(!packet||!app?.stage04||closing)return;
