@@ -24,7 +24,7 @@ The owner saved the approved development connection in the integrated workspace.
 
 A separate deterministic desktop fixture mounted Scene Review and Builder together, completed an ordinary simulated reply, then received a fresh Daily Reset proposal from chat. The explicit VICT preparation decision produced candidate `8171a7afecafda41d898b14d2b7864a6`, tree `sha256:eb9edb35f298f5616289482c3c59cb19eab629d40039353aff7ffea9931c5ff9`. Its stock Try form showed two fictional saves on the same date, one distinct date and the latest next step. The serving workspace held no installed Daily Reset extension. This fixture confirms the supported dated-log shape and the integrated control path independently of the failing live provider.
 
-The Codex in-app browser was left in **Settings → Models & providers** in the existing integrated review workspace. Choose **Test connection** for the saved GLM connection. Once it passes, return to chat and send an ordinary message. Then ask Builder for a new dated Daily Reset log, choose **Prepare candidate** for the exact proposal, and open **Preview → Try form**. Save two fictional entries on the same date and inspect Saved records. A reminder, scheduled automation or connector is outside this Builder brief.
+The Codex in-app browser was left in **Settings → Models & providers** in the existing integrated review workspace. The morning live check begins with the [provider entitlement check below](#next-live-gate-and-installation-boundary). After that and a successful connection test, return to chat and send an ordinary message. Then ask Builder for a new dated Daily Reset log, choose **Prepare candidate** for the exact proposal, and open **Preview → Try form**. Save two fictional entries on the same date and inspect Saved records. A reminder, scheduled automation or connector is outside this Builder brief.
 
 ### Relaunch and stop
 
@@ -40,3 +40,31 @@ $reviewReady = Join-Path (Get-Location).Path ('var/integrated-review-' + [guid]:
 ```
 
 The launcher remains running in that shell. Open the ready file's one-use `bootstrap` address in the Codex in-app browser within five minutes. Treat the address as private. To shut down this specific disposable workspace, use Ctrl+C in its launcher shell or create the file at `$reviewReady + '.stop'`. Normal shutdown closes the server, deletes that launcher’s scratch workspace and removes its ready file. The prior review and regular Tori use different processes and directories.
+
+## Overnight follow-through
+
+The parked MyTingkap process was left running. Read-only VICT admission metadata confirms that both failed turns used `zai-coding-plan` / `glm-5.3-flash` and neither reached a tool invocation. The integrated launcher and the earlier successful one-shot use the same named provider/model and installed Coding Plan endpoint, `https://api.z.ai/api/coding/paas/v4`. SHA-256 of the installed provider-model module was `95089d1c8699de04f58eedebbb2002640f68b7a272ba5532290be8667e13a9c5` in both consumers. The installed Mastra provider registry was also identical. The reviewed one-shot wrapped authorization around the turn. The integrated launcher uses ordinary chat authorization and a separate owner decision on a Builder invocation. The tool-free probe exercises neither of those paths.
+
+The parked process retained the terminal `VICT_AGENT_TURN_FAILED` classification and the probe returned `unavailable`. No authenticated HTTP status, vendor error code or response body was retained in the available sanitized evidence. The existing credential-free 401 established HTTP reachability only. The actual authenticated failure could not be attributed to the key, account, rate limit, request or service. No additional live requests, credential inspection, restart, permission changes or network changes were made overnight.
+
+### Verified probe issue and isolated correction
+
+An in-process HTTP fixture through the exact pinned Tori adapter reproduced one request for success, HTTP 401, 404 and 400, and three requests for synthetic HTTP 429 and 500. Both synthetic quota code 1308 and fair-use code 1313 were reduced to `unavailable`, like a synthetic transport failure. This establishes a diagnostic and retry defect, but does not backfill an upstream error for either live turn. [Z.ai documents the distinct statuses and codes](https://docs.z.ai/api-reference/api-code).
+
+The [review-only one-request patch](vict-provider-probe-single-request.patch) adjusts the exact pinned VICT Mastra distribution member for this Coding Plan connection check. It keeps the same protected credential adapter, provider/model binding, destination, 15-second timeout and four public outcomes. The connection check calls the installed router model once, without the general Agent execution loop. Ordinary Send and other provider checks are outside this patch. The exact Stage 01 package distribution has this provider-check file. The CF03 source checkout does not contain the later probe implementation, so the candidate remains a verified patch against the pinned member pending source reconciliation and repacking. PR #9's package lock, Morning review runtime and provider settings retain the original packages.
+
+To reproduce the patch only in a clean disposable consumer of the same archive:
+
+```powershell
+git apply --check --directory=node_modules/@victframework/mastra docs/evidence/04/vict-provider-probe-single-request.patch
+git apply --directory=node_modules/@victframework/mastra docs/evidence/04/vict-provider-probe-single-request.patch
+node --disable-warning=ExperimentalWarning test/host/vict-provider-probe-single-request.proof.mts
+```
+
+A freshly installed, separate Windows consumer passed ten mocked response cases with exactly one request each and rejected the invalid model without a request. The patched on-disk member was SHA-256 `d1cf2978bbb5f94e7efddea81ceee5f4f57d3335b656a87eaa4db4265b12af67`. The response fixtures never went to a network destination. Provider Connections, isolated live preflight, and the separate mounted exact install and rollback fixture also passed on the patched consumer. The original MyTingkap review process remained the listener, with its original provider-model package member and browser session.
+
+### Next live gate and installation boundary
+
+Before another live attempt, the owner should confirm with Z.ai that the Coding Plan connection covers the Tori/Mastra integration. Z.ai limits the plan to supported tools and environments. Its public integration list names Codex itself and lists the endpoint used here. It does not list Tori. The earlier successful technical run does not establish ongoing account entitlement, and the published restriction does not identify the cause of these failed requests. Keep the current route and credential in place until entitlement is confirmed. [Z.ai Tool Integration](https://docs.z.ai/devpack/tool/others)
+
+The integrated live launcher offers explicit **Prepare candidate → Preview → Try form** and retains the generated result for review. It has no generated install authority. Exact install and rollback were exercised in a separate deterministic qualification through native Settings and the Operator. [Separate Operator and rollback evidence](generated-operator.md)
