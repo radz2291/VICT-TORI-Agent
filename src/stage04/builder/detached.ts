@@ -13,7 +13,8 @@ import {digest} from '../worker/program.mjs';
 
 type Preview=Awaited<ReturnType<typeof startStage02Preview>>;
 type Policies=Parameters<typeof openBuilder>[0];
-type Dependency=Readonly<{assetsDir:string;workerPolicy:Policies['workerPolicy']}>;
+type PreviewRecord=Readonly<{runId:string;recordId:string}>;
+type Dependency=Readonly<{assetsDir:string;workerPolicy:Policies['workerPolicy'];onRecord?:(record:PreviewRecord)=>void}>;
 
 export async function openDetachedForm(packet:any,options:Dependency,signal:AbortSignal){
   signal.throwIfAborted();
@@ -28,11 +29,11 @@ export async function openDetachedForm(packet:any,options:Dependency,signal:Abor
   }
   try{
     const files=materializeCandidate(packet,directory),id=files.snapshot.manifest.id,n=names(id);
-    const records:{runId:string;recordId:string}[]=[];
+    const records:PreviewRecord[]=[];
     // Trusted synthetic permission in the fresh detached process only. The
     // normal host, review caller and generated package never receive it.
     const definition=createDeclarativeExtension({packet,materialized:files,workerPolicy:options.workerPolicy,formSignal:abort.signal,
-      hasGrant:req=>req.activation.extensionId===id&&req.grant===n.action,onRecord:r=>records.push(r)});
+      hasGrant:req=>req.activation.extensionId===id&&req.grant===n.action,onRecord:r=>{records.push(r);options.onRecord?.(r);}});
     preview=await startStage02Preview({directory,assetsDir:options.assetsDir,vaultKey:randomBytes(32),
       workspaceExtensions:[definition],bootstrapGeneratedExtensions:[id]});
     const origin=preview.server.origin, host=new URL(origin);

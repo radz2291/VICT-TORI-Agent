@@ -7,7 +7,7 @@ import {OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER} from '@victframework/mastra';
 import {startStage02Preview} from '../../host/stage02-preview.ts';
 import type {SyntheticChatWriteOperator} from '../../host/stage04-chat-write.ts';
 import {openBuilder,actionId,extensionId} from '../../../extensions/builder/adapter.ts';
-import {CandidateStaging,materializeCandidate} from './staging.mjs';
+import {readStagedCandidate,materializeCandidate} from './staging.mjs';
 import {createDeclarativeExtension} from './generated-adapter.ts';
 import {names} from './author.mjs';
 import type {BuilderCandidate} from './handoff.ts';
@@ -39,13 +39,8 @@ export async function startStage04BuilderWorkspace(options:Options){
     verify:()=>unknown;evidence:string}>();
   const grants=new Set<string>();let app:Preview|undefined,closing=false;
   const key=(id:string,revision:string)=>JSON.stringify([id,revision]);
-  const getPacket=(candidate:BuilderCandidate,scope:Scope)=>{
-    const stage=new CandidateStaging(join(directory,'stage04-staging.sqlite'));
-    try{
-      const packet=stage.read(scope,candidate.candidateId,candidate.revision,()=>closing?'stale':'allow');
-      if(packet?.envelope.treeDigest===candidate.treeDigest)return packet;
-    }finally{stage.close();}
-  };
+  const getPacket=(candidate:BuilderCandidate,scope:Scope)=>
+    readStagedCandidate(directory,candidate,scope,()=>closing?'stale':'allow');
   const trials=createInteractivePreviews({
     validityMs:options.interactivePreviewValidityMs??options.reviewValidityMs,
     async open(candidate,scope,signal){

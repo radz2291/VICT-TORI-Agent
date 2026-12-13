@@ -47,7 +47,7 @@ import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-
 import type { WorkspaceModelSelection } from './workspace-projection.ts';
 import {createOrderedTurnTrace} from './ordered-turn-trace.ts';
 import { createPlanSummaryPort } from './plan-summary-port.ts';
-import {isStage04LiveQualification,stage04ProposalBinding,type Stage04LiveQualification} from '../stage04/live/host-qualification.ts';
+import {isStage04LiveQualificationForHost,stage04ProposalBinding,type Stage04LiveQualification} from '../stage04/live/host-qualification.ts';
 import {stage04QualificationRoute} from '../stage04/live/proposal-permit.ts';
 import {pinChatWriteWorkflow,readChatWriteDecision,readClaimedChatWrite,syntheticChatWriteApprover,
   type ChatWriteAuthority,type ChatWriteInvocationContext,type ChatWriteRegistration,type SyntheticChatWriteOperator} from './stage04-chat-write.ts';
@@ -678,7 +678,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const ownerConfig=switchProof?.ownerConfig;
   const syntheticOperator=options.syntheticChatWriteOperator;
   const stage04Qualification=options.stage04LiveQualification;
-  if(stage04Qualification&&(process.platform!=='linux'||!isStage04LiveQualification(stage04Qualification)||syntheticOperator||plan||toolQualification||
+  if(stage04Qualification&&(!isStage04LiveQualificationForHost(stage04Qualification)||syntheticOperator||plan||toolQualification||
     options.guardedTreeDelete||options.dedicatedDeletionStartup||!ownerConfig?.sharedConversation||
     ownerConfig.experimentalInlineVersionReview!=='approved-development-glm'||ownerConfig.adapters.length!==1||
     ownerConfig.adapters[0]?.routeId!==stage04QualificationRoute.routeId||
