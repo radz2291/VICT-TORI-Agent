@@ -16,3 +16,23 @@ Record the ordinary chat admission, real provider completion, native Builder inv
 - The live provider completion, native Builder invocation, sealed candidate read-back and detached Try form save via the same live journey remain unobserved. The earlier Linux GLM and deterministic Windows results are separate evidence. This handoff supplies no Film Practice Log release selection or lasting installation authority.
 
 Independent review passed on d9890551d5c83b2e618e714f2ca21d88f24f74a6. A separate MyTingkap run refused a missing Windows proof and a copied proof, accepted an authentic native worker result, and showed that the unarmed handoff still supplies no lease. Source review checked exact provider and session binding, absence of generated-install authority, the same-candidate detached trial, and sanitized read-back. The reviewer made zero provider calls.
+
+## 13 December 2026 MYT · Live Build and detached save
+
+**Live Windows Build passed. Exact detached stock form save passed. Original live-tab Try form remained on the earlier launcher.** The owner configured the isolated connection in the in-app browser. The trusted launcher armed one permit for its exact fictional Film Practice Log brief. Ordinary Conversation Send made the single authorized live GLM turn. The live workspace began with only the installed Extension Builder, and no Film Practice Log was selected before or after the turn.
+
+| Boundary | Sanitized observed evidence |
+| --- | --- |
+| Native route and turn | `mastra-api:zai-coding-plan` · `glm-5.3-flash` · `admitted:556c92aa2b8f53ae812328cf3b42f8e4acaa3360f7bfd022bf83d0d07482fd4a` finished |
+| VICT Builder | `tori.builder.prepare@1` · invocation `8f759f72-b9b8-4402-8829-cead90caa6af` completed |
+| Broker | `candidate.prepare` · native run `run_7f38aa3e-fe2b-4269-ad06-903af172d4e9` · receipt `c6912eb4-5a53-4c5c-a3aa-0d7ad3d86a23` |
+| Durable exact candidate | `aef54e21e1ac07025de87e2d5a2a00d2`, revision `1`, tree `sha256:d32778a1f479d64e38de6b3bff7ecc07029ca70968cf02f3649f9b5119de3bfa` |
+| Serving selection | `v1_7f9d77ae64fa3a44eb56690f79b3d9b20871efb69b1cde3dea9baeca211dc74e`, occurrence `1`, remained the same with the generated Log absent |
+| Detached native stock save | `tori.film-practice-log-aef54e21e1ac07025de87e2d5a2a00d2.save` · run `run_1e42e9f0-553a-4618-84bd-65471b362bed` · receipt `0bb1eef2-8477-4426-8ebc-e5c1dfb1c5ee` · record `1a0d4fd1-0bb7-46ba-a352-923945f3ac89` |
+| Detached selection | `v1_cdb01cc13b55ac8b6073b36120aeb919a05a42099d82d7a82fd53041f28fe475`, occurrence `1` |
+
+The original conversation opened **Preview Film Practice Log**. **Try form** returned HTTP 404 `BUILDER_PREVIEW_UNAVAILABLE` before creating a detached workspace. The live launcher assigned the trial handler directly while Builder and the handler expected opposite orders for candidate and principal. [Corrective implementation](https://github.com/radz2291/VICT-TORI-Agent/commit/fb2fd9df73a9fe9536a8f867b1aadc97d0566d22) aligns both callers with the Builder callback contract. It preserves existing authority checks and separate owner approval.
+
+The existing one-shot live host stayed up with its transcript and scoped connection. A fresh credential-free detached Tori process verified the staged bytes and exact tree, mounted the same generated candidate using the reviewed VICT composition, and displayed the stock form in a separate Codex in-app browser tab. The fictional 13 December entry held a locked-off reveal for eight beats and proposed a one-beat lead. The page showed one distinct practice date and the next experiment. The saved record was visible after reload. Read-only verification matched all four required values and the native broker receipt. The live workspace had zero `artifact.append` rows. No second provider turn was sent and no lasting installation or owner acceptance occurred.
+
+The fixed handler returned 200 with the exact generated action when opening the sealed live candidate under its stored scope from a fresh qualification process. All five focused worker and lease checks passed. The browser regression initially timed out before synthetic Builder approval appeared. Run alone with the exact fixed sources, `node --disable-warning=ExperimentalWarning --test test/stage04/builder-review-ui.test.mts` passed the composed Build → Try form → separate disposable Settings review. Independent review on `fb2fd9df73a9fe9536a8f867b1aadc97d0566d22` passed the scope and cancellation tests and checked both launchers. No new live turn was available to rerun the original one-tab journey on the patched launcher. Both the live conversation and the detached saved form remain open for the owner.
