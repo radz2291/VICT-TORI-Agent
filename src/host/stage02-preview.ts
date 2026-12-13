@@ -1,7 +1,7 @@
 import {createStage04MutationFence,openStage04Operator,type Reference} from '../stage04/operator/index.ts';
 import {bindStage04OwnerReview} from '../stage04/operator/owner-port.ts';
 import {openStage04ReviewLedger,type Stage04ActivationInput} from '../stage04/operator/coordinator.ts';
-import {isStage04LiveQualification,type Stage04LiveQualification} from '../stage04/live/host-qualification.ts';
+import {isStage04LiveQualificationForHost,type Stage04LiveQualification} from '../stage04/live/host-qualification.ts';
 import type {SyntheticChatWriteOperator} from './stage04-chat-write.ts';
 import {createChatExtensionCards} from './chat-extension-cards.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -52,7 +52,7 @@ type GuardedComposition=Readonly<{
 }>;
 type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarded?:GuardedComposition;
   workspaceExtensions?:readonly TrustedWorkspaceExtension[];
-  generatedChatCard?:Readonly<{actionId:string;fixtureToolInput?:Readonly<{prompt:string;args:Record<string,unknown>}>;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>;
+  generatedChatCard?:Readonly<{actionId:string;fixtureToolInput?:Readonly<{prompt:string;args:Record<string,unknown>;reply?:string}>;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>;
   generatedExtensionModel?:Readonly<{text:string;beforeStream?:(signal:AbortSignal|undefined)=>Promise<void>}>;
   bootstrapGeneratedExtensions?:readonly string[];
   /** In-process synthetic operator, not an HTTP option. */
@@ -70,8 +70,8 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   if(stage04Activation&&(input.guarded||live))throw Error('TORI_STAGE04_ACTIVATION_OFFLINE_ONLY');
   const fence=stage04Activation?createStage04MutationFence():undefined;
   const restored=await (stage04Activation?.restoreDefinitions?.()??[]);
-  if(input.stage04LiveQualification&&(process.platform!=='linux'||!live||input.guarded||input.syntheticChatWriteOperator||
-    !isStage04LiveQualification(input.stage04LiveQualification)))
+  if(input.stage04LiveQualification&&(!live||input.guarded||input.syntheticChatWriteOperator||
+    !isStage04LiveQualificationForHost(input.stage04LiveQualification)))
     throw Error('TORI_STAGE04_QUALIFICATION_DENIED');
   if(input.syntheticChatWriteOperator&&(live||input.guarded||!input.generatedChatCard))
     throw Error('TORI_SYNTHETIC_WRITE_OPERATOR_OFFLINE_ONLY');
@@ -580,7 +580,7 @@ export function generatedStage02ModelAdapter(credential='generated-stage02-only'
   beforeToolContinuation?:(signal:AbortSignal|undefined)=>Promise<void>,
   extensionDraft?:Readonly<{isActive:()=>boolean;text:string;beforeStream?:(signal:AbortSignal|undefined)=>Promise<void>}>,
 
-  chatCard?:Readonly<{actionId:string;fixtureToolInput?:Readonly<{prompt:string;args:Record<string,unknown>}>;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>){
+  chatCard?:Readonly<{actionId:string;fixtureToolInput?:Readonly<{prompt:string;args:Record<string,unknown>;reply?:string}>;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>){
   return {
     routeId,providerId:OFFLINE_MODEL_PROVIDER,...(routeId===previewRouteId?{label:'Generated preview'}:{}),models:[{id:OFFLINE_MODEL_ID}],
     async probe(_model:string,secret:string){return secret===credential?'passed' as const:'invalid-credential' as const;},
@@ -593,7 +593,7 @@ export function generatedStage02ModelAdapter(credential='generated-stage02-only'
       const chatCardTool=chatCardToolName?createDeterministicOfflineModel({
         script:new Proxy(Object.create(null),{get:()=>({
           kind:'tool-call',toolName:chatCardToolName,args:chatCard?.fixtureToolInput?.args??{note:'A lantern lights an empty pier.'},
-          thenText:'The fictional scene review is ready. We can discuss the composition here.',
+          thenText:chatCard?.fixtureToolInput?.reply??'The fictional scene review is ready. We can discuss the composition here.',
         })}),
       }):undefined;
       const ordinary=createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:()=>

@@ -30,7 +30,9 @@ On the clean 0aca06c checkout (same executable code as `5237238cae1accd43d9f6469
 
 The verifier linked the stored turn, native invocation, broker write, sealed draft and Builder handoff. It independently read back the draft before disposing of the temporary workspace. No credentials, raw chat payloads or consent tokens are retained in this evidence. The earlier live attempt was HELD because the operator check incorrectly expected a spent permit to remain active; this run verified the durable transition with the corrected check. See [the earlier checkpoint](https://github.com/radz2291/VICT-TORI-Agent/blob/4b8c1e3a9ca25718c0da3dcd2cacc4d6c2b1f333/docs/evidence/04/stage04-qualification-status.md) and [cold launcher evidence](live-glm-launcher-preflight.md).
 
-## MyTingkap owner walkthrough — OPEN
+## MyTingkap portability findings from the original integration branch
+
+This earlier Windows blocker is resolved on the corrected branch. The live one-tab walkthrough passed on native Windows. [Final MyTingkap closeout](mytingkap-closeout.md).
 
 The Stage 4 specification requires an out-of-process worker with enforced filesystem, network, credential and resource restrictions. It does **not** prescribe Linux. The verified candidate's current isolation adapter is Linux-only: `src/stage04/worker/isolate.mjs` returns `ISOLATION_UNAVAILABLE` outside Linux. That is a portability gap in this build, not a product requirement. The Linux runtime proof remains valid; it does not establish that the usual native Windows preview can run Stage 4.
 

@@ -76,6 +76,14 @@ export class CandidateStaging {
     return packet;
   }
 }
+export function readStagedCandidate(directory,candidate,scope,authorize){
+  const stage=new CandidateStaging(join(directory,'stage04-staging.sqlite'));
+  try{
+    const packet=stage.read(scope,candidate.candidateId,candidate.revision,authorize);
+    if(packet?.envelope.treeDigest===candidate.treeDigest)return packet;
+  }finally{stage.close();}
+}
+
 export function materializeCandidate(packet,trustedRoot){
   verifyPacket(packet);
   const directory=mkdtempSync(join(trustedRoot,'candidate-'));

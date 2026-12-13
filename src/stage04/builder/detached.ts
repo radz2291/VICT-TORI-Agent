@@ -1,5 +1,6 @@
 import {randomBytes,randomUUID} from 'node:crypto';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {startStage02Preview} from '../../host/stage02-preview.ts';
@@ -12,7 +13,8 @@ import {digest} from '../worker/program.mjs';
 
 type Preview=Awaited<ReturnType<typeof startStage02Preview>>;
 type Policies=Parameters<typeof openBuilder>[0];
-type Dependency=Readonly<{assetsDir:string;workerPolicy:Policies['workerPolicy']}>;
+type PreviewRecord=Readonly<{runId:string;recordId:string}>;
+type Dependency=Readonly<{assetsDir:string;workerPolicy:Policies['workerPolicy'];onRecord?:(record:PreviewRecord)=>void}>;
 
 export async function openDetachedForm(packet:any,options:Dependency,signal:AbortSignal){
   signal.throwIfAborted();
@@ -23,15 +25,15 @@ export async function openDetachedForm(packet:any,options:Dependency,signal:Abor
   signal.addEventListener('abort',cancel,{once:true});
   async function close(){
     if(closed)return;closed=true;abort.abort();signal.removeEventListener('abort',cancel);
-    try{await preview?.close();}finally{rmSync(directory,{recursive:true,force:true,maxRetries:5,retryDelay:50});}
+    try{await preview?.close();}finally{await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
   }
   try{
     const files=materializeCandidate(packet,directory),id=files.snapshot.manifest.id,n=names(id);
-    const records:{runId:string;recordId:string}[]=[];
+    const records:PreviewRecord[]=[];
     // Trusted synthetic permission in the fresh detached process only. The
     // normal host, review caller and generated package never receive it.
-    const definition=createDeclarativeExtension({packet,materialized:files,workerPolicy:options.workerPolicy,
-      hasGrant:req=>req.activation.extensionId===id&&req.grant===n.action,onRecord:r=>records.push(r)});
+    const definition=createDeclarativeExtension({packet,materialized:files,workerPolicy:options.workerPolicy,formSignal:abort.signal,
+      hasGrant:req=>req.activation.extensionId===id&&req.grant===n.action,onRecord:r=>{records.push(r);options.onRecord?.(r);}});
     preview=await startStage02Preview({directory,assetsDir:options.assetsDir,vaultKey:randomBytes(32),
       workspaceExtensions:[definition],bootstrapGeneratedExtensions:[id]});
     const origin=preview.server.origin, host=new URL(origin);

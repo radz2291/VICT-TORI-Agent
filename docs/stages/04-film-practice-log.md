@@ -1,6 +1,6 @@
 # Stage 04 — Self-evolution with Film Practice Log
 
-**Status:** Owner selected Film Practice Log as the reference feature. Owner also requires a Stage 4 live-provider qualification check and real installed extensions for all feature-level acceptance demonstrations. This is the planning handoff, not an implementation, activation, deployment, or signed-off stage.
+**Status:** Owner selected Film Practice Log as the reference feature. Owner also requires a Stage 4 live-provider qualification check and real installed extensions for all feature-level acceptance demonstrations. See the MyTingkap preview handoff below for the current implementation and review boundary.
 
 **Baseline:** [merged Stage 3](https://github.com/radz2291/VICT-TORI-Agent/commit/774cb6d450dc18925ce76427e289c49d07be0798); recheck remote main and load [AGENTS.md](../../AGENTS.md), [master specification §7](../architecture/MASTER-SPEC.md#7-how-tori-changes-itself), [A8](../architecture/MASTER-SPEC.md#8-vict-amendments-and-limits), the [Foundry stage gate](../architecture/FOUNDRY-STAGE-GATE.md), and [Tori's extension-builder skill](../../.agents/skills/tori-extension-builder/SKILL.md). The Decision Log example's technical requirements carry over; only the product being built changes. Use [VICT App Foundry at the current pinned baseline](https://github.com/radz2291/vict-02/tree/4bfac02691539cb9f02aef3b7753a1030e99b2cf/.agents/skills/vict-app-foundry) with the exact 19 archived packages/lock; qualify any pin changes separately.
 
@@ -23,3 +23,17 @@
 ## Tracking and delivery
 
 Rolladice Work **TORIS4** holds the shared Foundry standard and worker tickets. The Codex lead owns baseline, integration and evidence, delegates disjoint work, posts updates on the project, and stops at review or at a demonstrated unsupported boundary. GitHub is canonical for declarations, code, stage state and receipts; workers link their exact candidate revisions. Do not start Stage 5 or merge/deploy from this planning handoff.
+
+## MyTingkap preview handoff · 11 December 2026 MYT
+
+The native Windows **Build → saved candidate → Try form** preview is ready for owner review on `codex/stage04-mytingkap-native-preview`. [Reviewed implementation](https://github.com/radz2291/VICT-TORI-Agent/commit/e7c74c1941af3656a727b93748b83d79831babcb) · [Windows evidence](../evidence/04/mytingkap-native-preview.md). The detached form, scope refusals, native Settings decision and recovery checks passed with synthetic data. The owner opened the review gate by requesting a working preview. Owner acceptance and release decisions remain open.
+
+## MyTingkap live qualification · 13 December 2026 MYT
+
+The owner requested one ordinary chat with real GLM on the reviewed Windows preview, followed by the real Builder candidate and a stock Try form save. [Windows live handoff evidence](../evidence/04/mytingkap-live-glm.md). Live GLM completed the ordinary chat Build. The exact generated candidate saved a fictional entry through its stock form in a separate detached in-app tab. The running earlier launcher refused Try form in the original live tab. The corrected callback passed the Windows browser regression and independent review. The single-tab follow-up is recorded below. [Windows live evidence](../evidence/04/mytingkap-live-glm.md#13-december-2026-myt--live-build-and-detached-save)
+
+## Engineering closeout · 13 December 2026 MYT
+
+**PASS on MyTingkap.** Live GLM in ordinary Tori chat produced the exact sealed candidate on the corrected launcher. The same in-app tab opened Preview and Try form, saved a fictional entry, then reopened the same trial after reload. Read-back matched one detached broker record, and the serving selection was unchanged. All 29 scoped Stage 1–3 regressions passed with zero skips. The six Foundry checks and release gates are reconciled in the [closeout evidence](../evidence/04/mytingkap-closeout.md).
+
+[Draft PR #7](https://github.com/radz2291/VICT-TORI-Agent/pull/7) is ready for integration review. Owner acceptance, main merge, lasting installation and deployment remain open.

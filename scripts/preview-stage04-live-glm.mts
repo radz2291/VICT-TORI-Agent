@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
+import {createSqliteAgentControlStores} from '@victframework/store-sqlite';
 import {loadExtensionPackage,resolveExtensionCandidate} from '../src/extensions/index.ts';
 import {openStage02Coordinator} from '../src/host/stage02-preview.ts';
 import {startLocalWorkspaceServer} from '../src/host/local-http.ts';
@@ -16,6 +17,10 @@ import {canonical,digest} from '../src/stage04/worker/program.mjs';
 import {runStage04Worker} from '../src/stage04/worker/isolate.mjs';
 import {createStage04QualificationHandoff,stage04ProposalBinding} from '../src/stage04/live/host-qualification.ts';
 import {stage04QualificationRoute} from '../src/stage04/live/proposal-permit.ts';
+import {readWindowsWorkerPolicy} from '../src/stage04/worker/windows-helper/policy.mjs';
+import {createInteractivePreviews} from '../src/stage04/builder/interactive.ts';
+import {openDetachedForm} from '../src/stage04/builder/detached.ts';
+import {CandidateStaging,readStagedCandidate} from '../src/stage04/builder/staging.mjs';
 
 const program={version:1,fields:{brief:{codec:'text',required:true}},output:{brief:'brief'},
   effect:{kind:'candidate.prepare',resource:stage04ProposalBinding.resource}};
@@ -35,21 +40,35 @@ type Core=Awaited<ReturnType<typeof openStage02Coordinator>>;
 export async function openStage04LiveGlmPreview(assetsDir:string, options:Readonly<{
   /** Launcher-owned dedicated persistent ledger, not part of the disposable app or a credential store. */
   permitLedger?:DatabaseSync;
+  windowsWorkerDirectory?:string;
 }>={}){
-  if(process.platform!=='linux')throw unavailable();
+  const windows=process.platform==='win32';
+  if(!windows&&process.platform!=='linux')throw unavailable();
   const brief=briefContract.parse(recipe);
   if(!brief.ok)throw unavailable();
   const inputs={brief:canonical(brief.value)};
-  const workerPolicy={unshare:bin('unshare'),bwrap:bin('bwrap'),prlimit:bin('prlimit'),node:capturePin(process.execPath),
+  const workerPolicy=windows?readWindowsWorkerPolicy(options.windowsWorkerDirectory):{unshare:bin('unshare'),bwrap:bin('bwrap'),prlimit:bin('prlimit'),node:capturePin(process.execPath),
     libraries:[...new Set(execFileSync('ldd',[process.execPath],{encoding:'utf8'}).match(/\/lib(?:64)?\/[^\s]+/gu))].map(capturePin),
     cpuSeconds:3,addressBytes:1073741824,openFiles:64,wallMs:8000,heapMiB:64,messageBytes:262144};
-  // Validate the selected Linux worker before opening a Settings handoff.
+  // Validate the selected native worker before opening a Settings handoff.
   // No provider call, no credentials, no catalog activation or effect commit.
   const isolated=await runStage04Worker({program,inputs,policy:workerPolicy});
   if(isolated.programDigest!==digest(program)||isolated.inputDigest!==digest(inputs))throw unavailable();
   const packageSetDigest=JSON.parse(execFileSync(process.execPath,
     ['scripts/verify-stage02-package-pins.mjs','vendor/stage02/manifest.json','package-lock.json'],{encoding:'utf8'})).packageSetDigest;
+  const assets=resolve(assetsDir);
+  let closing=false;
+  let savedTrial:Readonly<{runId:string;recordId:string}>|undefined;
+  const trials=windows?createInteractivePreviews({
+    validityMs:15*60*1000,
+    async open(candidate,scope,signal){
+      const packet=readStagedCandidate(directory,candidate,scope,()=>closing?'stale':'allow');
+      if(!packet)throw Error('BUILDER_PREVIEW_STALE');
+      return openDetachedForm(packet,{assetsDir:assets,workerPolicy,onRecord:record=>{savedTrial=record;}},signal);
+    },
+  }):undefined;
   const builder=openBuilder({workerPolicy,authorPolicy:{wallMs:10000,messageBytes:512*1024},packageSetDigest,
+    ...(trials?{previewForm:trials.handle}:{}),
     allowedRoute:route=>route.routeId===stage04QualificationRoute.routeId&&route.providerId===stage04QualificationRoute.providerId&&
       route.modelId===stage04QualificationRoute.modelId});
   const snapshot=loadExtensionPackage(builder.directory);
@@ -66,7 +85,7 @@ export async function openStage04LiveGlmPreview(assetsDir:string, options:Readon
     // Cold/offline preflight is deliberately never armable. The trusted
     // operator supplies the same dedicated consent ledger across launches.
     if(!options.permitLedger)database=new DatabaseSync(':memory:');
-    const handoff=createStage04QualificationHandoff(options.permitLedger??database!);
+    const handoff=createStage04QualificationHandoff(options.permitLedger??database!,windows?isolated:undefined);
     core=await openStage02Coordinator({directory,vaultKey:key,isolatedDevelopmentGlm:true,
       stage04LiveQualification:handoff.qualification,
       workspaceExtensions:[{...builder,open(host){
@@ -75,8 +94,8 @@ export async function openStage04LiveGlmPreview(assetsDir:string, options:Readon
       }}],
     });
     const c=core;
-    let armed=false,closing=false;
-    const server=await startLocalWorkspaceServer({assetsDir:resolve(assetsDir),createWorkspacePort:c.createWorkspacePort,
+    let armed=false;
+    const server=await startLocalWorkspaceServer({assetsDir:assets,createWorkspacePort:c.createWorkspacePort,
       extensionUi:c.extensionUi,
       stage02:{read:c.stage02.read,async command(intent){
         if(armed)throw new Stage02Error('DENIED');
@@ -139,11 +158,45 @@ export async function openStage04LiveGlmPreview(assetsDir:string, options:Readon
         armed=true;
         return {prompt};
       },
+      /** Trusted, sanitized read-back after the live run settles. */
+      async evidence(){
+        const identity=hostIdentity, selected=c.extensionUi.lifecycle.capture(extensionId);
+        if(!armed||closing||!identity||!selected||!await c.extensionUi.lifecycle.authorizes(selected))return;
+        const db=new DatabaseSync(join(directory,'stage04-worker.sqlite'),{readOnly:true});
+        try{
+          const proposal=db.prepare('SELECT operation,binding,receipt FROM tori_worker_commit_v1 '+
+            'WHERE actor=? AND workspace=? AND extension=? AND action=? AND kind=?').all(
+              identity.actorId,identity.workspaceId,extensionId,stage04ProposalBinding.action,'candidate.prepare');
+          if(proposal.length!==1)return;
+          const row=proposal[0]!,binding=JSON.parse(String(row.binding)),receipt=JSON.parse(String(row.receipt));
+          const control=createSqliteAgentControlStores({path:join(directory,'switch-control.sqlite')});
+          const stages=new CandidateStaging(join(directory,'stage04-staging.sqlite'));
+          try{
+            const invocation=await control.invocations.getInvocationByIdempotencyKey(String(row.operation));
+            if(invocation?.status!=='completed'||invocation.capabilityId!==stage04ProposalBinding.action||
+              invocation.capabilityRevision!==stage04ProposalBinding.revision||
+              invocation.approvalDisposition!=='host-policy-write-without-separate-approval')return;
+            const turn=await control.turns.getTurn(invocation.turnId),admission=turn?.admission;
+            if(turn?.status!=='completed'||admission?.providerId!==stage04QualificationRoute.providerId||
+              admission.modelId!==stage04QualificationRoute.modelId||admission.applicationReleaseVersion!==selected.releaseVersion||
+              admission.releaseSelectionRevision!==selected.selectionOccurrence)return;
+            const packet=stages.read(identity,binding.proposalId,binding.candidateRevision,
+              ()=>c.extensionUi.lifecycle.isCurrent(selected)?'allow':'stale');
+            if(!packet||packet.envelope.base.release!==selected.releaseVersion||
+              packet.envelope.base.occurrence!==selected.selectionOccurrence||receipt.nativeRunId!==binding.nativeRunId)return;
+            return {route:stage04QualificationRoute,turnId:turn.turnId,invocationId:invocation.invocationId,
+              runId:binding.nativeRunId,receiptId:receipt.receiptId,candidateId:packet.envelope.candidateId,
+              revision:packet.envelope.revision,treeDigest:packet.envelope.treeDigest,
+              release:selected.releaseVersion,occurrence:selected.selectionOccurrence,trial:savedTrial,
+              generatedSelected:c.environment.listReleasePackages(selected.releaseVersion).some(pkg=>pkg.id===packet.envelope.extensionId)};
+          }finally{try{stages.close();}finally{control.close();}}
+        }finally{db.close();}
+      },
       async close(){
         if(closing)return;
         closing=true;
         handoff.qualification.revoke();
-        try{await server.close();}finally{
+        try{await Promise.all([server.close(),trials?.close()]);}finally{
           try{await c.close();}finally{database?.close();await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
         }
       },
@@ -155,7 +208,7 @@ export async function openStage04LiveGlmPreview(assetsDir:string, options:Readon
 }
 
 async function check(assets:string){
-  const preview=await openStage04LiveGlmPreview(assets);
+  const preview=await openStage04LiveGlmPreview(assets,{windowsWorkerDirectory:process.env.TORI_STAGE04_WINDOWS_WORKER});
   try{
     assert.equal((await fetch(preview.server.origin+'/api/environment/connections')).status,401);
     const auth=await fetch(preview.server.bootstrapUrl,{redirect:'manual'});

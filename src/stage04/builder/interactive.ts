@@ -42,7 +42,7 @@ export function createInteractivePreviews(options:{
   };
   return {
     async close(){closed=true;await Promise.all([...active].map(([k,e])=>drop(k,e)));},
-    async handle(scope:Scope,candidate:BuilderCandidate,command:PreviewCommand,authorize:()=>boolean){
+    async handle(candidate:BuilderCandidate,scope:Scope,command:PreviewCommand,authorize:()=>boolean){
       if(closed||!authorize()||!isBuilderCandidate(candidate)||command.candidateId!==candidate.candidateId)return unavailable;
       const k=key(scope);
       let old=active.get(k);

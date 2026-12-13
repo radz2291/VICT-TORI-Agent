@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {mkdtempSync,readdirSync,rmSync} from 'node:fs';
+import {mkdtempSync,readdirSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -37,7 +38,15 @@ const plans=ids.map((id,index)=>{
 
 test('the same Tori host boots only a durably matched extension candidate and fences stale generations', async t=>{
   const directory=mkdtempSync(join(tmpdir(),'tori-stage02-real-mount-'));
-  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  let workspace:Awaited<ReturnType<typeof openOwnerConfiguredNativeConversation>>;
+  let journal:ReturnType<typeof openStage02ScheduleJournal>|undefined;
+  t.after(async()=>{
+    try{journal?.close();}
+    finally{
+      try{await workspace?.close();}
+      finally{await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
+    }
+  });
   let approved:Readonly<{release:string;occurrence:number}>|undefined;
   let captured:NativeWorkspaceExtensionCandidate|undefined;
   let authorized=true;
@@ -118,8 +127,7 @@ test('the same Tori host boots only a durably matched extension candidate and fe
   assert.equal(readdirSync(directory).some(x=>x.startsWith('native-release-')),false);
   assert.deepEqual(hits,[]);
   approved={release:captured.releaseVersion,occurrence:3};
-  let workspace=await openOwnerConfiguredNativeConversation(opts);
-  t.after(()=>workspace.close());
+  workspace=await openOwnerConfiguredNativeConversation(opts);
   const e=workspace.extensionNative;
   assert.ok(e?.host&&e.candidate.releaseVersion===approved.release);
   assert.equal(e.selection.selectionRevision,3);
@@ -135,8 +143,7 @@ test('the same Tori host boots only a durably matched extension candidate and fe
   const early=await e.host.dispatch({generation:e.selection.generation,actionId:plans[0]!.actionId,input:{}},{});
   assert.equal(early.ok,false);
   assert.deepEqual(hits,[]);
-  const journal=openStage02ScheduleJournal(join(directory,'scoped-journal.sqlite'));
-  t.after(()=>journal.close());
+  journal=openStage02ScheduleJournal(join(directory,'scoped-journal.sqlite'));
   const now=new Date('2026-12-10T00:30:05.000Z');
   const schedule=selected.assembly!.schedules[0]!;
   const scope={workspaceId:'workspace.proof',appId:e.candidate.applicationId,scheduleId:schedule.id};
