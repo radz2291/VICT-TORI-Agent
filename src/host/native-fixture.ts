@@ -185,6 +185,8 @@ export interface NativeWorkspaceChatTool {
   readonly input?:Contract;
   /** Trusted host registration only. Reads remain the default; writes require native decision. */
   readonly write?:ChatWriteRegistration;
+  /** Set only by the checked, installed record adapter in the integrated review workspace. */
+  readonly ownerRecordApproval?:Readonly<{title:string}>;
   acceptResult?(subject:ExtensionChatInvocation,result:NativeActionResult):unknown|Promise<unknown>;
   /** Host-derived stable effect policy token; undefined means this tool cannot be admitted. */
   admissionEpoch?():string|undefined;
@@ -527,6 +529,7 @@ interface RuntimeOptions {
   readonly extensions?:NativeWorkspaceExtensions;
   /** In-process disposable coordinator only; no browser or extension may supply it. */
   readonly syntheticChatWriteOperator?:SyntheticChatWriteOperator;
+  readonly ownerBuilderPreparation?:true;
   readonly stage04LiveQualification?:Stage04LiveQualification;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
   readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>;developmentGlm?:true;ownerLocalSettings?:true}>;
@@ -678,6 +681,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const ownerConfig=switchProof?.ownerConfig;
   const syntheticOperator=options.syntheticChatWriteOperator;
   const stage04Qualification=options.stage04LiveQualification;
+  if(options.ownerBuilderPreparation&&(syntheticOperator||stage04Qualification||plan||toolQualification||!ownerConfig?.sharedConversation))
+    throw Error('TORI_OWNER_BUILDER_PREPARATION_UNAVAILABLE');
+  const builderApprover='tori.local.builder-preparation-approver';
   if(stage04Qualification&&(!isStage04LiveQualificationForHost(stage04Qualification)||syntheticOperator||plan||toolQualification||
     options.guardedTreeDelete||options.dedicatedDeletionStartup||!ownerConfig?.sharedConversation||
     ownerConfig.experimentalInlineVersionReview!=='approved-development-glm'||ownerConfig.adapters.length!==1||
@@ -775,6 +781,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     if(syntheticOperator&&native.writeWorkflows.size)await stores.actors.upsert({
       actorId:syntheticChatWriteApprover,roles:['approver'],scopes:[],status:'active',createdAt:Date.now(),
     });
+    const ownerBuilderPreparation=options.ownerBuilderPreparation&&(native.writeWorkflows.has(stage04ProposalBinding.action)||
+      options.extensions?.chatTools?.some(tool=>tool.ownerRecordApproval&&native.writeWorkflows.has(tool.actionId)));
+    if(ownerBuilderPreparation)await stores.actors.upsert({actorId:builderApprover,roles:['approver'],scopes:[],status:'active',createdAt:Date.now()});
     const owner=product.forOwner(actor);
     const visibleSession=(id:string)=>!options.dedicatedDeletionStartup||owner.listSessions().some(row=>row.id===id);
     const management=owner.profiles?.();
@@ -1432,6 +1441,23 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       return !!choice&&choice.policyRevision===bound.policyRevision&&choice.settingsRevision===bound.settingsRevision&&
         choice.permittedTools.some(ref=>ref.capabilityId===approval.capabilityId&&ref.capabilityRevision===approval.capabilityRevision);
     }
+    async function pendingBuilderPreparation(approval:AgentApprovalRecord,sessionId:string,turnId:string){
+      if(approval.turnId!==turnId||approval.status!=='pending'||approval.expiresAt<=Date.now())return;
+      const preparing=approval.capabilityId===stage04ProposalBinding.action&&approval.capabilityRevision===stage04ProposalBinding.revision;
+      const generatedRecord=options.extensions?.chatTools?.find(tool=>tool.actionId===approval.capabilityId&&
+        tool.write?.capabilityRevision===approval.capabilityRevision)?.ownerRecordApproval;
+      if((!preparing&&!generatedRecord)||!await stillPendingWrite(approval))return;
+      const [turn,invocation]=await Promise.all([stores.turns.getTurn(turnId),stores.invocations.getInvocation(approval.invocationId)]);
+      const session=turn&&authorizedSession(actor,turn.threadId);
+      if(!turn||session?.id!==sessionId||turn.status!=='awaiting-approval'||
+        invocation?.turnId!==turnId||invocation.actorId!==actor.actorId||invocation.toolCallId!==approval.toolCallId||
+        invocation.capabilityId!==approval.capabilityId||invocation.capabilityRevision!==approval.capabilityRevision||
+        invocation.argDigest!==approval.argDigest||invocation.effect!=='write'||invocation.status!=='intent'||
+        invocation.approvalRequired!==true||invocation.approvalDisposition!=='default-effect-policy'||
+        approval.expiresAt<=Date.now()||!await native.stillAuthorized())return;
+      return {approvalId:approval.approvalId,expiresAt:approval.expiresAt,
+        ...(generatedRecord&&!preparing?{recordTitle:generatedRecord.title}:{})};
+    }
     if(syntheticOperator&&native.writeWorkflows.size)syntheticOperator.bind(async intent=>{
       if(!await native.stillAuthorized())throw Error('TORI_SYNTHETIC_WRITE_DECISION_DENIED');
       const approval=await stores.approvals.getApproval(intent.approvalId);
@@ -1555,6 +1581,24 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     }):undefined;
     const runtime = Object.freeze({
       ...(extensionNative?{extensionNative}:{}),
+      ...(ownerBuilderPreparation?{builderPreparation:{
+        async read(sessionId:string,turnId:string){
+          const pending=[];
+          for(const approval of await stores.approvals.listOpenApprovals()){
+            const occurrence=await pendingBuilderPreparation(approval,sessionId,turnId);
+            if(occurrence)pending.push(occurrence);
+          }
+          return pending;
+        },
+        async decide(input:import('../browser/port.ts').BuilderPreparationDecision,isCurrent:()=>boolean){
+          const approval=await stores.approvals.getApproval(input.approvalId);
+          if(!isCurrent()||!approval||!await pendingBuilderPreparation(approval,input.sessionId,input.turnId))return false;
+          const operator=authenticatedActorContext(await stores.actors.get(builderApprover),builderApprover);
+          if(!isCurrent()||approval.expiresAt<=Date.now()||!await native.stillAuthorized()||!isCurrent())return false;
+          await service.decideToolApproval(operator,{approvalId:approval.approvalId,decision:input.decision});
+          return true;
+        },
+      }}:{}),
       ...(options.extensions?.extensionAgentTurns?{
         async startExtensionAgentTurn(sessionId:string,text:string,pin:Readonly<{
           idempotencyKey:string;applicationReleaseVersion:string;expectedReleaseSelectionRevision:number;requireNoTools:true;

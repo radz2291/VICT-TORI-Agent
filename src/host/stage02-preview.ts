@@ -1,6 +1,7 @@
 import {createStage04MutationFence,openStage04Operator,type Reference} from '../stage04/operator/index.ts';
+import {isIntegratedStage04Review} from '../stage04/builder/review.ts';
 import {bindStage04OwnerReview} from '../stage04/operator/owner-port.ts';
-import {openStage04ReviewLedger,type Stage04ActivationInput} from '../stage04/operator/coordinator.ts';
+import {openStage04ReviewLedger,type Stage04ActivationInput,type Stage04SelectedMaterial} from '../stage04/operator/coordinator.ts';
 import {isStage04LiveQualificationForHost,type Stage04LiveQualification} from '../stage04/live/host-qualification.ts';
 import type {SyntheticChatWriteOperator} from './stage04-chat-write.ts';
 import {createChatExtensionCards} from './chat-extension-cards.ts';
@@ -59,15 +60,18 @@ type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarde
   syntheticChatWriteOperator?:SyntheticChatWriteOperator;
   /** Opt-in review only, never select an owner directory. No local secret seeding. */
   isolatedDevelopmentGlm?:true;
-  /** Opt-in disposable standalone activation qualification, not live bootstrap. */
+  /** Exact checked material for disposable Stage 4 review. */
   stage04Activation?:Stage04ActivationInput;
   stage04LiveQualification?:Stage04LiveQualification;
+  ownerBuilderPreparation?:true;
 };
 export async function openStage02Coordinator(input:CoordinatorInput){
   if(input.guarded&&input.workspaceExtensions?.length)throw new Error('TORI_EXTENSION_PREVIEW_LANE_REQUIRED');
   const live=input.isolatedDevelopmentGlm===true;
   const stage04Activation=input.stage04Activation;
-  if(stage04Activation&&(input.guarded||live))throw Error('TORI_STAGE04_ACTIVATION_OFFLINE_ONLY');
+  const integratedReview=!!stage04Activation&&live&&input.ownerBuilderPreparation===true&&!input.stage04LiveQualification&&
+    !input.syntheticChatWriteOperator&&isIntegratedStage04Review(stage04Activation,input.directory);
+  if(stage04Activation&&(input.guarded||live&&!integratedReview))throw Error('TORI_STAGE04_ACTIVATION_OFFLINE_ONLY');
   const fence=stage04Activation?createStage04MutationFence():undefined;
   const restored=await (stage04Activation?.restoreDefinitions?.()??[]);
   if(input.stage04LiveQualification&&(!live||input.guarded||input.syntheticChatWriteOperator||
@@ -221,7 +225,8 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,
     experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
     modeId,adapters:[live?stage03DevelopmentProvider():offlineAdapter],
-    syntheticChatWriteOperator:input.syntheticChatWriteOperator,stage04LiveQualification:input.stage04LiveQualification};
+    syntheticChatWriteOperator:input.syntheticChatWriteOperator,stage04LiveQualification:input.stage04LiveQualification,
+    ownerBuilderPreparation:input.ownerBuilderPreparation};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
     scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants,
     ...(dynamicIds.has(p.id)?{guardedCandidate:true as const}:{})}));
@@ -428,13 +433,19 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   });
 
   const reviewLedger=stage04Activation&&openStage04ReviewLedger(join(input.directory,'stage04-owner-review.sqlite'),stage04Activation.occupantKey);
+  const rollbackMaterials=new Map<string,{material:Stage04SelectedMaterial;evidence:string}>();
   const stage04Operator=stage04Activation&&fence&&openStage04Operator({
     appId,native:operator,store:durable.control,builder,installer,fence,
     now:()=>now().getTime(),approvalValidityMs:stage04Activation.approvalValidityMs,
-    readEvidence:stage04Activation.readEvidence,readAuthority:stage04Activation.readAuthority,
+    readEvidence:reference=>integratedReview&&reference.kind==='rollback'
+      ?Promise.resolve(rollbackMaterials.get(reference.candidateId)?.evidence)
+      :stage04Activation.readEvidence(reference),
+    readAuthority:stage04Activation.readAuthority,
     isOwner:identity=>identity===owner,
     async readCandidate(reference){
-      const material=await stage04Activation.readMaterial(reference);
+      const material=integratedReview&&reference.kind==='rollback'
+        ?rollbackMaterials.get(reference.candidateId)?.material
+        :await stage04Activation.readMaterial(reference);
       if(!material)return;
       const raw=material.snapshot;
       const base=environment.listReleasePackages(raw.base.release);
@@ -475,8 +486,40 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       await mount({releaseVersion:release.releaseVersion,occurrence},set);
     },
   });
+  async function rollbackTarget(){
+    if(!integratedReview||closing||!reviewLedger)return;
+    const current=await readRelease();
+    if(!current)return;
+    const rows=await durable.control.listReleaseSelections(appId);
+    const selected=rows.find(row=>row.selectionRevision===current.occurrence&&row.releaseVersion===current.releaseVersion);
+    const previous=rows.find(row=>row.selectionRevision===current.occurrence-1);
+    if(!selected||!previous||!inCurrentSelection(current))return;
+    for(const installation of reviewLedger.list()){
+      const {view,review}=installation;
+      if(view.kind!=='install'||view.targetRelease!==current.releaseVersion||
+        view.release!==previous.releaseVersion||view.occurrence!==previous.selectionRevision)continue;
+      if((await operator.get(builder,review.id))?.status!=='committed')continue;
+      const receipts=await durable.control.listOperationReceipts(review.id);
+      if(receipts.some(receipt=>receipt.state==='applied'&&receipt.operationDigest===selected.operationId))
+        return {current,previous,installation};
+    }
+  }
   const stage04OwnerReview=stage04Operator&&reviewLedger&&bindStage04OwnerReview({
     operator:stage04Operator,owner:async()=>!closing?owner:undefined,
+    ...(integratedReview?{async canPrepareRollback(){return !!await rollbackTarget();},
+      async prepareRollback(){
+        const target=await rollbackTarget();
+        if(!target||!stage04)throw new Stage02Error('STALE');
+        const {current,previous,installation}=target;
+        const reference={candidateId:randomUUID(),revision:'1',kind:'rollback'} as const;
+        rollbackMaterials.set(reference.candidateId,{
+          evidence:installation.review.digest,
+          material:{snapshot:{...reference,base:{release:current.releaseVersion,occurrence:current.occurrence},
+            grants:[],config:{},dataTransition:{kind:'preserve'}},targetRelease:previous.releaseVersion},
+        });
+        try{return await stage04.propose(reference);}
+        catch(error){rollbackMaterials.delete(reference.candidateId);throw error;}
+      }}:{}),
     async reviewed(id){
       if(id)return reviewLedger.get(id);
       for(const row of reviewLedger.list()){
@@ -553,13 +596,16 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   }catch(error){await close();throw error;}
 }
 
-export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>&{assetsDir:string;port?:number}){
+export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>&{assetsDir:string;port?:number;selectBundledReviewExtensions?:true}){
   const core=await openStage02Coordinator(input);
   try{
-    if(input.bootstrapGeneratedExtensions?.length){
+    if(input.selectBundledReviewExtensions&&(!input.isolatedDevelopmentGlm||!input.ownerBuilderPreparation))
+      throw Error('TORI_INTEGRATED_REVIEW_REQUIRED');
+    const initial=input.selectBundledReviewExtensions?['tori.scene-review','tori.builder']:input.bootstrapGeneratedExtensions;
+    if(initial?.length){
       // Only a disposable launcher supplies this list. Each candidate still
       // goes through exact native preparation, approval, commit and mount.
-      for(const extensionId of input.bootstrapGeneratedExtensions){
+      for(const extensionId of initial){
         const empty=await core.stage02.read();
         if(empty.candidate||!empty.entries.some(row=>row.id===extensionId&&row.state==='available'))
           throw new Error('TORI_GENERATED_EXTENSION_SELECTION_REQUIRED');

@@ -12,7 +12,7 @@ import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
 import type { InlineVersionCommand } from '../browser/inline-version-port.ts';
 import type { ChatMetadataMutation } from '../workspace/store.ts';
-import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from '../browser/port.ts';
+import type { BuilderPreparationDecision, NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from '../browser/port.ts';
 import type { AgentReasoningScope } from '@victframework/contracts';
 import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
 import { drainBrowserReasoning } from './reasoning-browser-bridge.ts';
@@ -39,6 +39,7 @@ type Action = { action: 'select-session'; id: string } |
   | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' }
   | { action: 'native-conversation'; request: NativeConversationRequest }
   | { action: 'inline-version';input:InlineVersionCommand }
+  | { action:'decide-builder-preparation';input:BuilderPreparationDecision }
   | { action: 'chat-extension-answer'; sessionId:string;answer:ChatExtensionAnswer }
   | { action: 'create-conversation' }
   | { action:'manage-conversation';command:ChatMetadataMutation }
@@ -49,6 +50,10 @@ function actionFrom(input: unknown): Action | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const obj = input as Record<string, unknown>;
   const keys = Object.keys(obj);
+  if(obj.action==='decide-builder-preparation'&&keys.length===5&&localId(obj.sessionId)&&localId(obj.turnId)&&
+    parseStage04ReviewId(obj.approvalId)&&(obj.decision==='approved'||obj.decision==='declined')){
+    return {action:obj.action,input:{sessionId:obj.sessionId,turnId:obj.turnId,approvalId:obj.approvalId,decision:obj.decision}};
+  }
   if(obj.action==='chat-extension-answer'&&keys.length===3&&localId(obj.sessionId)){
     const answer=parseChatExtensionAnswer(obj.answer);
     if(answer)return {action:obj.action,sessionId:obj.sessionId,answer};
@@ -167,6 +172,7 @@ function readJson(req: IncomingMessage, limit: number): Promise<JsonBody> {
 }
 
 export interface LocalWorkspacePort extends WorkspacePort {
+  decideBuilderPreparation?(input:BuilderPreparationDecision,authorized?:()=>boolean):Promise<boolean>;
   currentSessionId?():string|null|Promise<string|null>;
   refreshAfterSettingsChange?():void;
   /** Presence makes native Send/Stop the only permitted HTTP turn path. */
@@ -341,7 +347,8 @@ export async function startLocalWorkspaceServer(options: {
       if(req.method==='GET'){
         const values=new URL(raw,origin).searchParams, id=values.get('id');
         if(values.size!==0&&(values.size!==1||!parseStage04ReviewId(id))){respond(res,404,{error:'NOT_FOUND'});return;}
-        respond(res,200,{review:await approval.read(id??undefined)??null});return;
+        respond(res,200,{review:await approval.read(id??undefined)??null,
+          ...(await approval.canPrepareRollback?.()?{canPrepareRollback:true}:{})});return;
       }
       if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
       if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
@@ -350,9 +357,15 @@ export async function startLocalWorkspaceServer(options: {
       }
       const parsed=await readJson(req,LIMIT);
       if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
-      const intent=parsed.kind==='valid'&&parseStage04OwnerApproval(parsed.value);
-      if(!intent){respond(res,400,{error:'INVALID'});return;}
       if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+      const request=parsed.kind==='valid'?parsed.value:undefined;
+      if(approval.prepareRollback&&request&&typeof request==='object'&&
+        Object.keys(request).length===1&&'kind' in request&&request.kind==='prepare-rollback'){
+        const result=await approval.prepareRollback();
+        respond(res,result.status,result.body);return;
+      }
+      const intent=parseStage04OwnerApproval(request);
+      if(!intent){respond(res,400,{error:'INVALID'});return;}
       const result=await approval.approve(intent);
       if(result.status===200||result.status===503)port.refreshAfterSettingsChange?.();
       respond(res,result.status,result.body);
@@ -609,6 +622,11 @@ export async function startLocalWorkspaceServer(options: {
             if (action.action === 'send') await port.send(action.text, action.request);
             else await port.stop();
             break;
+          case 'decide-builder-preparation': {
+            const authorized=()=>!closed&&session.expires>Date.now()&&sessions.get(supplied[0]!.slice(cookieName.length+1))===session;
+            try{if(await port.decideBuilderPreparation?.(action.input,authorized))break;}catch{/* A decision lost its current binding. */}
+            respond(res,409,{error:'BUILDER_PREPARATION_UNAVAILABLE'});return;
+          }
           case 'chat-extension-answer':
             if(!port.chatExtensionAnswer||!await port.chatExtensionAnswer({sessionId:action.sessionId,answer:action.answer})){
               respond(res,409,{error:'CHAT_EXTENSION_ANSWER_UNAVAILABLE'});return;

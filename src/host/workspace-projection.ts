@@ -2,7 +2,7 @@ import type { ChatMetadata, ChatMetadataMutation } from '../workspace/store.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentTurnStartResult } from '@victframework/control';
 import type { AgentStreamHub, AgentTurnRecord } from '@victframework/runtime';
-import type { NativeConversationDocument, NativeConversationRelease, NativeConversationRequest, TurnSendRequest, WorkspaceView } from '../browser/port.ts';
+import type { BuilderPreparationDecision, NativeConversationDocument, NativeConversationRelease, NativeConversationRequest, TurnSendRequest, WorkspaceView } from '../browser/port.ts';
 import type { InlineVersionCommand,InlineVersionView } from '../browser/inline-version-port.ts';
 import type { LocalWorkspacePort } from './local-http.ts';
 import type { AgentReasoningScope } from '@victframework/contracts';
@@ -15,6 +15,10 @@ import type {ChatExtensionAnswer,ChatExtensionCardView} from './chat-extension-c
 type Tool = RunView['tools'][number];
 
 export interface WorkspaceRuntime {
+  builderPreparation?:{
+    read(sessionId:string,turnId:string):Promise<NonNullable<WorkspaceView['builderPreparations']>>;
+    decide(input:BuilderPreparationDecision,isCurrent:()=>boolean):Promise<boolean>;
+  };
   inlineVersions?: {
     active(id:string):string;
     project(id:string, history:readonly Message[]):Promise<{view:InlineVersionView;moves:ReadonlyMap<string,{previous?:string;next?:string}>}>;
@@ -138,6 +142,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       const extensionUi=id!==null&&await opts.extensionUi?.(id);
       const cards=id!==null&&opts.chatCards?await opts.chatCards.read(id,history):undefined;
       const byTurn=new Map(history.map(item=>[item.id,item.replyToRun]));
+      const builderPreparations=running&&id!==null?await runtime.builderPreparation?.read(id,run.turn.turnId):undefined;
       const stage04LiveSendMode=opts.stage04LiveSendMode?.();
       const liveSendEnded=stage04LiveSendMode==='review-only';
       return {
@@ -164,6 +169,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         }}:{}),
         ...(opts.qualificationMode===undefined?{}:{qualificationMode:opts.qualificationMode}),
         ...(stage04LiveSendMode?{stage04LiveSendMode}:{}),
+        ...(builderPreparations&&selected===id&&runs.get(id!)===run?{builderPreparations}:{}),
         ...(runtime.chatMetadata&&opts.installedConversation?.manageChat?{chatManagement:runtime.chatMetadata().map(item=>({...item,busy:busyChat(item.id)}))}:{}),
         sessions:sessions.map(({id,title})=>({id,title})),agents:runtime.agents,
         sessionId:id,agentId:session?.profileId??null,responderRevision:session?.responderRevision,
@@ -254,6 +260,14 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       }
     return {
       read,currentSessionId,
+      ...(runtime.builderPreparation?{async decideBuilderPreparation(input,authorized=()=>true){
+        const current=()=>authorized()&&selected===input.sessionId&&runs.get(input.sessionId)?.phase==='running'&&
+          runs.get(input.sessionId)?.turn.turnId===input.turnId;
+        if(!current())return false;
+        const accepted=await runtime.builderPreparation!.decide(input,current);
+        if(accepted)changed();
+        return accepted;
+      }}:{}),
       ...(opts.chatCards?{async chatExtensionAnswer({sessionId,answer}){
         if(currentSessionId()!==sessionId)return false;
         const history=await runtime.history(sessionId);

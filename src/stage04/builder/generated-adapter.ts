@@ -25,6 +25,8 @@ export function createDeclarativeExtension(options:Readonly<{
   /** Separate trusted approval callback, always checked before effects; not the requested grants list. */
   hasGrant:(args:{actorId:string;workspaceId:string;grant:string;activation:ExtensionActivation})=>boolean;
   allowedRoute?:NativeWorkspaceChatTool['modelRouteSupported'];
+  /** Integrated disposable review only. Form and chat still require their own authorization. */
+  ownerRecordApproval?:true;
   history?:Readonly<{pageSize:number;canRead:(binding:{
     actorId:string;workspaceId:string;extensionId:string;resource:string;activation:ExtensionActivation;
   })=>boolean}>;
@@ -93,6 +95,7 @@ export function createDeclarativeExtension(options:Readonly<{
         return current(scope);
       }
       const tool:NativeWorkspaceChatTool={
+        ...(options.ownerRecordApproval?{ownerRecordApproval:{title:brief.title}}:{}),
         actionId:n.action,input,description:'Record one entry using the declared '+brief.title+' fields.',
         write:{capabilityId:n.capability,capabilityRevision:revision,permissions:[n.action],output},
         modelRouteSupported:r=>options.allowedRoute?.(r)===true,

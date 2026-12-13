@@ -16,7 +16,22 @@ with sync_playwright() as pw:
     expect(composer).to_be_visible()
     composer.fill(cfg["prompt"])
     page.get_by_role("button", name="Send", exact=True).press("Enter")
+    approval = page.get_by_role("region", name="Extension Builder approval")
+    prepare = approval.get_by_role("button", name="Prepare candidate", exact=True)
+    expect(prepare).to_be_visible(timeout=20000)
     link = page.get_by_role("button", name="Preview Film Practice Log", exact=True)
+    expect(link).to_have_count(0)
+    ledger = Path(cfg["directory"]) / "stage04-worker.sqlite"
+    with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as database:
+        assert database.execute("SELECT count(*) FROM tori_worker_commit_v1").fetchone()[0] == 0
+    with page.expect_response(lambda r: r.url.endswith("/api/workspace") and r.request.method == "POST"
+                              and r.request.post_data_json["action"] == "decide-builder-preparation") as decision:
+        prepare.press("Enter")
+    assert decision.value.status == 200
+    approved = decision.value.request.post_data_json
+    assert approved["decision"] == "approved"
+    repeat = page.context.request.post(cfg["origin"] + "/api/workspace",headers={"origin":cfg["origin"]},data=approved)
+    assert repeat.status == 409
     expect(link).to_be_visible(timeout=20000)
     page.wait_for_function("async () => (await (await fetch('/api/environment/extension-review')).json()).review !== null", timeout=15000)
     with page.expect_response(lambda r: "/api/extensions/surfaces/" in r.url and r.request.method == "GET") as opened:

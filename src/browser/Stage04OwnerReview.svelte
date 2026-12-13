@@ -8,6 +8,7 @@
   let unavailable = $state(false);
   let busy = $state(false);
   let readError = $state(false);
+  let canPrepareRollback = $state(false);
   let outcome = $state('');
   let refused = $state<{id: string; hash: string}>();
   let feedback = $state<HTMLElement>();
@@ -26,9 +27,10 @@
       if (signal?.aborted) return;
       if (response.status === 404) { unavailable = true; review = undefined; return; }
       if (!response.ok) throw new Error('Could not load review');
-      const body = await response.json() as {review?: Stage04OwnerReviewView | null};
+      const body = await response.json() as {review?: Stage04OwnerReviewView | null; canPrepareRollback?: true};
       if (signal?.aborted) return;
       unavailable = false;
+      canPrepareRollback = body.canPrepareRollback === true;
       review = body.review && (!ownerReviewId || ownerReviewId===body.review.id) ? body.review : undefined;
     } catch {
       if (!signal?.aborted) { readError = true; review = undefined; }
@@ -43,6 +45,26 @@
     void refresh(request.signal);
     return () => request.abort();
   });
+
+  async function prepareRollback() {
+    if (!canPrepareRollback || busy) return;
+    busy = true;
+    outcome = '';
+    try {
+      const response = await fetch(stage04OwnerReviewEndpoint, {
+        method: 'POST', credentials: 'same-origin', redirect: 'error', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({kind: 'prepare-rollback'}),
+      });
+      const body = await response.json() as {review?: Stage04OwnerReviewView};
+      if (!response.ok || body.review?.kind !== 'rollback') throw Error('Could not prepare rollback');
+      review = body.review;
+    } catch {
+      outcome = 'Could not prepare a rollback for the current extension selection.';
+      await refresh();
+    } finally {
+      busy = false;
+    }
+  }
 
   async function approve() {
     const current = review;
@@ -90,7 +112,7 @@
   }
 </script>
 
-{#if outcome || (!unavailable && (review || readError || ownerReviewId))}
+{#if outcome || (!unavailable && (review || readError || ownerReviewId || canPrepareRollback))}
   <section class="candidate" aria-labelledby="stage04-review-title" aria-busy={busy}>
     <h3 id="stage04-review-title">Built extension review</h3>
     {#if outcome}<p role="status" tabindex="-1" bind:this={feedback}>{outcome}</p>{/if}
@@ -99,6 +121,9 @@
       <Button.Root type="button" variant="outline" disabled={busy} onclick={() => void refresh()}>Refresh review</Button.Root>
     {/if}
     {#if ownerReviewId && !review && !readError}<p role="status">That exact installation review is unavailable.</p>{/if}
+    {#if canPrepareRollback && (!review || excluded)}
+      <Button.Root type="button" variant="outline" disabled={busy} onclick={() => void prepareRollback()}>Review rollback</Button.Root>
+    {/if}
     {#if review && !excluded}
       <p>Review this exact candidate before {review.kind === 'install' ? 'installing it' : 'restoring the previous release'}.</p>
       <dl>

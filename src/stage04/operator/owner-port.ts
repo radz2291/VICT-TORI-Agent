@@ -11,6 +11,8 @@ export type Stage04OwnerReviewView=Readonly<{
 }>;
 export type Stage04OwnerReviewPort=Readonly<{
   read(id?:string):Promise<Stage04OwnerReviewView|undefined>;
+  canPrepareRollback?():Promise<boolean>;
+  prepareRollback?():Promise<{status:number;body:unknown}>;
   approve(input:Stage04OwnerApproval):Promise<{status:number;body:unknown}>;
 }>;
 export const parseStage04ReviewId=(x:unknown):x is string=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
@@ -27,6 +29,8 @@ export function bindStage04OwnerReview(input:Readonly<{
   operator:Pick<ReturnType<typeof openStage04Operator>,'approve'>;
   owner():Promise<AuthenticatedActorContext|undefined>;
   reviewed(id?:string):Promise<Readonly<{review:Stage04Review;view:Stage04OwnerReviewView}>|undefined>;
+  canPrepareRollback?():Promise<boolean>;
+  prepareRollback?():Promise<Stage04OwnerReviewView>;
 }>):Stage04OwnerReviewPort {
   return Object.freeze({
     async read(id){
@@ -34,6 +38,14 @@ export function bindStage04OwnerReview(input:Readonly<{
       const found=await input.reviewed(id);
       return found&&(id===undefined||found.review.id===id&&found.view.id===id)?found.view:undefined;
     },
+    ...(input.prepareRollback?{
+      async canPrepareRollback(){return !!await input.owner()&&!!await input.canPrepareRollback?.();},
+      async prepareRollback(){
+        if(!await input.owner())return {status:403,body:{error:'DENIED'}};
+        try{return {status:200,body:{review:await input.prepareRollback!()}};}
+        catch{return {status:409,body:{error:'STALE'}};}
+      },
+    }:{}),
     async approve(intent){
       const owner=await input.owner();
       if(!owner)return {status:403,body:{error:'DENIED'}};

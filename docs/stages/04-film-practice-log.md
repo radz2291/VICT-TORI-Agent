@@ -51,3 +51,17 @@ The isolated MyTingkap repair shows an inline Source link error for malformed or
 ## One-shot Send guidance · 13 December 2026 MYT
 
 The original one-shot Film Practice Log Build had already consumed its live permission when a new Send attempt was reported. The isolated repair explains the single-request limit and turns off Send when the preview enters review-only mode while keeping the draft editable. The saved Film Practice Log review was reopened separately. [Diagnosis and verification](../evidence/04/one-shot-send-review.md).
+
+## Integrated MyTingkap owner review · 13 December 2026 MYT
+
+The next review candidate assembles the ordinary Stage 0–3 workspace and Stage 4 Builder in one fresh native Windows session. Ordinary chat can request a new candidate. Preparing it waits for the owner's separate VICT tool decision. The trial still has the stock form and isolated history from PR #8. Live integrated verification is pending owner provider setup. [Assembly, exact proof and review gates](../evidence/04/integrated-owner-review.md).
+
+### Owner provider check
+
+The integrated workspace has the owner-configured GLM route enabled. The ordinary live reply and fresh Daily Reset request failed before any tool invocation. A separate deterministic integrated fixture completed the supported Daily Reset dated log, including explicit preparation approval, Save and history. The app is open at Models & providers. [Observed provider result, morning steps and relaunch](../evidence/04/integrated-owner-review.md#morning-handoff--13-december-2026-myt).
+
+The controlled Windows comparison reproduced the same successful reply, rejected request and stream failure states in both launchers. The integrated launcher also processed a scripted GLM tool response through explicit Builder preparation, Preview, Try form and isolated history. Live integrated chat and Build remain open. [Paired provider comparison](../evidence/04/integrated-glm-route-comparison.md).
+
+## Compiled Stages 0–4 owner review · 14 December 2026 MYT
+
+The integrated Windows successor passed the compiled browser lifecycle with scripted provider responses. One disposable app staged and previewed Daily Reset, selected it on exact Settings approval, wrote through the installed form and a separately approved chat action, and retained records across disable/re-enable and compatible rollback. Independent source review passed on the tested executable. The earlier live Film Practice Log proof remains valid for its one-shot launcher. Live chat and a fresh build on the integrated executable remain open, along with owner acceptance. [Lifecycle, assets and exact executable](../evidence/04/integrated-lifecycle.md).

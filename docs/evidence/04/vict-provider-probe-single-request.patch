@@ -1,0 +1,60 @@
+diff --git a/dist/provider-model.js b/dist/provider-model.js
+index f92cbc3..2f6f8db 100644
+--- a/dist/provider-model.js
++++ b/dist/provider-model.js
+@@ -82,7 +82,23 @@ export async function prepareMastraRouterModelFactory(options) {
+ }
+ /** Verify one owner-selected API route with a short, tool-free request. */
+ export async function checkMastraRouterModel(options) {
+-    return checkMastraConnection(() => prepareMastraRouterModelFactory(options), options.pin);
++    if (options.connection.providerId !== 'zai-coding-plan') {
++        return checkMastraConnection(() => prepareMastraRouterModelFactory(options), options.pin);
++    }
++    try {
++        const bind = await prepareMastraRouterModelFactory(options);
++        // The Agent loop can retry this provider despite the probe's model settings.
++        // The explicit connection check needs one request and no agent loop.
++        const result = await bind(options.pin).doGenerate({
++            prompt: [{ role: 'user', content: [{ type: 'text', text: 'Reply with OK.' }] }],
++            abortSignal: AbortSignal.timeout(15000),
++        });
++        return result.content.some(part => part.type === 'text' && part.text.trim())
++            ? 'passed' : 'unavailable';
++    }
++    catch (error) {
++        return connectionCheckFailure(error);
++    }
+ }
+ export async function checkMastraConnection(prepare, pin) {
+     try {
+@@ -102,16 +118,19 @@ export async function checkMastraConnection(prepare, pin) {
+         return response.text.trim() ? 'passed' : 'unavailable';
+     }
+     catch (error) {
+-        if (error instanceof MastraRouterBindingError) {
+-            return error.code === 'VICT_MASTRA_ROUTE_DENIED' ? 'unsupported' : 'invalid-credential';
+-        }
+-        const status = typeof error === 'object' && error !== null && 'statusCode' in error
+-            ? error.statusCode : undefined;
+-        if (status === 401 || status === 403)
+-            return 'invalid-credential';
+-        if (status === 404)
+-            return 'unsupported';
+-        return 'unavailable';
++        return connectionCheckFailure(error);
++    }
++}
++function connectionCheckFailure(error) {
++    if (error instanceof MastraRouterBindingError) {
++        return error.code === 'VICT_MASTRA_ROUTE_DENIED' ? 'unsupported' : 'invalid-credential';
+     }
++    const status = typeof error === 'object' && error !== null && 'statusCode' in error
++        ? error.statusCode : undefined;
++    if (status === 401 || status === 403)
++        return 'invalid-credential';
++    if (status === 404)
++        return 'unsupported';
++    return 'unavailable';
+ }
+ //# sourceMappingURL=provider-model.js.map
+\ No newline at end of file

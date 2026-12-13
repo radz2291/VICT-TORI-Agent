@@ -15,6 +15,10 @@ The MyTingkap owner review surfaced a save-feedback issue. The isolated repair p
 
 The original live one-shot permit was spent on Film Practice Log. The isolated Send guidance repair shows when that launcher has entered review-only mode. The separate Film Practice Log review remains available, and a fresh Daily Reset Build has no qualified route in these launchers. [Send diagnosis and verification](docs/evidence/04/one-shot-send-review.md).
 
+The integrated MyTingkap owner review now combines the ordinary Stage 0–3 app and Stage 4 Builder in one isolated Windows workspace. Explicit preparation approval and trial history passed the deterministic browser walkthrough. The owner configured GLM in the integrated app. The live reply, new Daily Reset request and connection check could not complete. A separate deterministic Daily Reset fixture and the Windows relaunch/stop check passed. A paired native Windows test exercised both GLM paths with the same controlled responses. The integrated app also accepted a scripted streaming tool call, staged a fresh Daily Reset and saved two entries in Try form. Live integrated verification remains open. [Integrated review evidence](docs/evidence/04/integrated-owner-review.md) · [Paired provider comparison](docs/evidence/04/integrated-glm-route-comparison.md).
+
+The compiled successor now passed exact installation, form and chat writes, disable/re-enable and compatible rollback in the same integrated Windows app with controlled provider responses. Live integrated verification and owner acceptance remain open. [Exact Stages 0–4 lifecycle](docs/evidence/04/integrated-lifecycle.md).
+
 ## Verified baseline
 
 - The [complete accepted investigation](docs/architecture/MASTRA-VICT-INVESTIGATION.md) is preserved. Its seven installed synthetic probes passed again against eight matching VICT package archives.
