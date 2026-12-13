@@ -26,7 +26,7 @@ type Options=Readonly<{
   qualifyForOwnerReview:(evidence:Readonly<BuilderCandidate & {extensionId:string;requestedGrants:readonly string[];
     detachedEvidenceDigest:string}>)=>boolean|Promise<boolean>;
   offlineChat:Readonly<{prompt:string;args:Record<string,unknown>;reply?:string}>;
-  syntheticChatWriteOperator:SyntheticChatWriteOperator;
+  syntheticChatWriteOperator?:SyntheticChatWriteOperator;
 }>;
 const route:Policies['allowedRoute']=r=>r.routeId==='stage02-generated-preview'&&r.providerId===OFFLINE_MODEL_PROVIDER&&r.modelId===OFFLINE_MODEL_ID;
 
@@ -79,7 +79,8 @@ export async function startStage04BuilderWorkspace(options:Options){
       }});
     app=await startStage02Preview({directory,assetsDir:options.assetsDir,vaultKey:randomBytes(32),
       workspaceExtensions:[builder],bootstrapGeneratedExtensions:[extensionId],
-      generatedChatCard:{actionId,fixtureToolInput:options.offlineChat},syntheticChatWriteOperator:options.syntheticChatWriteOperator,
+      generatedChatCard:{actionId,fixtureToolInput:options.offlineChat},
+      ...(options.syntheticChatWriteOperator?{syntheticChatWriteOperator:options.syntheticChatWriteOperator}:{ownerBuilderPreparation:true as const}),
       stage04Activation:{occupantKey:'isolated-stage04-builder',approvalValidityMs:options.reviewValidityMs,
         async readMaterial(ref){
           if(closing||ref.kind!=='install')return;

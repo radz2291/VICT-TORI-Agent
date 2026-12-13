@@ -58,6 +58,7 @@ export function createStage02PreviewPorts(){
         selectModel:(id,revision)=>required(x=>x.selectModel?.(id,revision)),
         selectConversationModel:input=>required(x=>x.selectConversationModel?.(input)),
         inlineVersion:input=>required(x=>x.inlineVersion?.(input)),
+        async decideBuilderPreparation(input,authorized){await ensureCurrent();return target.decideBuilderPreparation?.(input,authorized)??false;},
         async chatExtensionAnswer(request){await ensureCurrent();return target.chatExtensionAnswer?.(request)??false;},
         async send(text,request){await ensureCurrent();return target.send(text,request);},
         async stop(){await ensureCurrent();return target.stop();},

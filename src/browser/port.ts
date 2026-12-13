@@ -61,7 +61,10 @@ export interface ModelSelectionView {
   readonly selectedModelId: string | null;
 }
 
+export type BuilderPreparationDecision=Readonly<{sessionId:string;turnId:string;approvalId:string;decision:'approved'|'declined'}>;
+
 export interface WorkspaceView {
+  readonly builderPreparations?:readonly Readonly<{approvalId:string;expiresAt:number}>[];
   readonly extensionSurfaces?: readonly WorkspaceExtensionSurface[];
   readonly extensionReferences?: readonly WorkspaceExtensionReference[];
   readonly stage02?:true;
@@ -100,6 +103,7 @@ export interface TurnSendRequest {
 export interface WorkspacePort {
   readonly stage02?:import('./stage02-port.ts').Stage02Port;
   inlineVersion?(input:import('./inline-version-port').InlineVersionCommand):Promise<void>;
+  decideBuilderPreparation?(input:BuilderPreparationDecision):Promise<boolean>;
   chatExtensionAnswer?(request:{sessionId:string;answer:import('../host/chat-extension-cards').ChatExtensionAnswer}):Promise<boolean>;
   readonly archivedDeletion?:ArchivedDeletePort;
   readonly agentManagement?:import('./agent-management-port').AgentManagementPort;

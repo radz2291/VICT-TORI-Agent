@@ -103,6 +103,10 @@ export function createHttpWorkspacePort(): WorkspacePort {
     providerConnections: createProviderConnectionsPort(disconnect),
     read: () => read(),
     inlineVersion:input=>mutate({action:'inline-version',...input}),
+    async decideBuilderPreparation(input){
+      try{await mutate({action:'decide-builder-preparation',...input});return true;}
+      catch{return false;}
+    },
     async chatExtensionAnswer(request){
       try{await mutate({action:'chat-extension-answer',...request});return true;}
       catch{return false;}

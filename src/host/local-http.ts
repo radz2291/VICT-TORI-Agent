@@ -12,7 +12,7 @@ import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
 import type { InlineVersionCommand } from '../browser/inline-version-port.ts';
 import type { ChatMetadataMutation } from '../workspace/store.ts';
-import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from '../browser/port.ts';
+import type { BuilderPreparationDecision, NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from '../browser/port.ts';
 import type { AgentReasoningScope } from '@victframework/contracts';
 import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
 import { drainBrowserReasoning } from './reasoning-browser-bridge.ts';
@@ -39,6 +39,7 @@ type Action = { action: 'select-session'; id: string } |
   | { action: 'send'; text: string; request?:TurnSendRequest } | { action: 'stop' }
   | { action: 'native-conversation'; request: NativeConversationRequest }
   | { action: 'inline-version';input:InlineVersionCommand }
+  | { action:'decide-builder-preparation';input:BuilderPreparationDecision }
   | { action: 'chat-extension-answer'; sessionId:string;answer:ChatExtensionAnswer }
   | { action: 'create-conversation' }
   | { action:'manage-conversation';command:ChatMetadataMutation }
@@ -49,6 +50,10 @@ function actionFrom(input: unknown): Action | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const obj = input as Record<string, unknown>;
   const keys = Object.keys(obj);
+  if(obj.action==='decide-builder-preparation'&&keys.length===5&&localId(obj.sessionId)&&localId(obj.turnId)&&
+    parseStage04ReviewId(obj.approvalId)&&(obj.decision==='approved'||obj.decision==='declined')){
+    return {action:obj.action,input:{sessionId:obj.sessionId,turnId:obj.turnId,approvalId:obj.approvalId,decision:obj.decision}};
+  }
   if(obj.action==='chat-extension-answer'&&keys.length===3&&localId(obj.sessionId)){
     const answer=parseChatExtensionAnswer(obj.answer);
     if(answer)return {action:obj.action,sessionId:obj.sessionId,answer};
@@ -167,6 +172,7 @@ function readJson(req: IncomingMessage, limit: number): Promise<JsonBody> {
 }
 
 export interface LocalWorkspacePort extends WorkspacePort {
+  decideBuilderPreparation?(input:BuilderPreparationDecision,authorized?:()=>boolean):Promise<boolean>;
   currentSessionId?():string|null|Promise<string|null>;
   refreshAfterSettingsChange?():void;
   /** Presence makes native Send/Stop the only permitted HTTP turn path. */
@@ -609,6 +615,11 @@ export async function startLocalWorkspaceServer(options: {
             if (action.action === 'send') await port.send(action.text, action.request);
             else await port.stop();
             break;
+          case 'decide-builder-preparation': {
+            const authorized=()=>!closed&&session.expires>Date.now()&&sessions.get(supplied[0]!.slice(cookieName.length+1))===session;
+            try{if(await port.decideBuilderPreparation?.(action.input,authorized))break;}catch{/* A decision lost its current binding. */}
+            respond(res,409,{error:'BUILDER_PREPARATION_UNAVAILABLE'});return;
+          }
           case 'chat-extension-answer':
             if(!port.chatExtensionAnswer||!await port.chatExtensionAnswer({sessionId:action.sessionId,answer:action.answer})){
               respond(res,409,{error:'CHAT_EXTENSION_ANSWER_UNAVAILABLE'});return;

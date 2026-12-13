@@ -34,6 +34,16 @@
   let nativeConversationRequired = $state(false);
   let disconnected = $state(false);
   let draft = $state('');
+  let decidingBuilderPreparation=$state<string>();
+  async function decideBuilderPreparation(approvalId:string,decision:'approved'|'declined'){
+    const sessionId=view?.sessionId,turnId=view?.run?.id;
+    if(!sessionId||!turnId||!port?.decideBuilderPreparation||decidingBuilderPreparation)return;
+    decidingBuilderPreparation=approvalId;
+    try{
+      if(!await port.decideBuilderPreparation({sessionId,turnId,approvalId,decision})&&view?.sessionId===sessionId)
+        error='This preparation request is no longer available.';
+    }finally{decidingBuilderPreparation=undefined;}
+  }
   const nativeDrafts = new Map<string, string>();
   function rememberDraft(sessionId: string, text: string) {
     if (text.length) nativeDrafts.set(sessionId, text);
@@ -558,6 +568,17 @@
             </div>
           {/if}
           {#snippet responseTail()}
+          {#if view?.builderPreparations?.length}
+            {#each view.builderPreparations as preparation (preparation.approvalId)}
+              <section class="response-status" aria-label="Extension Builder approval">
+                <p>Allow Extension Builder to prepare a candidate for this chat? You can inspect the generated fields and requested access in Preview.</p>
+                <Button.Root type="button" disabled={!!decidingBuilderPreparation}
+                  onclick={() => decideBuilderPreparation(preparation.approvalId,'approved')}>Prepare candidate</Button.Root>
+                <Button.Root type="button" disabled={!!decidingBuilderPreparation}
+                  onclick={() => decideBuilderPreparation(preparation.approvalId,'declined')}>Decline</Button.Root>
+              </section>
+            {/each}
+          {/if}
           {#if view?.run}
             {@const phase = view.run.phase}
             <div class="response-status" aria-label="Latest response">

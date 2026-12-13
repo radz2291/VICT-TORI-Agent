@@ -62,6 +62,7 @@ type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarde
   /** Opt-in disposable standalone activation qualification, not live bootstrap. */
   stage04Activation?:Stage04ActivationInput;
   stage04LiveQualification?:Stage04LiveQualification;
+  ownerBuilderPreparation?:true;
 };
 export async function openStage02Coordinator(input:CoordinatorInput){
   if(input.guarded&&input.workspaceExtensions?.length)throw new Error('TORI_EXTENSION_PREVIEW_LANE_REQUIRED');
@@ -221,7 +222,8 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,
     experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
     modeId,adapters:[live?stage03DevelopmentProvider():offlineAdapter],
-    syntheticChatWriteOperator:input.syntheticChatWriteOperator,stage04LiveQualification:input.stage04LiveQualification};
+    syntheticChatWriteOperator:input.syntheticChatWriteOperator,stage04LiveQualification:input.stage04LiveQualification,
+    ownerBuilderPreparation:input.ownerBuilderPreparation};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
     scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants,
     ...(dynamicIds.has(p.id)?{guardedCandidate:true as const}:{})}));
@@ -553,13 +555,16 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   }catch(error){await close();throw error;}
 }
 
-export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>&{assetsDir:string;port?:number}){
+export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>&{assetsDir:string;port?:number;selectBundledReviewExtensions?:true}){
   const core=await openStage02Coordinator(input);
   try{
-    if(input.bootstrapGeneratedExtensions?.length){
+    if(input.selectBundledReviewExtensions&&(!input.isolatedDevelopmentGlm||!input.ownerBuilderPreparation))
+      throw Error('TORI_INTEGRATED_REVIEW_REQUIRED');
+    const initial=input.selectBundledReviewExtensions?['tori.scene-review','tori.builder']:input.bootstrapGeneratedExtensions;
+    if(initial?.length){
       // Only a disposable launcher supplies this list. Each candidate still
       // goes through exact native preparation, approval, commit and mount.
-      for(const extensionId of input.bootstrapGeneratedExtensions){
+      for(const extensionId of initial){
         const empty=await core.stage02.read();
         if(empty.candidate||!empty.entries.some(row=>row.id===extensionId&&row.state==='available'))
           throw new Error('TORI_GENERATED_EXTENSION_SELECTION_REQUIRED');
