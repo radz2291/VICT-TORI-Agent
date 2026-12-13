@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {existsSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -12,13 +13,16 @@ import {pathToFileURL} from 'node:url';
 // All SDK fetch calls are intercepted before starting either production launcher.
 const [mode, scenario, assets, worker] = process.argv.slice(2);
 assert.ok(mode === 'one-shot' || mode === 'integrated');
-assert.ok(scenario === 'success' || scenario === 'http-400' || scenario === 'stream-drop' || (mode === 'integrated' && scenario === 'build'));
+assert.ok(scenario === 'success' || scenario === 'http-400' || scenario === 'stream-drop' || (mode === 'integrated' && ['build','lifecycle','browser-lifecycle'].includes(scenario)));
 assert.ok(assets && worker && process.platform === 'win32');
 const endpoint = 'https://api.z.ai/api/coding/paas/v4/chat/completions';
 const routeId = 'mastra-api:zai-coding-plan';
 const model = 'glm-5.3-flash';
 const secret = 'fixture-only-no-real-credential';
 const syntheticReply = 'A fictional rehearsal note.';
+const chatEntry = {resetDate: '2026-12-14', reset: 'Reviewed a fictional blocking sketch.',
+  nextStep: 'Confirm the doorway mark.'};
+const buildsCandidate = ['build','lifecycle','browser-lifecycle'].includes(scenario);
 const builderTool = 'tori_builder_prepare';
 const sceneTool = 'tori_scene-review_card_offer';
 const dailyReset = {
@@ -31,20 +35,19 @@ const dailyReset = {
 };
 const nativeFetch = globalThis.fetch;
 let phase = 'startup';
-let detachedOrigin: string | undefined;
-let checkingTrial = false;
+const detachedOrigins = new Set<string>();
 let sentAt = 0;
 const calls: Record<string, unknown>[] = [];
 let unmatched = 0;
 
-function streamResponse(drop: boolean, toolCall: boolean) {
+function streamResponse(drop: boolean, toolCall?: {name:string;args:object}) {
   const chunk = (delta: object, finish: string | null) => 'data: ' + JSON.stringify({
     id: 'chatcmpl-fictional', object: 'chat.completion.chunk', created: 1, model,
     choices: [{index: 0, delta, finish_reason: finish}],
   }) + '\n\n';
   const delta = toolCall ? {
     role: 'assistant', tool_calls: [{index: 0, id: 'call-fictional-reset', type: 'function',
-      function: {name: builderTool, arguments: JSON.stringify(dailyReset)}}],
+      function: {name: toolCall.name, arguments: JSON.stringify(toolCall.args)}}],
   } : {role: 'assistant', content: syntheticReply};
   const first = chunk(delta, null);
   const end = chunk({}, toolCall ? 'tool_calls' : 'stop') + 'data: [DONE]\n\n';
@@ -63,24 +66,27 @@ function streamResponse(drop: boolean, toolCall: boolean) {
 
 globalThis.fetch = async (resource, init) => {
   const url = resource instanceof Request ? resource.url : String(resource);
-  if (checkingTrial && /^http:\/\/127\.0\.0\.1:\d+\//.test(url)) {
+  if (buildsCandidate && phase === 'chat' && /^http:\/\/127\.0\.0\.1:\d+\//.test(url)) {
     // Only the disposable trial's server-side loopback bootstrap, followed
     // by requests bound to that origin, may bypass the provider interceptor.
     const local = new URL(url);
-    if (!detachedOrigin && init?.redirect === 'manual' && /^\/bootstrap\/[\w-]{43}$/.test(local.pathname))
-      detachedOrigin = local.origin;
-    if (local.origin === detachedOrigin) return nativeFetch(resource, init);
+    if (init?.redirect === 'manual' && /^\/bootstrap\/[\w-]{43}$/.test(local.pathname))
+      detachedOrigins.add(local.origin);
+    if (detachedOrigins.has(local.origin)) return nativeFetch(resource, init);
   }
   if (url !== endpoint || phase === 'startup') {
     unmatched++;
     throw new TypeError('Blocked unmatched fixture request');
   }
   const request = new Request(resource, init);
+  assert.ok(request.headers.get('authorization') === 'Bearer ' + secret, 'Expected the synthetic provider credential');
   const body = await request.json();
   const atMs = Math.round(performance.now() - sentAt);
   // Collect protocol metadata only. In particular, never retain the header
   // values, any prompt/message body, model response text or tool arguments.
-  calls.push({phase, atMs, method: request.method, contentType: request.headers.get('content-type'),
+  const recordTool = body.tools?.find(({function: fn}: any) => /^tori_daily-reset-[a-f0-9]{32}_save$/.test(fn.name));
+  const callPhase = scenario === 'browser-lifecycle' && recordTool ? 'record-chat' : phase;
+  calls.push({phase: callPhase, atMs, method: request.method, contentType: request.headers.get('content-type'),
     keys: Object.keys(body).sort(), model: body.model, stream: body.stream === true,
     roles: (body.messages ?? []).map(({role}: {role:string}) => role),
     options: Object.fromEntries(Object.entries(body).filter(([key, value]) =>
@@ -98,8 +104,13 @@ globalThis.fetch = async (resource, init) => {
     error: {code: 'fixture_invalid_request', message: 'Fictional rejected request', type: 'invalid_request_error'},
   }, {status: 400});
   if (body.stream) {
-    const callBuilder = scenario === 'build' && !body.messages.some(({role}: {role:string}) => role === 'tool');
-    return streamResponse(scenario === 'stream-drop', callBuilder);
+    const call = body.messages.at(-1)?.role === 'user' && buildsCandidate
+      ? callPhase === 'record-chat'
+        ? {name: recordTool?.function.name, args: chatEntry}
+        : {name: builderTool, args: dailyReset}
+      : undefined;
+    if (call) assert.ok(call.name, 'Expected the installed declared chat action');
+    return streamResponse(scenario === 'stream-drop', call);
   }
   return Response.json({
     id: 'chatcmpl-fictional', object: 'chat.completion', created: 1, model,
@@ -120,12 +131,15 @@ async function until<T>(read: () => T | undefined | Promise<T | undefined>, labe
 
 const directory = mkdtempSync(join(tmpdir(), 'tori-provider-parity-'));
 const readyFile = join(directory, 'ready.json');
+const tempEnvironment = {TEMP: process.env.TEMP, TMP: process.env.TMP};
+process.env.TEMP = directory;
+process.env.TMP = directory;
 const extensions = '/api/environment/extensions';
 const connections = '/api/environment/connections';
 const workspace = '/api/workspace';
 let close = async () => {};
 try {
-  let ready: {origin: string; bootstrap: string};
+  let ready: {origin: string; bootstrap: string; verificationBootstrap?: string};
   let qualification: Awaited<ReturnType<typeof import('../../scripts/preview-stage04-live-glm.mts')['openStage04LiveGlmPreview']>> | undefined;
 
   if (mode === 'one-shot') {
@@ -165,8 +179,8 @@ try {
 
   async function local(path: string, body?: object, expectedStatus = 200) {
     const response = await nativeFetch(ready.origin + path, body
-      ? {method: 'POST', headers, body: JSON.stringify(body)}
-      : {headers});
+      ? {method: 'POST', redirect: 'error', headers, body: JSON.stringify(body)}
+      : {redirect: 'error', headers});
     assert.equal(response.status, expectedStatus, 'Local ' + (body ? 'POST ' : 'GET ') + path);
     return response.json();
   }
@@ -209,103 +223,205 @@ try {
   const probeMs = Math.round(performance.now() - sentAt);
   assert.equal(check, scenario === 'http-400' ? 'unavailable' : 'passed');
 
-  const armed = qualification && await qualification.arm({
-    receipt: 'fictional-parity-' + randomUUID(), expiresAt: Date.now() + 60_000,
-  });
-  const prompt = armed?.prompt ?? (scenario === 'build'
-    ? 'Build a Daily Reset log with a date, what I reset and my next step. Let me try it first.'
-    : 'Please write one fictional rehearsal note.');
-  const projection = (await local(workspace)).nativeConversation.projection;
-  assert.equal(projection.canSend, true);
-  phase = 'chat';
-  sentAt = performance.now();
-  await local(workspace, {action: 'native-conversation', actionId: 'tori.conversation.send',
-    release: projection.release, sessionId: projection.sessionId, projectionRevision: projection.revision,
-    requestId: randomUUID(), text: prompt});
-  let trialEvidence: object | undefined;
-  if (scenario === 'build') {
-    const pending = await until(async () => {
-      const current = await local(workspace);
-      if (current.builderPreparations?.length) return current;
-      assert.ok(!current.run || current.run.phase === 'running', 'Builder must await the owner decision');
-    }, 'explicit Builder preparation decision');
-    assert.equal(pending.extensionReferences?.length ?? 0, 0, 'No candidate before owner decision');
-    await local(workspace, {action: 'decide-builder-preparation', decision: 'approved',
-      sessionId: projection.sessionId, turnId: pending.nativeConversation.projection.activeRunId,
-      approvalId: pending.builderPreparations[0].approvalId});
-  }
-  const view = await until(async () => {
-    const snapshot = await local(workspace);
-    return snapshot.run && snapshot.run.phase !== 'running' ? snapshot : undefined;
-  }, 'chat terminal projection');
-  const chatMs = Math.round(performance.now() - sentAt);
-  if (scenario === 'build') {
-    const snapshot = await until(async () => {
-      const current = await local(workspace);
-      if (current.extensionReferences?.some(({label}: {label:string}) => label.includes(dailyReset.title))) return current;
-    }, 'staged Daily Reset reference');
-    const reference = snapshot.extensionReferences.find(({label}: {label:string}) => label.includes(dailyReset.title));
-    const surface = snapshot.extensionSurfaces.find(({id}: {id:string}) => id === reference.surfaceId);
-    assert.ok(surface);
-    const {extensionSurfaceEndpoint} = await import('../../src/extensions/ui-contract.ts');
-    const path = extensionSurfaceEndpoint(surface);
-    const {review} = await local(path + '?candidate=' + encodeURIComponent(reference.artifactId));
-    assert.equal(review.title, dailyReset.title);
-    assert.equal(review.canTry, true);
-    const action = (command: object) => local(path, {activation: surface.activation,
-      command: {candidateId: review.candidateId, ...command}});
-    checkingTrial = true;
-    const trial = await action({kind: 'try-form'});
-    assert.equal(trial.ok, true);
-    const actions = Object.keys(trial.form.plan.actions);
-    assert.equal(actions.length, 1);
-    const resetDate = '2026-12-14';
-    const entries = [
-      {resetDate, reset: 'Cleared the fictional editing desk.', nextStep: 'Label the scene bins.'},
-      {resetDate, reset: 'Sorted the fictional reference stills.', nextStep: 'Check the morning shot list.'},
-    ];
-    for (const input of entries) {
-      const save = await action({kind: 'save-form', previewId: trial.previewId,
-        actionId: actions[0], requestId: randomUUID(), input});
-      assert.equal(save.ok, true);
+  if (scenario === 'browser-lifecycle') {
+    const chromium = process.env.TORI_BUILDER_PROOF_CHROMIUM;
+    assert.ok(chromium && ready.verificationBootstrap);
+    assert.equal(new URL(ready.verificationBootstrap).origin, ready.origin);
+    phase = 'chat';
+    sentAt = performance.now();
+    const browser = spawn('python', ['test/host/stage04-integrated-lifecycle.py'], {stdio: ['pipe','inherit','inherit']});
+    browser.stdin.end(JSON.stringify({bootstrap: ready.verificationBootstrap, chromium}));
+    await new Promise<void>((resolve, reject) => {
+      browser.once('error', reject);
+      browser.once('exit', code => code === 0 ? resolve() : reject(Error('Integrated browser lifecycle failed')));
+    });
+    assert.deepEqual(calls.map(call => call.phase), ['connection-check','chat','chat','record-chat','record-chat']);
+    assert.equal(unmatched, 0);
+  } else {
+    const armed = qualification && await qualification.arm({
+      receipt: 'fictional-parity-' + randomUUID(), expiresAt: Date.now() + 60_000,
+    });
+    const prompt = armed?.prompt ?? (buildsCandidate
+      ? 'Build a Daily Reset log with a date, what I reset and my next step. Let me try it first.'
+      : 'Please write one fictional rehearsal note.');
+    const projection = (await local(workspace)).nativeConversation.projection;
+    assert.equal(projection.canSend, true);
+    phase = 'chat';
+    sentAt = performance.now();
+    await local(workspace, {action: 'native-conversation', actionId: 'tori.conversation.send',
+      release: projection.release, sessionId: projection.sessionId, projectionRevision: projection.revision,
+      requestId: randomUUID(), text: prompt});
+    let trialEvidence: object | undefined;
+    if (buildsCandidate) {
+      const pending = await until(async () => {
+        const current = await local(workspace);
+        if (current.builderPreparations?.length) return current;
+        assert.ok(!current.run || current.run.phase === 'running', 'Builder must await the owner decision');
+      }, 'explicit Builder preparation decision');
+      assert.equal(pending.extensionReferences?.length ?? 0, 0, 'No candidate before owner decision');
+      await local(workspace, {action: 'decide-builder-preparation', decision: 'approved',
+        sessionId: projection.sessionId, turnId: pending.nativeConversation.projection.activeRunId,
+        approvalId: pending.builderPreparations[0].approvalId});
     }
-    const records = await action({kind: 'read-records', previewId: trial.previewId});
-    assert.equal(records.ok, true);
-    assert.equal(records.projection.rows.length, 2);
-    assert.deepEqual(records.projection.summary, [
-      {label: 'Distinct dates', value: '1'},
-      {label: 'Next step', value: entries[1]!.nextStep},
-    ]);
-    await action({kind: 'close-form', previewId: trial.previewId});
-    checkingTrial = false;
-    assert.equal((await local(workspace)).nativeConversation.projection.release.selectionOccurrence,
-      projection.release.selectionOccurrence, 'Try form cannot select the generated extension');
-    trialEvidence = {candidateTitle: review.title, savedRows: 2, distinctDates: 1, latestNextStep: true};
+    const view = await until(async () => {
+      const snapshot = await local(workspace);
+      return snapshot.run && snapshot.run.phase !== 'running' ? snapshot : undefined;
+    }, 'chat terminal projection');
+    const chatMs = Math.round(performance.now() - sentAt);
+    if (buildsCandidate) {
+      const snapshot = await until(async () => {
+        const current = await local(workspace);
+        if (current.extensionReferences?.some(({label}: {label:string}) => label.includes(dailyReset.title))) return current;
+      }, 'staged Daily Reset reference');
+      const reference = snapshot.extensionReferences.find(({label}: {label:string}) => label.includes(dailyReset.title));
+      const surface = snapshot.extensionSurfaces.find(({id}: {id:string}) => id === reference.surfaceId);
+      assert.ok(surface);
+      const {extensionSurfaceEndpoint} = await import('../../src/extensions/ui-contract.ts');
+      const path = extensionSurfaceEndpoint(surface);
+      const {review} = await local(path + '?candidate=' + encodeURIComponent(reference.artifactId));
+      assert.equal(review.title, dailyReset.title);
+      assert.equal(review.canTry, true);
+      const action = (command: object) => local(path, {activation: surface.activation,
+        command: {candidateId: review.candidateId, ...command}});
+      const trial = await action({kind: 'try-form'});
+      assert.equal(trial.ok, true);
+      const actions = Object.keys(trial.form.plan.actions);
+      assert.equal(actions.length, 1);
+      const resetDate = '2026-12-14';
+      const entries = [
+        {resetDate, reset: 'Cleared the fictional editing desk.', nextStep: 'Label the scene bins.'},
+        {resetDate, reset: 'Sorted the fictional reference stills.', nextStep: 'Check the morning shot list.'},
+      ];
+      for (const input of entries) {
+        const save = await action({kind: 'save-form', previewId: trial.previewId,
+          actionId: actions[0], requestId: randomUUID(), input});
+        assert.equal(save.ok, true);
+      }
+      const records = await action({kind: 'read-records', previewId: trial.previewId});
+      assert.equal(records.ok, true);
+      assert.equal(records.projection.rows.length, 2);
+      assert.deepEqual(records.projection.summary, [
+        {label: 'Distinct dates', value: '1'},
+        {label: 'Next step', value: entries[1]!.nextStep},
+      ]);
+      await action({kind: 'close-form', previewId: trial.previewId});
+      assert.equal((await local(workspace)).nativeConversation.projection.release.selectionOccurrence,
+        projection.release.selectionOccurrence, 'Try form cannot select the generated extension');
+      trialEvidence = {candidateTitle: review.title, savedRows: 2, distinctDates: 1, latestNextStep: true};
+      if (scenario === 'lifecycle') {
+        const ownerReview = '/api/environment/extension-review';
+        assert.ok(review.reviewId, 'Builder offers an exact Settings review');
+        const before = await local(ownerReview + '?id=' + review.reviewId);
+        assert.equal(before.review.id, review.reviewId);
+        assert.equal(before.review.candidateId, review.candidateId);
+        assert.equal(before.review.occurrence, surface.activation.selectionOccurrence);
+        const baseRelease = surface.activation.releaseVersion;
+        const installedSurface = async () => (await local(workspace)).extensionSurfaces
+          .find(({title}: {title:string}) => title === dailyReset.title);
+        assert.equal(await installedSurface(), undefined);
+        const accepted = await local(ownerReview, {id: before.review.id, hash: before.review.hash});
+        assert.equal(accepted.status, 'ready');
+        assert.equal(accepted.occurrence, before.review.occurrence + 1);
+        const published = await installedSurface();
+        assert.ok(published);
+        assert.equal(published.activation.releaseVersion, accepted.release);
+        const installedPath = extensionSurfaceEndpoint(published);
+        const empty = await local(installedPath);
+        assert.deepEqual(empty.projection.rows, [], 'Trial records cannot cross into the installed workspace');
+        const input = {resetDate, reset: 'Checked the fictional slate.', nextStep: 'Recheck the slate marks.'};
+        const saved = await local(installedPath, {activation: published.activation,
+          command: {actionId: actions[0], requestId: randomUUID(), input}});
+        assert.equal(saved.ok, true);
+        const reopened = await local(installedPath);
+        assert.equal(reopened.projection.rows.length, 1);
+        assert.deepEqual(reopened.projection.rows[0].fields, input);
+        const recordProjection = (await local(workspace)).nativeConversation.projection;
+        phase = 'record-chat';
+        await local(workspace, {action: 'native-conversation', actionId: 'tori.conversation.send',
+          release: recordProjection.release, sessionId: recordProjection.sessionId, projectionRevision: recordProjection.revision,
+          requestId: randomUUID(), text: 'Record the fictional blocking sketch in Daily Reset.'});
+        const pendingEntry = await until(async () => {
+          const current = await local(workspace);
+          if (current.builderPreparations?.length) return current;
+          assert.ok(!current.run || current.run.phase === 'running', 'Chat write must await its own owner decision');
+        }, 'explicit record decision');
+        assert.equal(pendingEntry.builderPreparations[0].recordTitle, dailyReset.title);
+        assert.equal((await local(installedPath)).projection.rows.length, 1);
+        await local(workspace, {action: 'decide-builder-preparation', decision: 'approved',
+          sessionId: recordProjection.sessionId, turnId: pendingEntry.nativeConversation.projection.activeRunId,
+          approvalId: pendingEntry.builderPreparations[0].approvalId});
+        await until(async () => {
+          const current = await local(workspace);
+          if (current.run?.phase === 'completed') return current;
+        }, 'chat record saved');
+        assert.equal((await local(installedPath)).projection.rows.length, 2);
+        const change = async (kind: string) => local(extensions, {kind,
+          extensionId: published.activation.extensionId, expectedRevision: (await local(extensions)).revision});
+        await change('disable');
+        assert.equal(await installedSurface(), undefined);
+        await change('reenable');
+        const restored = await installedSurface();
+        assert.notEqual(restored.activation.epoch, published.activation.epoch);
+        assert.equal((await local(extensionSurfaceEndpoint(restored))).projection.rows.length, 2);
+        assert.equal((await local(ownerReview)).canPrepareRollback, true);
+        const {review: rollback} = await local(ownerReview, {kind: 'prepare-rollback'});
+        assert.equal(rollback.targetRelease, baseRelease);
+        assert.equal(rollback.occurrence, accepted.occurrence);
+        assert.ok(await installedSurface(), 'Preparing rollback must preserve the serving extension');
+        const rolledBack = await local(ownerReview, {id: rollback.id, hash: rollback.hash});
+        assert.equal(rolledBack.status, 'ready');
+        assert.equal(rolledBack.release, baseRelease);
+        assert.equal(rolledBack.occurrence, accepted.occurrence + 1);
+        assert.equal(await installedSurface(), undefined);
+        assert.equal((await local(ownerReview)).canPrepareRollback, undefined);
+        const historical = await local(ownerReview, {id: before.review.id, hash: before.review.hash});
+        assert.equal(historical.status, 'historical');
+        assert.equal(await installedSurface(), undefined);
+        const roots = readdirSync(directory).filter(name => name.startsWith('tori-integrated-review-'));
+        assert.equal(roots.length, 1);
+        const broker = new DatabaseSync(join(directory, roots[0]!, 'stage04-worker.sqlite'), {readOnly: true});
+        try {
+          const retained = broker.prepare("SELECT count(*) AS count FROM tori_worker_commit_v1 WHERE kind='artifact.append'").get();
+          assert.equal(retained?.count, 2, 'Rollback preserves the two records in this disposable workspace');
+        } finally { broker.close(); }
+        trialEvidence = {...trialEvidence, installedEmpty: true, formAndChatRecords: true,
+          disableReenable: true, rollback: true, retainedRecords: 2, before: before.review.occurrence,
+          installed: accepted.occurrence, restored: rolledBack.occurrence};
+      }
+    }
+    const replyPreserved = view.messages.some(({role, text}: {role:string;text:string}) => role === 'assistant' && text === syntheticReply);
+    const successful = scenario === 'success' || buildsCandidate;
+    assert.equal(view.run.phase, successful ? 'completed' : 'failed');
+    if (successful) assert.ok(replyPreserved);
+    assert.equal(view.run.tools.length, buildsCandidate ? 1 : 0);
+    assert.equal(unmatched, 0);
+    const expectedPhases = ['connection-check','chat'];
+    if (buildsCandidate) expectedPhases.push('chat');
+    if (scenario === 'lifecycle') expectedPhases.push('record-chat','record-chat');
+    assert.deepEqual(calls.map(call => call.phase), expectedPhases);
+    assert.deepEqual(calls[0]!.keys, ['messages', 'model']);
+    assert.deepEqual(calls[0]!.tools, []);
+    assert.equal(calls[0]!.stream, false);
+    assert.deepEqual(calls[1]!.keys, ['messages', 'model', 'stream', 'tool_choice', 'tools']);
+    assert.deepEqual(calls[1]!.options, {tool_choice: 'auto'});
+    assert.equal(calls[1]!.stream, true);
+    const exposedNames = (calls[1]!.tools as {name:string}[]).map(tool => tool.name);
+    assert.deepEqual(exposedNames, mode === 'integrated' ? [builderTool, sceneTool] : [builderTool]);
+    const environment = Object.fromEntries([
+      'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_USE_ENV_PROXY',
+      'NODE_EXTRA_CA_CERTS', 'NODE_OPTIONS',
+    ].map(name => [name, Object.hasOwn(process.env, name)]));
+    console.log(JSON.stringify({mode, scenario, nodeVersion: process.version, environment, routeId,
+      model, selectedSyntheticCredential: true, checkPort: qualification ? 'direct-adapter' : 'settings',
+      check, replyPreserved, chatPhase: view.run.phase,
+      toolInvocations: view.run.tools.length, trialEvidence, probeMs, chatMs, calls}));
   }
-  const replyPreserved = view.messages.some(({role, text}: {role:string;text:string}) => role === 'assistant' && text === syntheticReply);
-  const successful = scenario === 'success' || scenario === 'build';
-  assert.equal(view.run.phase, successful ? 'completed' : 'failed');
-  if (successful) assert.ok(replyPreserved);
-  assert.equal(view.run.tools.length, scenario === 'build' ? 1 : 0);
-  assert.equal(unmatched, 0);
-  assert.deepEqual(calls.map(call => call.phase),
-    scenario === 'build' ? ['connection-check', 'chat', 'chat'] : ['connection-check', 'chat']);
-  assert.deepEqual(calls[0]!.keys, ['messages', 'model']);
-  assert.deepEqual(calls[0]!.tools, []);
-  assert.equal(calls[0]!.stream, false);
-  assert.deepEqual(calls[1]!.keys, ['messages', 'model', 'stream', 'tool_choice', 'tools']);
-  assert.deepEqual(calls[1]!.options, {tool_choice: 'auto'});
-  assert.equal(calls[1]!.stream, true);
-  const exposedNames = (calls[1]!.tools as {name:string}[]).map(tool => tool.name);
-  assert.deepEqual(exposedNames, mode === 'integrated' ? [builderTool, sceneTool] : [builderTool]);
-  const environment = Object.fromEntries([
-    'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_USE_ENV_PROXY',
-    'NODE_EXTRA_CA_CERTS', 'NODE_OPTIONS',
-  ].map(name => [name, Object.hasOwn(process.env, name)]));
-  console.log(JSON.stringify({mode, scenario, nodeVersion: process.version, environment, routeId,
-    model, selectedSyntheticCredential: true, checkPort: qualification ? 'direct-adapter' : 'settings',
-    check, replyPreserved, chatPhase: view.run.phase,
-    toolInvocations: view.run.tools.length, trialEvidence, probeMs, chatMs, calls}));
 } finally {
-  try { await close(); } finally { await rm(directory, {recursive: true, force: true}); }
+  try { await close(); } finally {
+    for (const [name,value] of Object.entries(tempEnvironment)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(directory, {recursive: true, force: true, maxRetries: 8, retryDelay: 75});
+  }
 }

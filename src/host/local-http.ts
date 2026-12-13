@@ -347,7 +347,8 @@ export async function startLocalWorkspaceServer(options: {
       if(req.method==='GET'){
         const values=new URL(raw,origin).searchParams, id=values.get('id');
         if(values.size!==0&&(values.size!==1||!parseStage04ReviewId(id))){respond(res,404,{error:'NOT_FOUND'});return;}
-        respond(res,200,{review:await approval.read(id??undefined)??null});return;
+        respond(res,200,{review:await approval.read(id??undefined)??null,
+          ...(await approval.canPrepareRollback?.()?{canPrepareRollback:true}:{})});return;
       }
       if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
       if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
@@ -356,9 +357,15 @@ export async function startLocalWorkspaceServer(options: {
       }
       const parsed=await readJson(req,LIMIT);
       if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
-      const intent=parsed.kind==='valid'&&parseStage04OwnerApproval(parsed.value);
-      if(!intent){respond(res,400,{error:'INVALID'});return;}
       if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+      const request=parsed.kind==='valid'?parsed.value:undefined;
+      if(approval.prepareRollback&&request&&typeof request==='object'&&
+        Object.keys(request).length===1&&'kind' in request&&request.kind==='prepare-rollback'){
+        const result=await approval.prepareRollback();
+        respond(res,result.status,result.body);return;
+      }
+      const intent=parseStage04OwnerApproval(request);
+      if(!intent){respond(res,400,{error:'INVALID'});return;}
       const result=await approval.approve(intent);
       if(result.status===200||result.status===503)port.refreshAfterSettingsChange?.();
       respond(res,result.status,result.body);

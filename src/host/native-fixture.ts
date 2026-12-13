@@ -185,6 +185,8 @@ export interface NativeWorkspaceChatTool {
   readonly input?:Contract;
   /** Trusted host registration only. Reads remain the default; writes require native decision. */
   readonly write?:ChatWriteRegistration;
+  /** Set only by the checked, installed record adapter in the integrated review workspace. */
+  readonly ownerRecordApproval?:Readonly<{title:string}>;
   acceptResult?(subject:ExtensionChatInvocation,result:NativeActionResult):unknown|Promise<unknown>;
   /** Host-derived stable effect policy token; undefined means this tool cannot be admitted. */
   admissionEpoch?():string|undefined;
@@ -1439,17 +1441,21 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         choice.permittedTools.some(ref=>ref.capabilityId===approval.capabilityId&&ref.capabilityRevision===approval.capabilityRevision);
     }
     async function pendingBuilderPreparation(approval:AgentApprovalRecord,sessionId:string,turnId:string){
-      if(approval.turnId!==turnId||approval.status!=='pending'||approval.expiresAt<=Date.now()||
-        approval.capabilityId!==stage04ProposalBinding.action||approval.capabilityRevision!==stage04ProposalBinding.revision||
-        !await stillPendingWrite(approval))return false;
+      if(approval.turnId!==turnId||approval.status!=='pending'||approval.expiresAt<=Date.now())return;
+      const preparing=approval.capabilityId===stage04ProposalBinding.action&&approval.capabilityRevision===stage04ProposalBinding.revision;
+      const generatedRecord=options.extensions?.chatTools?.find(tool=>tool.actionId===approval.capabilityId&&
+        tool.write?.capabilityRevision===approval.capabilityRevision)?.ownerRecordApproval;
+      if((!preparing&&!generatedRecord)||!await stillPendingWrite(approval))return;
       const [turn,invocation]=await Promise.all([stores.turns.getTurn(turnId),stores.invocations.getInvocation(approval.invocationId)]);
       const session=turn&&authorizedSession(actor,turn.threadId);
-      return !!turn&&session?.id===sessionId&&turn.status==='awaiting-approval'&&
-        invocation?.turnId===turnId&&invocation.actorId===actor.actorId&&invocation.toolCallId===approval.toolCallId&&
-        invocation.capabilityId===approval.capabilityId&&invocation.capabilityRevision===approval.capabilityRevision&&
-        invocation.argDigest===approval.argDigest&&invocation.effect==='write'&&invocation.status==='intent'&&
-        invocation.approvalRequired===true&&invocation.approvalDisposition==='default-effect-policy'&&
-        approval.expiresAt>Date.now()&&await native.stillAuthorized();
+      if(!turn||session?.id!==sessionId||turn.status!=='awaiting-approval'||
+        invocation?.turnId!==turnId||invocation.actorId!==actor.actorId||invocation.toolCallId!==approval.toolCallId||
+        invocation.capabilityId!==approval.capabilityId||invocation.capabilityRevision!==approval.capabilityRevision||
+        invocation.argDigest!==approval.argDigest||invocation.effect!=='write'||invocation.status!=='intent'||
+        invocation.approvalRequired!==true||invocation.approvalDisposition!=='default-effect-policy'||
+        approval.expiresAt<=Date.now()||!await native.stillAuthorized())return;
+      return {approvalId:approval.approvalId,expiresAt:approval.expiresAt,
+        ...(generatedRecord&&!preparing?{recordTitle:generatedRecord.title}:{})};
     }
     if(syntheticOperator&&native.writeWorkflows.size)syntheticOperator.bind(async intent=>{
       if(!await native.stillAuthorized())throw Error('TORI_SYNTHETIC_WRITE_DECISION_DENIED');
@@ -1578,8 +1584,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         async read(sessionId:string,turnId:string){
           const pending=[];
           for(const approval of await stores.approvals.listOpenApprovals()){
-            if(await pendingBuilderPreparation(approval,sessionId,turnId))
-              pending.push({approvalId:approval.approvalId,expiresAt:approval.expiresAt});
+            const occurrence=await pendingBuilderPreparation(approval,sessionId,turnId);
+            if(occurrence)pending.push(occurrence);
           }
           return pending;
         },

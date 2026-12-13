@@ -570,10 +570,14 @@
           {#snippet responseTail()}
           {#if view?.builderPreparations?.length}
             {#each view.builderPreparations as preparation (preparation.approvalId)}
-              <section class="response-status" aria-label="Extension Builder approval">
-                <p>Allow Extension Builder to prepare a candidate for this chat? You can inspect the generated fields and requested access in Preview.</p>
+              <section class="response-status" aria-label={preparation.recordTitle ? 'Extension record approval' : 'Extension Builder approval'}>
+                {#if preparation.recordTitle}
+                  <p>Save this chat’s entry to {preparation.recordTitle}?</p>
+                {:else}
+                  <p>Allow Extension Builder to prepare a candidate for this chat? You can inspect the generated fields and requested access in Preview.</p>
+                {/if}
                 <Button.Root type="button" disabled={!!decidingBuilderPreparation}
-                  onclick={() => decideBuilderPreparation(preparation.approvalId,'approved')}>Prepare candidate</Button.Root>
+                  onclick={() => decideBuilderPreparation(preparation.approvalId,'approved')}>{preparation.recordTitle ? 'Save entry' : 'Prepare candidate'}</Button.Root>
                 <Button.Root type="button" disabled={!!decidingBuilderPreparation}
                   onclick={() => decideBuilderPreparation(preparation.approvalId,'declined')}>Decline</Button.Root>
               </section>

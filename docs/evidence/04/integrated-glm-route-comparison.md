@@ -16,7 +16,7 @@ The harness starts the native Windows app in disposable workspaces with one fict
 | Connection check entry point | Launcher rejects the Settings test before dispatch. The harness then calls the same installed adapter's tool-free probe with the fictional credential. | Ordinary Settings Test connection retrieves the fictional credential and calls the shared probe. |
 | Fresh Daily Reset with a scripted tool-call stream | Outside the one-shot Film Practice Log scope | Explicit VICT approval → real Builder staged Daily Reset → Try form saved two fictional entries → history returned one distinct date and the latest next step. The selection occurrence stayed the same. |
 
-The probes sent one identical non-streaming request with model and messages per case. The chat turns sent one request per case with the same route, destination, model, request keys, streaming flag, and automatic tool choice. Both initial requests had system and user message roles. The first difference in the chat request envelope was the integrated app's additional Scene Review tool. Both offered the same Builder schema. The integrated launcher also enables the Scene Review instructions and uses ordinary chat admission with a separate Builder preparation decision. The tool-free probe has no Scene Review or Builder schema. The ordinary fixture requests first reached the interceptor in roughly 90–130 ms and settled within 200 ms after Send. These are local timings. In the Daily Reset run a second streamed request followed the tool result after approval and native preparation.
+The probes sent one non-streaming request per case with matching captured request shape. The fixture requires the outbound credential to match its fictional connection using a boolean assertion. The chat turns sent one request per case with the same route, destination, model, request keys, streaming flag, and automatic tool choice. Both initial requests had system and user message roles. The first difference in the chat request envelope was the integrated app's additional Scene Review tool. Both offered the same Builder schema. The integrated launcher also enables the Scene Review instructions and uses ordinary chat admission with a separate Builder preparation decision. The tool-free probe has no Scene Review or Builder schema. The ordinary fixture requests first reached the interceptor in roughly 90–130 ms and settled within 200 ms after Send. These are local timings. In the Daily Reset run a second streamed request followed the tool result after approval and native preparation.
 
 ## Reproduction
 
@@ -29,7 +29,7 @@ foreach ($scenario in 'success', 'http-400', 'stream-drop') {
   & $toriReviewNode $fixture one-shot $scenario var/browser-build $toriReviewWorker
   if ($LASTEXITCODE -ne 0) { throw 'One-shot fixture failed' }
 }
-# From the integrated checkout root
+# From the integrated comparison revision
 foreach ($scenario in 'success', 'http-400', 'stream-drop', 'build') {
   & $toriReviewNode $fixture integrated $scenario var/browser-build $toriReviewWorker
   if ($LASTEXITCODE -ne 0) { throw 'Integrated fixture failed' }

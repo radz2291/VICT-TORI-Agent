@@ -64,7 +64,7 @@ export interface ModelSelectionView {
 export type BuilderPreparationDecision=Readonly<{sessionId:string;turnId:string;approvalId:string;decision:'approved'|'declined'}>;
 
 export interface WorkspaceView {
-  readonly builderPreparations?:readonly Readonly<{approvalId:string;expiresAt:number}>[];
+  readonly builderPreparations?:readonly Readonly<{approvalId:string;expiresAt:number;recordTitle?:string}>[];
   readonly extensionSurfaces?: readonly WorkspaceExtensionSurface[];
   readonly extensionReferences?: readonly WorkspaceExtensionReference[];
   readonly stage02?:true;

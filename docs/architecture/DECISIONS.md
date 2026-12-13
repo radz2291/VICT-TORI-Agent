@@ -26,3 +26,7 @@ Use cancellation-only execution by default, provide optional explicit budgets an
 ## D12 · Confined Windows transport for Stage 04
 
 On 11 December 2026, the native MyTingkap proof reproduced Node's failure to start under the required capability-free LPAC. Use a Windows Job and LPAC to host the pinned QuickJS WASI guest inside the Wasmtime Pulley interpreter. Keep the same declared program semantics, host-side attestations, typed broker and exact VICT release authority. Secure the guest with no filesystem or network grants and an explicit resource budget. This decision covers the isolated Windows preview. [Worker evidence and bounds](../evidence/04/mytingkap-native-preview.md)
+
+## D13 · Full lifecycle in the disposable integrated review
+
+On 14 December 2026, the owner requested a single compiled Stages 0–4 review workspace. The integrated Windows launcher previously stopped at Prepare and Try. The launcher may now open the existing exact Stage 4 Operator for the fresh workspace it creates. The coordinator binds that authority to the workspace directory and preserves the existing no-activation guard for other live launchers. The normal approval still binds the candidate, validation and simulation, base release and selection occurrence. The installed record adapter uses the same VICT write decision for each chat record. The rollback review derives its target from the immediate preceding selection and the verified installation receipt. [Integrated lifecycle review](../evidence/04/integrated-lifecycle.md)
