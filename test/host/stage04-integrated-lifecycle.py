@@ -76,11 +76,18 @@ with sync_playwright() as pw:
     row.press("Enter")
     page.get_by_role("button", name="Disable Daily Reset", exact=True).press("Enter")
     expect(daily_reset).to_have_count(0)
+    # Revoking the open extension returns to its chat. Reopen the shared
+    # Settings entry to enable the exact installed extension again.
+    page.get_by_role("button", name="Settings", exact=True).press("Enter")
+    page.get_by_role("tab", name="Extensions", exact=True).press("Enter")
+    if row.is_visible():
+        row.press("Enter")
     page.get_by_role("button", name="Enable Daily Reset", exact=True).press("Enter")
     expect(daily_reset).to_be_visible()
     daily_reset.press("Enter")
     expect(installed.get_by_text("Checked the fictional slate.", exact=True)).to_be_visible()
     expect(installed.get_by_text("Reviewed a fictional blocking sketch.", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Back to chat", exact=True).press("Enter")
 
     page.get_by_role("button", name="Settings", exact=True).press("Enter")
     page.get_by_role("tab", name="Extensions", exact=True).press("Enter")

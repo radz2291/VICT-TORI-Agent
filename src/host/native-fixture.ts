@@ -781,7 +781,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     if(syntheticOperator&&native.writeWorkflows.size)await stores.actors.upsert({
       actorId:syntheticChatWriteApprover,roles:['approver'],scopes:[],status:'active',createdAt:Date.now(),
     });
-    const ownerBuilderPreparation=options.ownerBuilderPreparation&&native.writeWorkflows.has(stage04ProposalBinding.action);
+    const ownerBuilderPreparation=options.ownerBuilderPreparation&&(native.writeWorkflows.has(stage04ProposalBinding.action)||
+      options.extensions?.chatTools?.some(tool=>tool.ownerRecordApproval&&native.writeWorkflows.has(tool.actionId)));
     if(ownerBuilderPreparation)await stores.actors.upsert({actorId:builderApprover,roles:['approver'],scopes:[],status:'active',createdAt:Date.now()});
     const owner=product.forOwner(actor);
     const visibleSession=(id:string)=>!options.dedicatedDeletionStartup||owner.listSessions().some(row=>row.id===id);

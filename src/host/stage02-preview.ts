@@ -494,14 +494,15 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     const selected=rows.find(row=>row.selectionRevision===current.occurrence&&row.releaseVersion===current.releaseVersion);
     const previous=rows.find(row=>row.selectionRevision===current.occurrence-1);
     if(!selected||!previous||!inCurrentSelection(current))return;
-    const installation=reviewLedger.list().find(({view})=>view.kind==='install'&&view.targetRelease===current.releaseVersion&&
-      view.release===previous.releaseVersion&&view.occurrence===previous.selectionRevision);
-    if(!installation)return;
-    const change=await operator.get(builder,installation.review.id);
-    if(change?.status!=='committed')return;
-    const receipts=await durable.control.listOperationReceipts(installation.review.id);
-    if(!receipts.some(receipt=>receipt.state==='applied'&&receipt.operationDigest===selected.operationId))return;
-    return {current,previous,installation};
+    for(const installation of reviewLedger.list()){
+      const {view,review}=installation;
+      if(view.kind!=='install'||view.targetRelease!==current.releaseVersion||
+        view.release!==previous.releaseVersion||view.occurrence!==previous.selectionRevision)continue;
+      if((await operator.get(builder,review.id))?.status!=='committed')continue;
+      const receipts=await durable.control.listOperationReceipts(review.id);
+      if(receipts.some(receipt=>receipt.state==='applied'&&receipt.operationDigest===selected.operationId))
+        return {current,previous,installation};
+    }
   }
   const stage04OwnerReview=stage04Operator&&reviewLedger&&bindStage04OwnerReview({
     operator:stage04Operator,owner:async()=>!closing?owner:undefined,
