@@ -30,6 +30,7 @@ export type ExtensionSurfaceResponse=Readonly<{status:number;body:unknown}>;
 export type NativeFormSurfaceView=Readonly<{
   path:string;plan:Pick<ApplicationPlan,'applicationId'|'applicationRevision'|'applicationVersion'|'routes'|'screens'|'views'|'forms'|'actions'|'components'|'manifest'>;
 }>;
+export type NativeFormResponse=Readonly<{ok?:boolean;code?:string;fieldErrors?:Readonly<Record<string,string>>}>;
 export type NativeFormProjection=Readonly<{
   columns:readonly Readonly<{key:string;label:string}>[];
   rows:readonly Readonly<{id:string;fields:Readonly<Record<string,string>>}>[];

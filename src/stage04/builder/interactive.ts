@@ -15,6 +15,7 @@ type Entry={candidate:BuilderCandidate;id:string;expires:number;ctl:AbortControl
 const unavailable={status:404,body:{code:'BUILDER_PREVIEW_UNAVAILABLE'}} as const;
 const stale={status:409,body:{code:'BUILDER_PREVIEW_STALE'}} as const;
 const ok={status:200,body:{ok:true}} as const;
+const saveUnavailable={status:409,body:{code:'BUILDER_PREVIEW_SAVE_UNAVAILABLE'}} as const;
 export function parsePreviewCommand(value:unknown):PreviewCommand|undefined{
   if(!value||typeof value!=='object'||Array.isArray(value))return;
   const v=value as Record<string,unknown>,count=Object.keys(v).length;
@@ -70,17 +71,17 @@ export function createInteractivePreviews(options:{
       }
       if(!old||old.id!==command.previewId||old.candidate.treeDigest!==candidate.treeDigest)return stale;
       if(command.kind==='close-form'){await drop(k,old);return ok;}
+      const valid=()=>!closed&&authorize()&&active.get(k)===old&&old.expires>clock();
       try{
         const worker=await old.worker;
-        const valid=()=>!closed&&authorize()&&active.get(k)===old&&old.expires>clock();
         if(!valid())return stale;
         if(worker.actionId!==command.actionId)return unavailable;
-        const status=await worker.submit(command.requestId,command.input);
+        const {status,fieldErrors}=await worker.submit(command.requestId,command.input);
         if(!valid())return stale;
         if(status===200)return ok;
-        if(status===422)return {status:422,body:{code:'CONTRACT_REJECTED'}};
-        return stale;
-      }catch{return stale;}
+        if(status===422)return {status:422,body:{ok:false,code:'CONTRACT_REJECTED',fieldErrors}};
+        return saveUnavailable;
+      }catch{return valid()?saveUnavailable:stale;}
     },
   };
 }

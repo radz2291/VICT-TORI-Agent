@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { Button, VitApp } from '@victframework/ui-svelte';
+  import { Button, VitApp, type ActionResult } from '@victframework/ui-svelte';
   import { createComponentRegistry } from '@victframework/application/renderer';
   import { extensionSurfaceEndpoint, parseExtensionActivation, sameExtensionActivation,
-    type WorkspaceExtensionSurface,type NativeFormSurfaceView } from '../../../src/extensions/ui-contract';
+    type WorkspaceExtensionSurface,type NativeFormSurfaceView,type NativeFormResponse } from '../../../src/extensions/ui-contract';
   import type { BuilderReviewView } from '../../../src/stage04/builder/handoff';
   import { stage04ReviewFragment, parseStage04ReviewId } from '../../../src/stage04/operator/owner-port';
 
@@ -46,18 +46,24 @@
     try{await action(t.owner,{kind:'close-form',candidateId:t.candidateId,previewId:t.previewId},true);}
     catch{/* The host expiry or workspace close also discards every trial. */}
   }
-  async function saveTrial(actionId:string,input:unknown){
+  const expired:ActionResult={ok:false,code:'BUILDER_PREVIEW_EXPIRED',
+    message:'This test form expired. Your draft is still here. Copy it before closing the form, then choose Try form again.'};
+  async function saveTrial(actionId:string,input:unknown):Promise<ActionResult>{
     const t=trial;
-    if(!t||Date.now()>=t.expiresAt){trialMessage='This test form expired. Close it and try again.';return {ok:false,code:'DATA_UNAUTHORIZED'};}
+    if(!t)return {ok:false};
+    if(Date.now()>=t.expiresAt)return expired;
     try{
       const r=await action(t.owner,{kind:'save-form',candidateId:t.candidateId,previewId:t.previewId,requestId:crypto.randomUUID(),actionId,input});
-      const reply=await r.json();
-      if(trial!==t)return {ok:false,code:'DATA_UNAUTHORIZED'};
+      const reply=await r.json() as NativeFormResponse;
+      if(trial!==t)return {ok:false};
       if(r.ok&&reply.ok===true)return {ok:true};
-      if(r.status===422&&reply.code==='CONTRACT_REJECTED')return {ok:false,code:'CONTRACT_REJECTED'};
+      if(Date.now()>=t.expiresAt)return expired;
+      if(r.status===422&&reply.code==='CONTRACT_REJECTED')
+        return {ok:false,code:'CONTRACT_REJECTED',fieldErrors:reply.fieldErrors};
+      if(r.status===409&&reply.code==='BUILDER_PREVIEW_STALE')return {ok:false,code:reply.code,
+        message:'This test form is no longer active. Your draft is still here. Copy it before closing the form, then choose Try form again.'};
     }catch{/* Do not claim a save after losing the detached session. */}
-    trialMessage='This test form is unavailable. Close it and try again.';
-    return {ok:false,code:'DATA_UNAUTHORIZED'};
+    return Date.now()>=t.expiresAt?expired:{ok:false};
   }
   onDestroy(()=>{active=false;void closeTrial();});
 

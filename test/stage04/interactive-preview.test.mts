@@ -10,7 +10,12 @@ test('preview tokens are private to candidate and session; close, revoke, expiry
     assert.deepEqual(selected,candidate);
     assert.deepEqual(owner,scope);
     opened++;
-    return {form:{} as never,actionId:'tori.generated.save',async submit(){saved++;return 200;},
+    return {form:{} as never,actionId:'tori.generated.save',async submit(_id,input){
+      if(input==='invalid')return {status:422,fieldErrors:{source:'Use an https:// link or leave this blank.'}};
+      if(input==='unavailable')return {status:409};
+      saved++;
+      return {status:200};
+    },
       async verifiedEvidence(){return 'isolated evidence';},async close(){closed++;}};
   }});
   try{
@@ -25,8 +30,15 @@ test('preview tokens are private to candidate and session; close, revoke, expiry
     assert.equal((await run(write,{...scope,actorId:'other'})).status,409);
     assert.equal((await run({...write,actionId:'arbitrary.action'})).status,404);
     eligible=false;assert.equal((await run(write)).status,404);eligible=true;
+    const invalid=await run({...write,input:'invalid'});
+    assert.deepEqual(invalid,{status:422,body:{ok:false,code:'CONTRACT_REJECTED',
+      fieldErrors:{source:'Use an https:// link or leave this blank.'}}});
+    assert.equal(saved,0);
     assert.equal((await run(write)).status,200);assert.equal(saved,1);
-    now=1002;assert.equal((await run(write)).status,409);assert.equal(closed,1);
+    assert.deepEqual(await run({...write,input:'unavailable'}),{status:409,body:{code:'BUILDER_PREVIEW_SAVE_UNAVAILABLE'}});
+    now=1002;
+    assert.deepEqual(await run(write),{status:409,body:{code:'BUILDER_PREVIEW_STALE'}});
+    assert.equal(closed,1);
     const fresh=await run(start);
     const freshId=(fresh.body as {previewId:string}).previewId;
     assert.notEqual(freshId,id);

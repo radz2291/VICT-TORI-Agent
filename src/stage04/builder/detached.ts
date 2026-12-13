@@ -4,7 +4,7 @@ import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {startStage02Preview} from '../../host/stage02-preview.ts';
-import {extensionSurfaceEndpoint,type NativeFormSurfaceView,type WorkspaceExtensionSurface} from '../../extensions/ui-contract.ts';
+import {extensionSurfaceEndpoint,type NativeFormSurfaceView,type NativeFormResponse,type WorkspaceExtensionSurface} from '../../extensions/ui-contract.ts';
 import type {openBuilder} from '../../../extensions/builder/adapter.ts';
 import {materializeCandidate} from './staging.mjs';
 import {createDeclarativeExtension} from './generated-adapter.ts';
@@ -57,11 +57,15 @@ export async function openDetachedForm(packet:any,options:Dependency,signal:Abor
     signal.throwIfAborted();
     return {form:nativeForm,actionId:n.action,
       async submit(requestId:string,input:unknown){
-        if(closed||abort.signal.aborted)return 409;
+        if(closed||abort.signal.aborted)return {status:409};
         const result=await request(target,{activation:surface.activation,command:{actionId:n.action,requestId,input}});
+        if(result.status===422){
+          const validation=await result.json() as NativeFormResponse;
+          return {status:result.status,fieldErrors:validation.fieldErrors};
+        }
         // Do not expose internal data or cookies in the user-facing projection.
         await result.text();
-        return result.status;
+        return {status:result.status};
       },
       async verifiedEvidence(){
         const inspected=await preview?.inspect();
@@ -81,7 +85,7 @@ export async function verifyDetached(packet:any,options:Dependency,signal:AbortS
     const input=Object.fromEntries(packet.brief.fields.filter((f:any)=>f.required).map((f:any)=>[f.name,
       f.codec==='date'?'2026-01-01':f.codec==='https'?'https://example.invalid/fictional-preview':'Fictional detached preview entry']));
     const id=randomUUID();
-    if(await preview.submit(id,input)!==200||await preview.submit(id,input)!==409)throw Error('BUILDER_DETACHED_REQUIRED');
+    if((await preview.submit(id,input)).status!==200||(await preview.submit(id,input)).status!==409)throw Error('BUILDER_DETACHED_REQUIRED');
     signal.throwIfAborted();return await preview.verifiedEvidence();
   }finally{await preview.close();}
 }

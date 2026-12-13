@@ -65,7 +65,7 @@ export async function openWorkspaceExtensions(options:Options){
       path:route.path,plan:{applicationId:plan.applicationId,applicationRevision:plan.applicationRevision,applicationVersion:plan.applicationVersion,
         routes:[{route,screen:compiled.screen}],screens:{[compiled.screen.id]:compiled.screen},views:{},forms:{[form.formId]:form},actions:{[action.id]:action},components:[],manifest:{}},
     };
-    return {view,actionId:action.id,generation:mounted.generation};
+    return {view,actionId:action.id,fields:form.fields??[],generation:mounted.generation};
   }
   const opened=new Map<string,WorkspaceExtensionRuntime>();
   // A trusted extension still supplies only text projected onto its declared columns.
@@ -293,8 +293,16 @@ export async function openWorkspaceExtensions(options:Options){
           // Neither extension output nor native receipts are exposed to the form browser.
           if(result===receipt&&result.ok&&result.receipt?.actionId===form.actionId&&result.receipt.generation===form.generation&&
             result.receipt.releaseVersion===activation.releaseVersion&&result.receipt.runStatus==='completed'&&validExtensionKey(result.receipt.runId))return {status:200,body:{ok:true}};
-          const invalid=!result.ok&&result.code==='NATIVE_CONTRACT_REJECTED';
-          return {status:invalid?422:409,body:{ok:false,code:invalid?'CONTRACT_REJECTED':'ACTION_UNAVAILABLE'}};
+          if(!result.ok&&result.code==='NATIVE_CONTRACT_REJECTED'){
+            // Only pre-dispatch, declared-field validation text enters the browser response.
+            const reported=called?undefined:result.fieldErrors;
+            const fieldErrors=Object.fromEntries(form.fields.flatMap(({name})=>{
+              const message=reported&&Object.hasOwn(reported,name)?reported[name]:undefined;
+              return typeof message==='string'&&message.trim()?[[name,message]]:[];
+            }));
+            return {status:422,body:{ok:false,code:'CONTRACT_REJECTED',fieldErrors}};
+          }
+          return {status:409,body:{ok:false,code:'ACTION_UNAVAILABLE'}};
         }
         const result=await registration.handle({...request,activation,sessionId});
         if(!await lifecycle.authorizes(activation))return denied;

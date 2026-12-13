@@ -2,7 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -21,7 +23,17 @@ const workerPolicy = () => process.platform === 'win32' ?
 const packageSetDigest=JSON.parse(execFileSync(process.execPath,['scripts/verify-stage02-package-pins.mjs','vendor/stage02/manifest.json','package-lock.json'],{encoding:'utf8'})).packageSetDigest;
 
 test('real Chromium Builder chat to exact read-only preview to explicit native Settings owner review',
-  {timeout:55000,skip:!process.env.TORI_BUILDER_PROOF_CHROMIUM},async()=>{
+  {timeout:70000,skip:!process.env.TORI_BUILDER_PROOF_CHROMIUM},async t=>{
+  const scratch=mkdtempSync(join(tmpdir(),'tori-stage04-form-proof-'));
+  const inherited={TMPDIR:process.env.TMPDIR,TMP:process.env.TMP,TEMP:process.env.TEMP};
+  for(const key of Object.keys(inherited))process.env[key]=scratch;
+  t.after(async()=>{
+    for(const [key,value] of Object.entries(inherited)){
+      if(value===undefined)delete process.env[key];
+      else process.env[key]=value;
+    }
+    await rm(scratch,{recursive:true,force:true,maxRetries:8,retryDelay:75});
+  });
   let decide:Parameters<SyntheticChatWriteOperator['bind']>[0]|undefined;
   const {prompt}=filmPracticeBrief;
   const completed:any[]=[];
@@ -39,7 +51,7 @@ test('real Chromium Builder chat to exact read-only preview to explicit native S
     child.once('error',reject);child.once('exit',code=>code===0?resolve():reject(Error('Actual handoff browser failed')));
   });
   void browser.catch(()=>{});
-  child.stdin.end(JSON.stringify({bootstrap:app.server.bootstrapUrl,origin:app.server.origin,chromium:process.env.TORI_BUILDER_PROOF_CHROMIUM,prompt}));
+  child.stdin.end(JSON.stringify({bootstrap:app.server.bootstrapUrl,origin:app.server.origin,chromium:process.env.TORI_BUILDER_PROOF_CHROMIUM,prompt,scratch}));
   try{
     const choose=async()=>{
       for(let i=0;i<350;i++){

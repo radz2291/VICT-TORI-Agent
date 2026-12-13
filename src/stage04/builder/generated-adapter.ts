@@ -8,7 +8,7 @@ import {hash,names,parseBrief} from './author.mjs';
 import {materializeCandidate,verifyPacket} from './staging.mjs';
 import {Stage04WorkerBroker} from '../worker/broker.mjs';
 import {runStage04Worker} from '../worker/isolate.mjs';
-import {canonical,digest,object,runProgram} from '../worker/program.mjs';
+import {canonical,digest,object,runProgram,isHttps} from '../worker/program.mjs';
 
 type Subject=Parameters<NativeWorkspaceChatTool['invoke']>[0];
 type Source={kind:'form';request:NativeFormSubmission}|{kind:'chat';subject:Subject};
@@ -52,6 +52,14 @@ export function createDeclarativeExtension(options:Readonly<{
         if(!object(value))return invalid;
         const normalized={...(value as Record<string,unknown>)};
         for(const f of brief.fields)if(!f.required&&normalized[f.name]==='')delete normalized[f.name];
+        const issues=brief.fields.flatMap(field=>{
+          if(field.codec!=='https'||!Object.hasOwn(normalized,field.name))return [];
+          const link=normalized[field.name];
+          if(typeof link==='string'&&link.isWellFormed()&&isHttps(link))return [];
+          const message=field.required?'Use a complete https:// link.':'Use an https:// link or leave this blank.';
+          return [{code:'invalid_type' as const,path:'$.'+field.name,message}];
+        });
+        if(issues.length)return {ok:false,issues};
         runProgram(program,normalized);
         return {ok:true,value:normalized};
       }catch{return invalid;}
@@ -128,10 +136,16 @@ export function createDeclarativeExtension(options:Readonly<{
         surfaces:[{id:n.route,revision,title:brief.title,nativeForm:{...(options.history?{readProjection}:{}),async submit(request){
           if(request.actionId!==n.action||request.activation.extensionId!==id)return denied;
           const p=input.parse(request.input);
-          if(!p.ok)return {ok:false,code:'NATIVE_CONTRACT_REJECTED',message:'Check the required fields.'};
-          const scope:Scope=Object.freeze({source:{kind:'form' as const,request},activation:request.activation,input:p.value,
+          const scope:Scope=Object.freeze({source:{kind:'form' as const,request},activation:request.activation,input:p.ok?p.value:request.input,
             sessionId:request.sessionId,operationId:'form:'+request.requestId,signal:options.formSignal});
           if(!await authorized(scope))return denied;
+          if(!p.ok){
+            const fieldErrors=Object.fromEntries(brief.fields.flatMap(({name})=>{
+              const issue=p.issues.find(issue=>issue.path==='$.'+name);
+              return issue?[[name,issue.message]]:[];
+            }));
+            return {ok:false,code:'NATIVE_CONTRACT_REJECTED',message:'Check the declared record fields.',fieldErrors};
+          }
           return scopes.run(scope,()=>request.dispatch(scope));
         }}}],
         capabilities:[{id:n.capability,revision,effect:'write',input,output,permissions:[n.action],idempotency:'keyed',

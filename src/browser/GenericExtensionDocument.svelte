@@ -4,7 +4,7 @@
   import type { UiRenderInstruction } from '@victframework/ui';
   import {
     extensionSurfaceEndpoint, parseExtensionActivation, sameExtensionActivation,
-    type ExtensionUiDocument, type WorkspaceExtensionSurface, type NativeFormSurfaceView, type NativeFormProjection,
+    type ExtensionUiDocument, type WorkspaceExtensionSurface, type NativeFormSurfaceView, type NativeFormProjection, type NativeFormResponse,
   } from '../extensions/ui-contract';
 
   let { surface }: { surface: WorkspaceExtensionSurface } = $props();
@@ -79,12 +79,12 @@
         headers:{Accept:'application/json','Content-Type':'application/json'},
         body:JSON.stringify({activation:selected.activation,command:{actionId,requestId:crypto.randomUUID(),input}}),
       });
-      const result = await response.json() as {ok?:boolean;code?:string};
+      const result = await response.json() as NativeFormResponse;
       if(response.ok&&result.ok===true){
         if(active === control && !control.signal.aborted && projection)await readPage(selected,control,[]);
         return {ok:true};
       }
-      if(response.status===422&&result.code==='CONTRACT_REJECTED')return {ok:false,code:'CONTRACT_REJECTED'};
+      if(response.status===422&&result.code==='CONTRACT_REJECTED')return {ok:false,code:'CONTRACT_REJECTED',fieldErrors:result.fieldErrors};
     } catch { /* do not show a success when no receipt arrived */ }
     return {ok:false,code:'DATA_UNAUTHORIZED'};
   }
