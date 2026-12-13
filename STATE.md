@@ -5,12 +5,11 @@
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
 
-## Stage 04 · Native Windows preview ready for review
+## Stage 04 · Engineering qualification passed
 
-The Film Practice Log preview passed on MyTingkap using the installed Builder and typed broker with a deterministic model. Its [candidate](https://github.com/radz2291/VICT-TORI-Agent/commit/e7c74c1941af3656a727b93748b83d79831babcb), [native Windows evidence](docs/evidence/04/mytingkap-native-preview.md), and [stage handoff](docs/stages/04-film-practice-log.md#mytingkap-preview-handoff--11-december-2026-myt) document the tested scope. The current authorized boundary is the disposable owner walkthrough and review. Stage acceptance, merge and deployment remain open.
-On 13 December, live GLM completed the original Windows chat Build and the exact generated candidate saved a fictional entry in a separate detached in-app tab. The original live process refused Try form because of a callback argument-order defect. The corrected callback passed Windows regression and independent review. A single-tab live rerun on the patched launcher remains unverified. See the [live Windows evidence](docs/evidence/04/mytingkap-live-glm.md#13-december-2026-myt--live-build-and-detached-save).
+The corrected Film Practice Log launcher passed one native Windows walkthrough in the Codex in-app browser. Live GLM built the candidate in ordinary chat. The same tab opened Preview and Try form, saved a fictional entry, and reopened the same trial after reload. The broker returned the same record and receipt. The selected live release remained at occurrence 1 and kept zero practice records. All 29 scoped Stage 1–3 regressions passed. [Closeout and exact receipts](docs/evidence/04/mytingkap-closeout.md).
 
-The final one-tab live rerun on the corrected launcher is prepared in the Codex in-app browser, pending the disposable workspace's provider setup. All 29 scoped Stage 1–3 regressions passed on MyTingkap, and the rebuilt browser assets matched. [Stage 04 closeout checklist and evidence](docs/evidence/04/mytingkap-closeout.md).
+The candidate is ready for integration review in [draft PR #7](https://github.com/radz2291/VICT-TORI-Agent/pull/7). Owner acceptance of the generated candidate and authorization to merge or deploy remain open. The [earlier Windows evidence](docs/evidence/04/mytingkap-live-glm.md) preserves the first live Build, separate detached save and callback correction.
 
 ## Verified baseline
 
