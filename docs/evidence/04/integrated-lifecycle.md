@@ -12,3 +12,27 @@ Build on the paired provider comparison at `33077e842e00e1ebf700ccb3dca590c73c95
 | Restore before this install | Settings opens a new exact rollback review through the same Operator | The trusted host derives the target from recorded selection and installation receipts. A distinct approval is required. Records stay in the disposable workspace. |
 
 The integrated review creates its own fresh workspace and vault. The previously configured app and its tab remain separate. Fixture responses may prove native composition and governance while the integrated live provider gate remains open.
+
+
+## MyTingkap verification · 14 December 2026 MYT
+
+Tested executable `f302cd828687d94fcec188d6860ba55d9db557ee` with Node 24.22.3, Vite 6.4.3 and the intact `sha256:cc6fa2e07cd9a608fd0501a4c5e7f49b207aeb4b6f3594eaa9468d2e6187bd4d` VICT package set. Browser asset SHA-256 was `a7992a70b6551b3964240bd5e340c18a2b0b74ff8c2b33ee5d1706fec681e480` across 22 files. The digest covers the UTF-8 LF file list sorted by relative path, each line containing the lowercase file hash, two spaces and the forward-slash path. All 22 files served by the fresh native review process matched the compiled files. Its start showed ordinary Chat, empty provider Settings with the existing GLM route, Scene Review and Builder enabled, and Daily Brief and Scheduled Job Check available. The prior review listener remained on its original process.
+
+- **Installed browser path.** At 1200 × 900, ordinary Chat started a fictional Daily Reset build against a scripted GLM-compatible response. The separate Prepare decision staged a real candidate. Preview → Try form saved two entries on one date and showed the latest next step. The new Settings installation review selected the exact candidate only after a separate click. The stock installed form opened with an empty list, saved a new record and showed it after reload. A separate chat record decision saved a second record. Shared Settings hid the extension on Disable and restored both records on Enable. Review rollback left the installed extension visible until Approve rollback restored the prior selection. Scene Review and Builder stayed available. Settings passed a 390 × 820 check. The browser driver used ordinary visible controls and keyboard activation.
+- **Native receipts and retention.** The exact app host replayed the same sequence at selection occurrences 2 → 3 → 4. The earlier install approval returned historical after rollback and did not reselect its release. The local broker still held two installed records. Trial records stayed in distinct disposable storage. The provider adapter hit the interceptor using the fictional Settings credential. No provider traffic went to Z.ai in these runs.
+- **Regression and independent source review.** A 14-test scoped run passed, covering native Conversation transport, provider Settings, scheduler journal, Scene Review and Stop, exact Operator replay/recovery, and Builder validation and history. The separate legacy chat-write proof reached its assertions and emitted its one-row receipt before Windows reported EPERM removing its fixture directory. Independent review passed on the executable above for isolated activation, exact owner actions and receipt-based rollback. The fresh integrated launcher is disposable. Same-process remount and browser reload are covered here, while restart recovery is covered by the earlier standalone Operator fixture.
+
+Reproduce from an isolated checkout with the pinned native worker, browser assets and the established Python Playwright fixture environment.
+
+```powershell
+& $toriReviewNode test/host/stage04-provider-route-parity.proof.mts integrated lifecycle var/browser-build $toriReviewWorker
+& $toriReviewNode test/host/stage04-provider-route-parity.proof.mts integrated browser-lifecycle var/browser-build $toriReviewWorker
+```
+
+## Owner review
+
+Use the fresh integrated app's **Settings → Models & providers** to configure the approved isolated development connection directly. The previous workspace's saved connection belongs to its original session. Live verification remains held on the unresolved provider failure. The paired comparison exercised both routes with controlled responses and found matching transport and error outcomes. A future authorized tool-free check should capture only an HTTP status or transport error class and elapsed time. [Provider comparison](integrated-glm-route-comparison.md)
+
+After a successful authorized live reply, ask for Film Practice Log or a date-and-text Daily Reset. Choose **Prepare candidate**, then **Preview → Try form**. Installation uses the separate Settings review and only affects this workspace. After using the form and chat action, use **Settings → Extensions** to disable and enable the extension. **Review rollback** opens a distinct approval for the immediate previous compatible selection.
+
+The app runs on MyTingkap with the existing 12-hour browser-session policy. A new launch creates a new disposable workspace. The saved source, compiled assets and launch/stop procedure stay on MyTingkap after shutdown. [Relaunch and stop](integrated-owner-review.md#relaunch-and-stop)
