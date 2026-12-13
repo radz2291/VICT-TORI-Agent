@@ -228,7 +228,6 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
     modeId,adapters:[live?stage03DevelopmentProvider(standardZai?stage04StandardZai:undefined):offlineAdapter],
     syntheticChatWriteOperator:input.syntheticChatWriteOperator,stage04LiveQualification:input.stage04LiveQualification,
-    ...(standardZai?{stage04StandardZaiReview:stage04Activation}:{}),
     ownerBuilderPreparation:input.ownerBuilderPreparation};
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
     scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants,
@@ -350,6 +349,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     workspace=undefined;activeSelection=undefined;
     await previous?.close();
     const next=await openOwnerConfiguredNativeConversation({...baseOptions,
+      ...(standardZai?{stage04StandardZaiReview:stage04Activation}:{}),
       ...(selection?{extensions:await assemble(enabled,selection)}:{})});
     try{
       if(!live)await chooseFixtureProvider(next);
@@ -389,6 +389,8 @@ export async function openStage02Coordinator(input:CoordinatorInput){
           await guarded.prepare(ext);
           if(saved)throw stagedOnly;
         }else await openOwnerConfiguredNativeConversation({...baseOptions,directory:sandbox,vaultKey:key,
+          // Compilation in a separate directory needs neither a provider connection nor the serving workspace's permit.
+          ...(standardZai?{adapters:[offlineAdapter],experimentalInlineVersionReview:true as const}:{}),
           extensions:{...ext,async authorizeSelection(){throw stagedOnly;}}});
         throw new Stage02Error('UNAVAILABLE');
       }catch(error){
