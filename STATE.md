@@ -11,6 +11,8 @@ The corrected Film Practice Log launcher passed one native Windows walkthrough i
 
 The candidate is ready for integration review in [draft PR #7](https://github.com/radz2291/VICT-TORI-Agent/pull/7). Owner acceptance of the generated candidate and authorization to merge or deploy remain open. The [earlier Windows evidence](docs/evidence/04/mytingkap-live-glm.md) preserves the first live Build, separate detached save and callback correction.
 
+The MyTingkap owner review surfaced a save-feedback issue. The isolated repair passed stock Try form validation and expiry checks. Step 2 still lacks pre-approval review of recent entries, distinct practice days and next-experiment detail. [Owner review follow-up](docs/evidence/04/source-link-validation.md).
+
 ## Verified baseline
 
 - The [complete accepted investigation](docs/architecture/MASTRA-VICT-INVESTIGATION.md) is preserved. Its seven installed synthetic probes passed again against eight matching VICT package archives.
