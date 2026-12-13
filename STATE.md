@@ -15,7 +15,7 @@ The MyTingkap owner review surfaced a save-feedback issue. The isolated repair p
 
 The original live one-shot permit was spent on Film Practice Log. The isolated Send guidance repair shows when that launcher has entered review-only mode. The separate Film Practice Log review remains available, and a fresh Daily Reset Build has no qualified route in these launchers. [Send diagnosis and verification](docs/evidence/04/one-shot-send-review.md).
 
-The integrated MyTingkap owner review now combines the ordinary Stage 0–3 app and Stage 4 Builder in one isolated Windows workspace. Explicit preparation approval and trial history passed the deterministic browser walkthrough. The actual integrated live flow awaits owner GLM setup. [Integrated review evidence](docs/evidence/04/integrated-owner-review.md).
+The integrated MyTingkap owner review now combines the ordinary Stage 0–3 app and Stage 4 Builder in one isolated Windows workspace. Explicit preparation approval and trial history passed the deterministic browser walkthrough. The owner configured GLM in the integrated app. The live reply, new Daily Reset request and connection check could not complete. A separate deterministic Daily Reset fixture and the Windows relaunch/stop check passed. [Integrated review evidence](docs/evidence/04/integrated-owner-review.md).
 
 ## Verified baseline
 
