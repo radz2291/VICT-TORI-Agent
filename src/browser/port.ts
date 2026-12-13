@@ -73,6 +73,7 @@ export interface WorkspaceView {
   readonly nativeConversation?: NativeConversationView;
   revision: number;
   qualificationMode?: 'synthetic' | 'chatgpt-plan' | 'development-glm';
+  readonly stage04LiveSendMode?:'one-shot'|'review-only';
   sessions: readonly { id: string; title: string }[];
   agents: readonly { id: string; title: string }[];
   sessionId: string | null;

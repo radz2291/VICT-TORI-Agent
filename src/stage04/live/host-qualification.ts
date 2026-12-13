@@ -16,7 +16,7 @@ const fields=[
 const owned=new WeakSet<object>();
 const nativeWindows=new WeakSet<object>();
 
-export type Stage04LiveQualification=ReturnType<typeof armStage04ProposalQualification>;
+export type Stage04LiveQualification=ReturnType<typeof armStage04ProposalQualification>&{readonly isReviewOnly?:()=>boolean};
 export const isStage04LiveQualification=(value:unknown):value is Stage04LiveQualification=>
   typeof value==='object'&&value!==null&&owned.has(value);
 
@@ -86,6 +86,7 @@ export function createStage04QualificationHandoff(database:DatabaseSync,
       }
       return delegate.prepare(actual,allowed,isCurrent);
     },
+    isReviewOnly:()=>revoked||!!consent&&consent.expiresAt<=Date.now(),
     revoke(){revoked=true;delegate?.revoke();},
   });
   owned.add(qualification);

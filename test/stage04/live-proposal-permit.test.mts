@@ -200,7 +200,7 @@ test('selected native bridge stamps true quiet-write disposition and withholds a
 });
 
 test('trusted launcher accepts only the exact builder host facts and first approved ordinary prompt',async()=>{
-  const {armStage04ProposalQualification,isStage04LiveQualification,stage04ProposalBinding}=await import('../../src/stage04/live/host-qualification.ts');
+  const {armStage04ProposalQualification,createStage04QualificationHandoff,isStage04LiveQualification,stage04ProposalBinding}=await import('../../src/stage04/live/host-qualification.ts');
   const {startStage02Preview}=await import('../../src/host/stage02-preview.ts');
   const db=new DatabaseSync(':memory:');
   try{
@@ -223,5 +223,9 @@ test('trusted launcher accepts only the exact builder host facts and first appro
     assert.equal(lease.beginTurn(turn,signal),true);
     assert.equal(lease.beginTurn({...turn,turnId:'second-turn'},signal),false);
     assert.equal(launcher.prepare(exactScope,admitted,()=>true),undefined);
+    const handoff=createStage04QualificationHandoff(db);
+    assert.equal(handoff.qualification.isReviewOnly?.(),false);
+    handoff.qualification.revoke();
+    assert.equal(handoff.qualification.isReviewOnly?.(),true);
   }finally{db.close();}
 });
