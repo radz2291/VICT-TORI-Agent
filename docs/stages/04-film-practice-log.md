@@ -31,3 +31,5 @@ The native Windows **Build → saved candidate → Try form** preview is ready f
 ## MyTingkap live qualification · 13 December 2026 MYT
 
 The owner requested one ordinary chat with real GLM on the reviewed Windows preview, followed by the real Builder candidate and a stock Try form save. [Windows live handoff evidence](../evidence/04/mytingkap-live-glm.md). Live GLM completed the ordinary chat Build. The exact generated candidate saved a fictional entry through its stock form in a separate detached in-app tab. The running earlier launcher refused Try form in the original live tab. The corrected callback passed the Windows browser regression and independent review. A single-tab live rerun and owner acceptance remain open. [Windows live evidence](../evidence/04/mytingkap-live-glm.md#13-december-2026-myt--live-build-and-detached-save)
+
+[Engineering closeout checklist and regression results](../evidence/04/mytingkap-closeout.md). The fresh corrected-launcher run awaits owner configuration of its isolated provider.
