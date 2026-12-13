@@ -65,3 +65,7 @@ The controlled Windows comparison reproduced the same successful reply, rejected
 ## Compiled Stages 0–4 owner review · 14 December 2026 MYT
 
 The integrated Windows successor passed the compiled browser lifecycle with scripted provider responses. One disposable app staged and previewed Daily Reset, selected it on exact Settings approval, wrote through the installed form and a separately approved chat action, and retained records across disable/re-enable and compatible rollback. Independent source review passed on the tested executable. The earlier live Film Practice Log proof remains valid for its one-shot launcher. Live chat and a fresh build on the integrated executable remain open, along with owner acceptance. [Lifecycle, assets and exact executable](../evidence/04/integrated-lifecycle.md).
+
+## Standard Z.AI API review · 14 December 2026 MYT
+
+The isolated integrated Windows launcher now has an explicit standard Z.AI API option. The pinned VICT Mastra route passed the controlled native and compiled browser tests, including streamed Builder and record calls, separate installation approval and rollback. Existing Coding Plan launch and the exact one-shot permit regressions passed. Live standard API verification and owner acceptance remain open. [Exact executable, assets and launch procedure](../evidence/04/standard-zai-review.md).
