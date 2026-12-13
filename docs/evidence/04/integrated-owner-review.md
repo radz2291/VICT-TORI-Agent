@@ -63,6 +63,8 @@ node --disable-warning=ExperimentalWarning test/host/vict-provider-probe-single-
 
 A freshly installed, separate Windows consumer passed ten mocked response cases with exactly one request each and rejected the invalid model without a request. The patched on-disk member was SHA-256 `d1cf2978bbb5f94e7efddea81ceee5f4f57d3335b656a87eaa4db4265b12af67`. The response fixtures never went to a network destination. Provider Connections, isolated live preflight, and the separate mounted exact install and rollback fixture also passed on the patched consumer. The original MyTingkap review process remained the listener, with its original provider-model package member and browser session.
 
+Independent review passed on `5d257717e986711f8e8f007266b11cdc1083cdc1`. The reviewer verified all 19 package pins, matched the original and patched member hashes, and reran the same ten mocked responses on Windows Node 24.24.0 with one intercepted request per case and zero network traffic. The review did not identify an authenticated failure cause.
+
 ### Next live gate and installation boundary
 
 Before another live attempt, the owner should confirm with Z.ai that the Coding Plan connection covers the Tori/Mastra integration. Z.ai limits the plan to supported tools and environments. Its public integration list names Codex itself and lists the endpoint used here. It does not list Tori. The earlier successful technical run does not establish ongoing account entitlement, and the published restriction does not identify the cause of these failed requests. Keep the current route and credential in place until entitlement is confirmed. [Z.ai Tool Integration](https://docs.z.ai/devpack/tool/others)
