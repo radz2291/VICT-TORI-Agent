@@ -6,13 +6,15 @@ import {resolve} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {sceneReviewExtension} from '../extensions/scene-review/server/extension.ts';
 import {startStage02Preview} from '../src/host/stage02-preview.ts';
-import {stage03DevelopmentGlm} from '../src/host/stage03-development-provider.ts';
+import {stage03DevelopmentGlm,stage04StandardZai} from '../src/host/stage03-development-provider.ts';
 import {createIntegratedStage04Review} from '../src/stage04/builder/review.ts';
 import {readWindowsWorkerPolicy} from '../src/stage04/worker/windows-helper/policy.mjs';
 
-const [workerDirectory,readyPath,...extra]=process.argv.slice(2);
-if(process.platform!=='win32'||!workerDirectory||!readyPath||extra.length)
-  throw Error('Pass the prepared native Windows worker directory and a fresh private ready-file path.');
+const [workerDirectory,readyPath,providerFlag,...extra]=process.argv.slice(2);
+if(process.platform!=='win32'||!workerDirectory||!readyPath||extra.length||
+  (providerFlag!==undefined&&providerFlag!=='--standard-zai'))
+  throw Error('Pass the prepared Windows worker directory, a fresh private ready-file path and optionally --standard-zai.');
+const reviewRoute=providerFlag==='--standard-zai'?stage04StandardZai:stage03DevelopmentGlm;
 const ready=resolve(readyPath),stop=ready+'.stop';
 if(existsSync(ready)||existsSync(stop))throw Error('Choose a fresh ready-file path.');
 const workerPolicy=readWindowsWorkerPolicy(workerDirectory);
@@ -27,17 +29,17 @@ const review=createIntegratedStage04Review({
   assetsDir,workerPolicy,historyPageSize:10,packageSetDigest,authorPolicy:{wallMs:10000,messageBytes:524288},
   interactivePreviewValidityMs:15*60*1000,reviewValidityMs:15*60*1000,
   isClosing:()=>closing,readOperator:()=>app?.stage04,
-  allowedRoute:route=>route.routeId===stage03DevelopmentGlm.routeId&&route.providerId===stage03DevelopmentGlm.providerId&&
-    route.modelId===stage03DevelopmentGlm.modelId,
+  allowedRoute:route=>route.routeId===reviewRoute.routeId&&route.providerId===reviewRoute.providerId&&
+    route.modelId===reviewRoute.modelId,
 });
 const {directory}=review;
 const end=()=>{closing=true;};
 process.once('SIGINT',end);
 process.once('SIGTERM',end);
 try{
-  app=await startStage02Preview({directory,assetsDir,vaultKey,isolatedDevelopmentGlm:true,
+  app=await startStage02Preview({directory,assetsDir,vaultKey,isolatedDevelopmentGlm:providerFlag==='--standard-zai'?'standard-zai':true,
     stage04Activation:review.activation,selectBundledReviewExtensions:true,ownerBuilderPreparation:true,workspaceExtensions:[
-      sceneReviewExtension({questionLifetimeMs:30*60*1000,chatRoutes:[stage03DevelopmentGlm]}),
+      sceneReviewExtension({questionLifetimeMs:30*60*1000,chatRoutes:[reviewRoute]}),
       review.builder,
     ]});
   writeFileSync(ready,JSON.stringify({bootstrap:app.server.bootstrapUrl,verificationBootstrap:app.server.issueBootstrapUrl(),origin:app.server.origin,pid:process.pid}),{flag:'wx',mode:0o600});

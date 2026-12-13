@@ -19,6 +19,8 @@ The integrated MyTingkap owner review now combines the ordinary Stage 0–3 app 
 
 The compiled successor now passed exact installation, form and chat writes, disable/re-enable and compatible rollback in the same integrated Windows app with controlled provider responses. Live integrated verification and owner acceptance remain open. [Exact Stages 0–4 lifecycle](docs/evidence/04/integrated-lifecycle.md).
 
+A separate integrated Windows review branch now offers the standard Z.AI API through the installed Mastra catalog. The compiled lifecycle passed against intercepted responses. The earlier owner workspaces were preserved. Live verification awaits an approved standard API development connection. [Standard Z.AI review](docs/evidence/04/standard-zai-review.md).
+
 ## Verified baseline
 
 - The [complete accepted investigation](docs/architecture/MASTRA-VICT-INVESTIGATION.md) is preserved. Its seven installed synthetic probes passed again against eight matching VICT package archives.

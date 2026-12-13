@@ -11,12 +11,14 @@ import {pathToFileURL} from 'node:url';
 
 // Safety invariant: each run accepts only the synthetic credential created below.
 // All SDK fetch calls are intercepted before starting either production launcher.
-const [mode, scenario, assets, worker] = process.argv.slice(2);
+const [mode, scenario, assets, worker, providerFlag, ...extra] = process.argv.slice(2);
+assert.ok(extra.length === 0 && (providerFlag === undefined || (mode === 'integrated' && providerFlag === '--standard-zai')));
+const standardZai = providerFlag === '--standard-zai';
 assert.ok(mode === 'one-shot' || mode === 'integrated');
 assert.ok(scenario === 'success' || scenario === 'http-400' || scenario === 'stream-drop' || (mode === 'integrated' && ['build','lifecycle','browser-lifecycle'].includes(scenario)));
 assert.ok(assets && worker && process.platform === 'win32');
-const endpoint = 'https://api.z.ai/api/coding/paas/v4/chat/completions';
-const routeId = 'mastra-api:zai-coding-plan';
+const endpoint = standardZai ? 'https://api.z.ai/api/paas/v4/chat/completions' : 'https://api.z.ai/api/coding/paas/v4/chat/completions';
+const routeId = standardZai ? 'mastra-api:zai' : 'mastra-api:zai-coding-plan';
 const model = 'glm-5.3-flash';
 const secret = 'fixture-only-no-real-credential';
 const syntheticReply = 'A fictional rehearsal note.';
@@ -139,6 +141,12 @@ const connections = '/api/environment/connections';
 const workspace = '/api/workspace';
 let close = async () => {};
 try {
+  if (standardZai) {
+    const {openStage02Coordinator} = await import('../../src/host/stage02-preview.ts');
+    await assert.rejects(openStage02Coordinator({directory, vaultKey: new Uint8Array(32),
+      isolatedDevelopmentGlm: 'standard-zai'}), /TORI_STAGE04_STANDARD_ZAI_REVIEW_REQUIRED/);
+    assert.equal(calls.length, 0, 'Standard API startup requires the integrated review directory binding');
+  }
   let ready: {origin: string; bootstrap: string; verificationBootstrap?: string};
   let qualification: Awaited<ReturnType<typeof import('../../scripts/preview-stage04-live-glm.mts')['openStage04LiveGlmPreview']>> | undefined;
 
@@ -153,7 +161,7 @@ try {
     // interceptor and Node environment. It still opens the native local server.
     const oldArgs = process.argv;
     const launcher = resolve('scripts/review-stage04-windows.mts');
-    process.argv = [process.execPath, launcher, worker, readyFile];
+    process.argv = [process.execPath, launcher, worker, readyFile, ...(standardZai ? [providerFlag!] : [])];
     let launchError: unknown;
     const running = import(pathToFileURL(launcher).href).catch(error => { launchError = error; });
     close = async () => {
@@ -195,6 +203,12 @@ try {
   assert.equal(initial.routes.length, 1);
   assert.equal(initial.routes[0].id, routeId);
   assert.deepEqual(initial.routes[0].models.map(({id}: {id:string}) => id), [model]);
+  if (standardZai) {
+    const rejected = await local(connections, {action: 'add', revision: initial.revision,
+      label: 'Fictional unselected route', routeId: 'mastra-api:zai-coding-plan', modelIds: [model], secret}, 400);
+    assert.equal(rejected.error, 'INVALID_SETTINGS');
+    assert.deepEqual((await local(connections)).connections, []);
+  }
   const {view: added} = await local(connections, {action: 'add', revision: initial.revision,
     label: 'Fictional parity connection', routeId, modelIds: [model], secret});
   const connectionId = added.connections[0].id;
