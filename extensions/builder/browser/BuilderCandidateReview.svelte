@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { Button, VitApp, type ActionResult } from '@victframework/ui-svelte';
+  import NativeRecordList from '../../../src/browser/NativeRecordList.svelte';
   import { createComponentRegistry } from '@victframework/application/renderer';
   import { extensionSurfaceEndpoint, parseExtensionActivation, sameExtensionActivation,
-    type WorkspaceExtensionSurface,type NativeFormSurfaceView,type NativeFormResponse } from '../../../src/extensions/ui-contract';
+    type WorkspaceExtensionSurface,type NativeFormSurfaceView,type NativeFormResponse,type NativeFormProjection } from '../../../src/extensions/ui-contract';
   import type { BuilderReviewView } from '../../../src/stage04/builder/handoff';
   import { stage04ReviewFragment, parseStage04ReviewId } from '../../../src/stage04/operator/owner-port';
 
@@ -19,6 +20,11 @@
   let trial=$state.raw<Trial>();
   let trying=$state(false);
   let trialMessage=$state('');
+  let records=$state.raw<NativeFormProjection>();
+  let previousCursors=$state<string[]>([]);
+  let readingRecords=$state(false);
+  let recordsMessage=$state('');
+  let readSequence=0;
   let active=true;
   async function action(target:WorkspaceExtensionSurface,command:unknown,keepalive=false){
     return fetch(extensionSurfaceEndpoint(target),{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
@@ -36,28 +42,67 @@
       if(!active||surface.id!==selected.id||!sameExtensionActivation(surface.activation,selected.activation)){
         await action(selected,{kind:'close-form',candidateId,previewId:body.previewId},true);return;
       }
-      trial={owner:selected,candidateId,previewId:body.previewId,expiresAt:body.expiresAt,form:body.form};
+      const opened:Trial={owner:selected,candidateId,previewId:body.previewId,expiresAt:body.expiresAt,form:body.form};
+      trial=opened;
+      void readRecords(opened,[]);
     }catch{if(active)trialMessage='Could not open the isolated test form.';}
     finally{if(active)trying=false;}
   }
   async function closeTrial(){
     const t=trial;trial=undefined;
+    resetRecords();
     if(!t)return;
     try{await action(t.owner,{kind:'close-form',candidateId:t.candidateId,previewId:t.previewId},true);}
     catch{/* The host expiry or workspace close also discards every trial. */}
   }
+  function resetRecords(message=''){
+    readSequence++;
+    records=undefined;
+    previousCursors=[];
+    readingRecords=false;
+    recordsMessage=message;
+  }
+  const recordsExpired='This trial expired. Start a fresh test form to view new test saves.';
+  async function readRecords(t:Trial,cursors:string[]){
+    if(trial!==t)return;
+    if(Date.now()>=t.expiresAt){resetRecords(recordsExpired);return;}
+    const serial=++readSequence;
+    const cursor=cursors.at(-1);
+    readingRecords=true;
+    recordsMessage='';
+    try{
+      const response=await action(t.owner,{kind:'read-records',candidateId:t.candidateId,previewId:t.previewId,
+        ...(cursor===undefined?{}:{cursor})});
+      const body=await response.json() as {ok?:boolean;projection?:NativeFormProjection};
+      if(trial!==t||serial!==readSequence)return;
+      if(Date.now()>=t.expiresAt){resetRecords(recordsExpired);return;}
+      if(!response.ok||!body.ok||!body.projection)throw Error('Test records unavailable');
+      records=body.projection;
+      previousCursors=cursors;
+    }catch{
+      if(trial===t&&serial===readSequence)resetRecords('Test saves are unavailable. Try loading them again.');
+    }finally{
+      if(trial===t&&serial===readSequence)readingRecords=false;
+    }
+  }
+  $effect(()=>{
+    const t=trial;
+    if(!t)return;
+    const timer=setTimeout(()=>{if(trial===t)resetRecords(recordsExpired);},Math.max(0,t.expiresAt-Date.now()));
+    return ()=>clearTimeout(timer);
+  });
   const expired:ActionResult={ok:false,code:'BUILDER_PREVIEW_EXPIRED',
     message:'This test form expired. Your draft is still here. Copy it before closing the form, then choose Try form again.'};
   async function saveTrial(actionId:string,input:unknown):Promise<ActionResult>{
     const t=trial;
     if(!t)return {ok:false};
-    if(Date.now()>=t.expiresAt)return expired;
+    if(Date.now()>=t.expiresAt){resetRecords(recordsExpired);return expired;}
     try{
       const r=await action(t.owner,{kind:'save-form',candidateId:t.candidateId,previewId:t.previewId,requestId:crypto.randomUUID(),actionId,input});
       const reply=await r.json() as NativeFormResponse;
       if(trial!==t)return {ok:false};
-      if(r.ok&&reply.ok===true)return {ok:true};
-      if(Date.now()>=t.expiresAt)return expired;
+      if(r.ok&&reply.ok===true){void readRecords(t,[]);return {ok:true};}
+      if(Date.now()>=t.expiresAt){resetRecords(recordsExpired);return expired;}
       if(r.status===422&&reply.code==='CONTRACT_REJECTED')
         return {ok:false,code:'CONTRACT_REJECTED',fieldErrors:reply.fieldErrors};
       if(r.status===409&&reply.code==='BUILDER_PREVIEW_STALE')return {ok:false,code:reply.code,
@@ -116,6 +161,18 @@
         <p>Use fictional entries. Test saves stay here and are never installed or moved into the real log.</p>
         <Button label="Close test form" variant="secondary" onclick={()=>void closeTrial()} />
         <VitApp plan={trial.form.plan} path={trial.form.path} registry={stock} dispatch={saveTrial} navigate={stay} />
+        {#if records}
+          <NativeRecordList projection={records} hasPrevious={previousCursors.length>0} loadingPage={readingRecords}
+            previous={()=>{if(trial)void readRecords(trial,previousCursors.slice(0,-1));}}
+            next={()=>{if(trial&&records?.nextCursor)void readRecords(trial,[...previousCursors,records.nextCursor]);}} />
+        {:else if recordsMessage}
+          <p role="status">{recordsMessage}</p>
+          {#if recordsMessage!==recordsExpired}
+            <Button label="Reload test saves" variant="secondary" onclick={()=>{if(trial)void readRecords(trial,[]);}} />
+          {/if}
+        {:else if readingRecords}
+          <p role="status">Loading test saves…</p>
+        {/if}
       </section>
     {:else}
       <section aria-label="Read-only stock preview">

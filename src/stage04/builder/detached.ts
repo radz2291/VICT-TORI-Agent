@@ -4,7 +4,8 @@ import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {startStage02Preview} from '../../host/stage02-preview.ts';
-import {extensionSurfaceEndpoint,type NativeFormSurfaceView,type NativeFormResponse,type WorkspaceExtensionSurface} from '../../extensions/ui-contract.ts';
+import {extensionSurfaceEndpoint,parseExtensionActivation,sameExtensionActivation,type NativeFormSurfaceView,type NativeFormProjection,
+  type NativeFormResponse,type WorkspaceExtensionSurface} from '../../extensions/ui-contract.ts';
 import type {openBuilder} from '../../../extensions/builder/adapter.ts';
 import {materializeCandidate} from './staging.mjs';
 import {createDeclarativeExtension} from './generated-adapter.ts';
@@ -14,7 +15,7 @@ import {digest} from '../worker/program.mjs';
 type Preview=Awaited<ReturnType<typeof startStage02Preview>>;
 type Policies=Parameters<typeof openBuilder>[0];
 type PreviewRecord=Readonly<{runId:string;recordId:string}>;
-type Dependency=Readonly<{assetsDir:string;workerPolicy:Policies['workerPolicy'];onRecord?:(record:PreviewRecord)=>void}>;
+type Dependency=Readonly<{assetsDir:string;workerPolicy:Policies['workerPolicy'];historyPageSize:number;onRecord?:(record:PreviewRecord)=>void}>;
 
 export async function openDetachedForm(packet:any,options:Dependency,signal:AbortSignal){
   signal.throwIfAborted();
@@ -30,10 +31,11 @@ export async function openDetachedForm(packet:any,options:Dependency,signal:Abor
   try{
     const files=materializeCandidate(packet,directory),id=files.snapshot.manifest.id,n=names(id);
     const records:PreviewRecord[]=[];
-    // Trusted synthetic permission in the fresh detached process only. The
-    // normal host, review caller and generated package never receive it.
+    // Write and history grants apply only to this disposable extension and broker.
     const definition=createDeclarativeExtension({packet,materialized:files,workerPolicy:options.workerPolicy,formSignal:abort.signal,
-      hasGrant:req=>req.activation.extensionId===id&&req.grant===n.action,onRecord:r=>{records.push(r);options.onRecord?.(r);}});
+      hasGrant:req=>req.activation.extensionId===id&&req.grant===n.action,
+      history:{pageSize:options.historyPageSize,canRead:req=>!abort.signal.aborted&&req.extensionId===id&&req.resource===n.artifact},
+      onRecord:r=>{records.push(r);options.onRecord?.(r);}});
     preview=await startStage02Preview({directory,assetsDir:options.assetsDir,vaultKey:randomBytes(32),
       workspaceExtensions:[definition],bootstrapGeneratedExtensions:[id]});
     const origin=preview.server.origin, host=new URL(origin);
@@ -52,10 +54,21 @@ export async function openDetachedForm(packet:any,options:Dependency,signal:Abor
     if(!surface)throw Error('BUILDER_DETACHED_REQUIRED');
     const target=extensionSurfaceEndpoint(surface),response=await request(target),view=await response.json();
     const nativeForm=view.nativeForm as NativeFormSurfaceView|undefined;
-    if(!response.ok||!nativeForm||Object.keys(nativeForm.plan.actions).join('')!==n.action)
+    if(!response.ok||!sameExtensionActivation(surface.activation,parseExtensionActivation(view.activation))||
+      !nativeForm||Object.keys(nativeForm.plan.actions).join('')!==n.action)
       throw Error('BUILDER_DETACHED_REQUIRED');
     signal.throwIfAborted();
     return {form:nativeForm,actionId:n.action,
+      async readRecords(cursor?:string):Promise<NativeFormProjection>{
+        abort.signal.throwIfAborted();
+        const page=await request(cursor===undefined?target:target+'?'+new URLSearchParams({cursor}));
+        if(!page.ok)throw Error('BUILDER_DETACHED_RECORDS_UNAVAILABLE');
+        const body=await page.json() as {activation?:unknown;projection?:NativeFormProjection};
+        if(!body.projection||!sameExtensionActivation(surface.activation,parseExtensionActivation(body.activation)))
+          throw Error('BUILDER_DETACHED_RECORDS_UNAVAILABLE');
+        abort.signal.throwIfAborted();
+        return body.projection;
+      },
       async submit(requestId:string,input:unknown){
         if(closed||abort.signal.aborted)return {status:409};
         const result=await request(target,{activation:surface.activation,command:{actionId:n.action,requestId,input}});

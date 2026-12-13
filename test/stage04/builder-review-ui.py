@@ -30,8 +30,13 @@ with sync_playwright() as pw:
 
     endpoint = opened.value.url.split("?", 1)[0]
     activation = opened.value.json()["activation"]
+
+    def command_response(response, kind):
+        return (response.url == endpoint and response.request.method == "POST"
+                and response.request.post_data_json["command"]["kind"] == kind)
+
     try_button = page.get_by_role("button", name="Try form", exact=True)
-    with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as started:
+    with page.expect_response(lambda r: command_response(r, "try-form")) as started:
         try_button.press("Enter")
     trial = started.value.json()
     assert started.value.status == 200 and trial["ok"] and "form" in trial
@@ -41,6 +46,8 @@ with sync_playwright() as pw:
     assert stage.keys() == projection["preview"]["plan"]["actions"].keys()
     pane = page.get_by_role("region", name="Interactive isolated form")
     expect(pane).to_be_visible()
+    saved_records = pane.get_by_role("region", name="Saved records")
+    expect(saved_records.get_by_text("No saved records yet.", exact=True)).to_be_visible()
     pane.get_by_label("Practice date", exact=False).fill("2026-11-18")
     pane.get_by_label("What I practiced", exact=False).fill("Timed a locked-off reveal.")
     pane.get_by_label("What worked", exact=False).fill("A longer hold clarified the reveal.")
@@ -59,7 +66,7 @@ with sync_playwright() as pw:
     validation_text = "Use an https:// link or leave this blank."
     for invalid_link in ("http.notes.example.invalid", "http://notes.example.invalid/sample"):
         source.fill(invalid_link)
-        with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as invalid:
+        with page.expect_response(lambda r: command_response(r, "save-form")) as invalid:
             save_button.press("Enter")
         assert invalid.value.status == 422
         assert invalid.value.json() == {"ok": False, "code": "CONTRACT_REJECTED", "fieldErrors": {"source": validation_text}}
@@ -77,13 +84,17 @@ with sync_playwright() as pw:
     sample = "https://notes.example.invalid/shot"
     source.fill(sample)
     expect(pane.get_by_text(validation_text, exact=True)).not_to_be_visible()
-    with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as https_saved:
+    with page.expect_response(lambda r: command_response(r, "save-form")) as https_saved:
         save_button.press("Enter")
     assert https_saved.value.status == 200
     expect(pane.get_by_test_id("action-success")).not_to_be_empty()
     assert [row["source"] for row in trial_rows()] == [sample]
+    expect(saved_records.get_by_text("Timed a locked-off reveal.", exact=True)).to_be_visible()
+    expect(saved_records.get_by_role("heading", name="2026-11-18", exact=True)).to_be_visible()
+    pane.get_by_label("What I practiced", exact=False).fill("Changed the reveal to a lateral move.")
+    pane.get_by_label("Next experiment", exact=False).fill("Compare a slower dolly.")
     source.fill("")
-    with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as saved:
+    with page.expect_response(lambda r: command_response(r, "save-form")) as saved:
         pane.get_by_test_id("form-submit").press("Enter")
     assert saved.value.status == 200, saved.value.text()
     expect(pane.get_by_test_id("action-success")).not_to_be_empty()
@@ -92,6 +103,24 @@ with sync_playwright() as pw:
 
     samples = trial_rows()
     assert len(samples) == 2 and samples[0]["source"] == sample and "source" not in samples[1]
+    expect(saved_records.get_by_text("Changed the reveal to a lateral move.", exact=True)).to_be_visible()
+    count = saved_records.get_by_role("listitem").filter(has_text="Distinct dates")
+    latest = saved_records.get_by_role("listitem").filter(has_text="Next experiment").filter(has_text="Compare a slower dolly.").first
+    expect(count).to_have_text("Distinct dates — 1")
+    expect(latest).to_have_text("Next experiment — Compare a slower dolly.")
+    expect(saved_records.get_by_role("heading", name="2026-11-18", exact=True)).to_have_count(1)
+    with page.expect_response(lambda r: command_response(r, "read-records")) as older:
+        saved_records.get_by_role("button", name="Next records", exact=True).press("Enter")
+    assert older.value.status == 200
+    assert older.value.request.post_data_json["command"]["cursor"]
+    assert set(older.value.json()) == {"ok", "projection"}
+    expect(saved_records.get_by_text("Timed a locked-off reveal.", exact=True)).to_be_visible()
+    expect(count).to_have_text("Distinct dates — 1")
+    expect(latest).to_have_text("Next experiment — Compare a slower dolly.")
+    saved_records.get_by_role("button", name="Previous records", exact=True).press("Enter")
+    expect(saved_records.get_by_text("Changed the reveal to a lateral move.", exact=True)).to_be_visible()
+    expect(pane.get_by_label("Next experiment", exact=False)).to_have_value("Compare a slower dolly.")
+
     def note_submission(request):
         if request.url == endpoint and request.method == "POST":
             attempts.append(request)
@@ -102,7 +131,8 @@ with sync_playwright() as pw:
     save_button.press("Enter")
     expect(pane.get_by_test_id("action-error")).to_contain_text("This test form expired.")
     expect(source).to_have_value("https://notes.example.invalid/held-draft")
-    expect(pane.get_by_label("What I practiced", exact=False)).to_have_value("Timed a locked-off reveal.")
+    expect(pane.get_by_label("What I practiced", exact=False)).to_have_value("Changed the reveal to a lateral move.")
+    expect(saved_records).not_to_be_visible()
     assert not attempts and trial_rows() == samples
     page.remove_listener("request", note_submission)
     page.clock.set_fixed_time(datetime.now(timezone.utc))
@@ -117,13 +147,15 @@ with sync_playwright() as pw:
     new_browser_context = browser.new_context()
     assert new_browser_context.request.post(endpoint, headers={"origin": cfg["origin"]}, data=body).status == 401
     new_browser_context.close()
-    with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as closed:
+    with page.expect_response(lambda r: command_response(r, "close-form")) as closed:
         pane.get_by_role("button", name="Close test form", exact=True).press("Enter")
     assert closed.value.status == 200
     assert post(body).status == 409
-    with page.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as restarted:
+    assert post(older.value.request.post_data_json).status == 409
+    with page.expect_response(lambda r: command_response(r, "try-form")) as restarted:
         page.get_by_role("button", name="Try form", exact=True).press("Enter")
     assert restarted.value.json()["previewId"] != activate
+    expect(saved_records.get_by_text("No saved records yet.", exact=True)).to_be_visible()
     expect(page.get_by_role("region", name="Interactive isolated form").get_by_label("What worked", exact=False)).to_have_value("")
     review_link = page.get_by_role("link", name="Open installation review in Settings", exact=True)
     expect(review_link).to_be_visible(timeout=15000)

@@ -64,7 +64,7 @@ export async function openStage04LiveGlmPreview(assetsDir:string, options:Readon
     async open(candidate,scope,signal){
       const packet=readStagedCandidate(directory,candidate,scope,()=>closing?'stale':'allow');
       if(!packet)throw Error('BUILDER_PREVIEW_STALE');
-      return openDetachedForm(packet,{assetsDir:assets,workerPolicy,onRecord:record=>{savedTrial=record;}},signal);
+      return openDetachedForm(packet,{assetsDir:assets,workerPolicy,historyPageSize:10,onRecord:record=>{savedTrial=record;}},signal);
     },
   }):undefined;
   const builder=openBuilder({workerPolicy,authorPolicy:{wallMs:10000,messageBytes:512*1024},packageSetDigest,

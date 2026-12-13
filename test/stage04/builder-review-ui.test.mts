@@ -38,7 +38,7 @@ test('real Chromium Builder chat to exact read-only preview to explicit native S
   const {prompt}=filmPracticeBrief;
   const completed:any[]=[];
   const app=await startStage04BuilderWorkspace({assetsDir:resolve('var/browser-build'),workerPolicy:workerPolicy(),
-    authorPolicy:{wallMs:10000,messageBytes:524288},packageSetDigest,historyPageSize:2,reviewValidityMs:100000,interactivePreviewValidityMs:30000,
+    authorPolicy:{wallMs:10000,messageBytes:524288},packageSetDigest,historyPageSize:1,reviewValidityMs:100000,interactivePreviewValidityMs:30000,
     offlineChat:filmPracticeBrief,
     syntheticChatWriteOperator:{bind(next){decide=next;}},
     qualifyForOwnerReview:e=>{

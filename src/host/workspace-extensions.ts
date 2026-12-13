@@ -1,7 +1,7 @@
 import {wrapSelectedFormWrite} from './stage04-form-write.ts';
 import type {ApplicationPlan, NativeActionResult, NativeSelectedApplicationAssembly} from '@victframework/application';
 import {loadExtensionPackage,type ResolvedExtensionCandidate} from '../extensions/index.ts';
-import {sameExtensionActivation,validExtensionKey,type ExtensionActivation,type ExtensionLifecycle,type ExtensionSurfaceResponse,
+import {sameExtensionActivation,validExtensionKey,validNativeProjectionCursor,type ExtensionActivation,type ExtensionLifecycle,type ExtensionSurfaceResponse,
   type ExtensionSurfaceRequest,type TrustedWorkspaceExtension,type WorkspaceExtensionHost,type WorkspaceExtensionRuntime,
   type WorkspaceExtensionSurface,type WorkspaceExtensionMount,type WorkspaceExtensionReference,type NativeFormSurfaceView,type NativeFormProjection} from '../extensions/ui-contract.ts';
 import type {Stage02Selection,SelectedStage02Package} from './stage02-environment.ts';
@@ -73,7 +73,7 @@ export async function openWorkspaceExtensions(options:Options){
   function sanitizeProjection(page:NativeFormProjection):NativeFormProjection|undefined {
     const keys=new Set<string>(),ids=new Set<string>();
     if(!Array.isArray(page.columns)||!page.columns.length||!Array.isArray(page.rows)||
-      (page.nextCursor!==null&&(!validCursor(page.nextCursor)||!page.rows.length)))return;
+      (page.nextCursor!==null&&(!validNativeProjectionCursor(page.nextCursor)||!page.rows.length)))return;
     for(const col of page.columns){
       if(!col||!validExtensionKey(col.key)||typeof col.label!=='string'||!col.label.trim()||keys.has(col.key))return;
       keys.add(col.key);
@@ -93,7 +93,6 @@ export async function openWorkspaceExtensions(options:Options){
       ...(page.groupBy===undefined?{}:{groupBy:page.groupBy}),
       ...(page.summary===undefined?{}:{summary:page.summary.map(({label,value})=>({label,value}))})};
   }
-  const validCursor=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=2048;
   type Lease={activation:ExtensionActivation;mounted:WorkspaceExtensionMount;current:WorkspaceExtensionMount};
   const leases=new Map<string,Lease>();
   function capture(extensionId:string):ExtensionActivation|undefined{
@@ -248,7 +247,7 @@ export async function openWorkspaceExtensions(options:Options){
           if(!form)return denied;
           if(request.method==='GET'){
             const cursors=request.query.getAll('cursor');
-            if(request.query.size!==cursors.length||cursors.length>1||(cursors.length===1&&!validCursor(cursors[0])))return denied;
+            if(request.query.size!==cursors.length||cursors.length>1||(cursors.length===1&&!validNativeProjectionCursor(cursors[0])))return denied;
             if(!registration.nativeForm.readProjection){
               if(cursors.length)return denied;
               return {status:200,body:{activation,nativeForm:form.view}};

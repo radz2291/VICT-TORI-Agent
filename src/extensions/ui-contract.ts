@@ -38,6 +38,7 @@ export type NativeFormProjection=Readonly<{
   groupBy?:string;
   summary?:readonly Readonly<{label:string;value:string}>[];
 }>;
+export const validNativeProjectionCursor=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=2048;
 export type NativeFormProjectionRequest=Readonly<{activation:ExtensionActivation;sessionId:string;cursor?:string}>;
 export type NativeFormSubmission=Readonly<{
   activation:ExtensionActivation; sessionId:string; actionId:string; requestId:string; input:unknown;
