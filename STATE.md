@@ -8,6 +8,8 @@ The accepted Stage 00 architecture and original six amendments are recorded in [
 ## Stage 04 · Native Windows preview ready for review
 
 The Film Practice Log preview passed on MyTingkap using the installed Builder and typed broker with a deterministic model. Its [candidate](https://github.com/radz2291/VICT-TORI-Agent/commit/e7c74c1941af3656a727b93748b83d79831babcb), [native Windows evidence](docs/evidence/04/mytingkap-native-preview.md), and [stage handoff](docs/stages/04-film-practice-log.md#mytingkap-preview-handoff--11-december-2026-myt) document the tested scope. The current authorized boundary is the disposable owner walkthrough and review. Stage acceptance, merge and deployment remain open.
+The 13 December native Windows live GLM request is held on the isolated development connection. Cold preflight passed and the pinned provider Settings are open in-app. See the [Windows live handoff](docs/evidence/04/mytingkap-live-glm.md) for the exact checkpoint.
+
 ## Verified baseline
 
 - The [complete accepted investigation](docs/architecture/MASTRA-VICT-INVESTIGATION.md) is preserved. Its seven installed synthetic probes passed again against eight matching VICT package archives.

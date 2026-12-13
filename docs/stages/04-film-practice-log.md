@@ -27,3 +27,7 @@ Rolladice Work **TORIS4** holds the shared Foundry standard and worker tickets. 
 ## MyTingkap preview handoff · 11 December 2026 MYT
 
 The native Windows **Build → saved candidate → Try form** preview is ready for owner review on `codex/stage04-mytingkap-native-preview`. [Reviewed implementation](https://github.com/radz2291/VICT-TORI-Agent/commit/e7c74c1941af3656a727b93748b83d79831babcb) · [Windows evidence](../evidence/04/mytingkap-native-preview.md). The detached form, scope refusals, native Settings decision and recovery checks passed with synthetic data. The owner opened the review gate by requesting a working preview. Owner acceptance and release decisions remain open.
+
+## MyTingkap live qualification · 13 December 2026 MYT
+
+The owner requested one ordinary chat with real GLM on the reviewed Windows preview, followed by the real Builder candidate and a stock Try form save. [Windows live handoff evidence](../evidence/04/mytingkap-live-glm.md). The cold launcher passed and the exact isolated setup is open in the in-app browser. The live qualification is held until the owner configures the approved development connection in that disposable workspace. Release decisions stay separate.
