@@ -51,3 +51,7 @@ The isolated MyTingkap repair shows an inline Source link error for malformed or
 ## One-shot Send guidance · 13 December 2026 MYT
 
 The original one-shot Film Practice Log Build had already consumed its live permission when a new Send attempt was reported. The isolated repair explains the single-request limit and turns off Send when the preview enters review-only mode while keeping the draft editable. The saved Film Practice Log review was reopened separately. [Diagnosis and verification](../evidence/04/one-shot-send-review.md).
+
+## Integrated MyTingkap owner review · 13 December 2026 MYT
+
+The next review candidate assembles the ordinary Stage 0–3 workspace and Stage 4 Builder in one fresh native Windows session. Ordinary chat can request a new candidate. Preparing it waits for the owner's separate VICT tool decision. The trial still has the stock form and isolated history from PR #8. Live integrated verification is pending owner provider setup. [Assembly, exact proof and review gates](../evidence/04/integrated-owner-review.md).
