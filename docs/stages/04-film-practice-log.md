@@ -47,3 +47,7 @@ The isolated MyTingkap repair shows an inline Source link error for malformed or
 ## Pre-approval trial history · 13 December 2026 MYT
 
 **Engineering verification passed for step 2.** On native Windows the stock Try form shows recent test saves, one distinct date after two saves on the same day, and the latest next experiment. The stock List reads through the exact, short-lived trial. The Codex in-app browser has a new owner preview built from the earlier candidate's saved brief. The earlier candidate is bound to a different Builder release. [Browser, authority and candidate evidence](../evidence/04/preview-history.md). Owner acceptance remains open.
+
+## One-shot Send guidance · 13 December 2026 MYT
+
+The original one-shot Film Practice Log Build had already consumed its live permission when a new Send attempt was reported. The isolated repair explains the single-request limit and turns off Send when the preview enters review-only mode while keeping the draft editable. The saved Film Practice Log review was reopened separately. [Diagnosis and verification](../evidence/04/one-shot-send-review.md).
