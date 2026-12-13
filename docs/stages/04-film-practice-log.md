@@ -43,3 +43,7 @@ The owner requested one ordinary chat with real GLM on the reviewed Windows prev
 The isolated MyTingkap repair shows an inline Source link error for malformed or plain HTTP links, preserves the form draft, and tells the user separately when the trial expires. A valid HTTPS link and a blank optional link both saved. The original owner Save response remains unverified. [Repair and browser evidence](../evidence/04/source-link-validation.md).
 
 **Step 2 remains open for pre-approval history.** The saved candidate's Try form cannot show recent entries, distinct practice days or next-experiment detail. The stock List fixture used a separate disposable Settings selection. Owner acceptance remains open.
+
+## Pre-approval trial history · 13 December 2026 MYT
+
+**Engineering verification passed for step 2.** On native Windows the stock Try form shows recent test saves, one distinct date after two saves on the same day, and the latest next experiment. The stock List reads through the exact, short-lived trial. The Codex in-app browser has a new owner preview built from the earlier candidate's saved brief. The earlier candidate is bound to a different Builder release. [Browser, authority and candidate evidence](../evidence/04/preview-history.md). Owner acceptance remains open.
