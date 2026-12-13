@@ -526,6 +526,8 @@ export interface FixtureMessage {
   readonly completion?:'provider-output-limit'|'provider-stream-dropped';
 }
 
+type InlineVersionReview=true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings'|'stage04-owner-catalog';
+
 interface RuntimeOptions {
   readonly directory:string;
   readonly vaultKey:Uint8Array;
@@ -536,6 +538,7 @@ interface RuntimeOptions {
   readonly stage04LiveQualification?:Stage04LiveQualification;
   /** Host-only proof of a fresh integrated review workspace for the standard API. */
   readonly stage04StandardZaiReview?:Stage04ActivationInput;
+  readonly stage04OwnerCatalogReview?:Stage04ActivationInput;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
   readonly guardedTreeDelete?:Readonly<{mode:'initialize-fresh'|'reopen-existing';binding:ReturnType<typeof createTreeDeleteBinding>;developmentGlm?:true;ownerLocalSettings?:true}>;
   /** Synthetic test barrier. The actual turn cancellation signal must reach the model. */
@@ -641,7 +644,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
   providerApprovedSummary?:PlanSummary;
   nativeThinking?:PlanSummary;
   sharedConversation?:boolean;
-  experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings';
+  experimentalInlineVersionReview?:InlineVersionReview;
 }){
   const seen=new Set<string>();
   for(const adapter of options.adapters){
@@ -672,7 +675,7 @@ export function openNativeProviderConfigurationQualification(options:RuntimeOpti
 }
 
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
-  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings'}>;
+  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;experimentalInlineVersionReview?:InlineVersionReview}>;
   readonly observeDispatch?: (modelId:string)=>void;
 },nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary,toolQualification=false,nativeThinking?:PlanSummary){
   const plan=route.createModel!==undefined;
@@ -702,8 +705,14 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const shared=ownerConfig?.sharedConversation===true;
   const inlineReview=ownerConfig?.experimentalInlineVersionReview!==undefined;
   const glmReview=ownerConfig?.experimentalInlineVersionReview==='approved-development-glm';
-  const ownerLocal=ownerConfig?.experimentalInlineVersionReview==='guarded-owner-local-settings';
-  if(ownerLocal!==(options.guardedTreeDelete?.ownerLocalSettings===true))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
+  const guardedOwnerLocal=ownerConfig?.experimentalInlineVersionReview==='guarded-owner-local-settings';
+  const cumulativeCatalog=ownerConfig?.experimentalInlineVersionReview==='stage04-owner-catalog';
+  const catalogReview=options.stage04OwnerCatalogReview;
+  if(cumulativeCatalog!==!!catalogReview||catalogReview&&(
+    !options.ownerBuilderPreparation||options.guardedTreeDelete||options.dedicatedDeletionStartup||
+    !isIntegratedStage04Review(catalogReview,options.directory)))throw Error('TORI_STAGE04_OWNER_CATALOG_REVIEW_REQUIRED');
+  const ownerLocal=guardedOwnerLocal||cumulativeCatalog;
+  if(guardedOwnerLocal!==(options.guardedTreeDelete?.ownerLocalSettings===true))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
   const guardedInline=ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-fresh'?'initialize-fresh':
     ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-reopen'?'reopen-existing':undefined;
   if(options.guardedTreeDelete&&(!inlineReview||glmReview!==(options.guardedTreeDelete.developmentGlm===true)||guardedInline||!options.dedicatedDeletionStartup||

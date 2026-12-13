@@ -42,6 +42,7 @@ const epoch=(a:ExtensionActivation)=>JSON.stringify([a.releaseVersion,a.selectio
 export function openBuilder(options:Readonly<{
   workerPolicy:Parameters<typeof runStage04Worker>[0]['policy'];authorPolicy:{wallMs:number;messageBytes:number};
   packageSetDigest:string;allowedRoute:NativeWorkspaceChatTool['modelRouteSupported'];onReceipt?:(receipt:unknown)=>void;
+  chatModelHint?:string;
   previewForm?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},
     command:PreviewCommand,authorizes:()=>boolean|Promise<boolean>)=>Promise<ExtensionSurfaceResponse>;
   /** Trusted integration; must verify detached evidence and prepare a native proposal only. */
@@ -128,7 +129,8 @@ export function openBuilder(options:Readonly<{
           const candidate=request.query.get('candidate');
           if(candidate!==null&&!validCandidateId(candidate))return {status:404,body:{code:'UNAVAILABLE'}};
           const review=await readPreview(request.sessionId,candidate??undefined);
-          return candidate&&!review?{status:404,body:{code:'UNAVAILABLE'}}:{status:200,body:{review:review??null}};
+          return candidate&&!review?{status:404,body:{code:'UNAVAILABLE'}}:{status:200,body:{review:review??null,
+            ...(options.chatModelHint?{chatModelHint:options.chatModelHint}:{})}};
         }}],
         async artifactReference(sessionId){
           const review=await readPreview(sessionId);

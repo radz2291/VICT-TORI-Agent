@@ -5,8 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {createMastraChatGPTPlanTextModel,createMastraProviderSummarySource,MASTRA_ADAPTER_REVISION,type MastraProviderSummaryPart} from '@victframework/mastra';
 import {PLAN_MODEL_PREFERENCE,PLAN_PROVIDER_ID} from '../src/host/plan-model-selection.ts';
 import {createChatGptPlanProvider} from '../src/host/chatgpt-plan-provider.ts';
-import {createMastraApiCatalogAdapters} from '../src/host/mastra-api-catalog.ts';
-import {createCustomProviderAdapter} from '../src/host/custom-provider.ts';
+import {createOwnerProviderAdapters} from '../src/host/owner-provider-setup.ts';
 import {createEnvironmentPlanSignIn} from '../src/host/environment-plan-sign-in.ts';
 import {startLocalWorkspaceServer} from '../src/host/local-http.ts';
 import {openOwnerConfiguredNativeConversation} from '../src/host/native-fixture.ts';
@@ -43,7 +42,7 @@ const {directory,key}=persistent
 let runtime:Awaited<ReturnType<typeof openOwnerConfiguredNativeConversation>>;
 try{
   runtime=await openOwnerConfiguredNativeConversation({directory,vaultKey:key,
-    adapters:[createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),provider.adapter],modeId:'chat-only',sharedConversation,
+    adapters:createOwnerProviderAdapters(provider.adapter),modeId:'chat-only',sharedConversation,
     ...(providerApprovedSummary?{providerApprovedSummary}:{}),
   });
 }finally{key.fill(0);}

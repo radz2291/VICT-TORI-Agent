@@ -13,8 +13,7 @@ import type {Stage02Port} from '../browser/stage02-port.ts';
 import { Stage02Error } from './stage02-http.ts';
 import { startLocalWorkspaceServer } from './local-http.ts';
 import { createMastraApiCatalogAdapters } from './mastra-api-catalog.ts';
-import { createCustomProviderAdapter } from './custom-provider.ts';
-import { createQualifiedPlanSummaryProvider } from './qualified-plan-summary.ts';
+import { createOwnerProviderSetup } from './owner-provider-setup.ts';
 import { createEnvironmentPlanSignIn } from './environment-plan-sign-in.ts';
 import { bindArchivedDeletePort } from './archived-delete.ts';
 import { openWorkspaceStore } from '../workspace/store.ts';
@@ -238,10 +237,10 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
       const keyPath=join(root,keyName(review.mode)),keyFile=lstatSync(keyPath);
       if(!keyFile.isFile()||keyFile.isSymbolicLink()||keyFile.size!==32)throw unavailable();
       const key=readFileSync(keyPath);
-      const qualifiedPlan=ownerLocal?createQualifiedPlanSummaryProvider():undefined;
+      const qualifiedPlan=ownerLocal?createOwnerProviderSetup():undefined;
       const plan=qualifiedPlan?.provider;
-      const nativeThinking=ownerLocal||live?getMastraZaiCodingPlanReasoning():undefined;
-      const adapters=plan?[createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),plan.adapter]:
+      const nativeThinking=qualifiedPlan?.nativeThinking??(live?getMastraZaiCodingPlanReasoning():undefined);
+      const adapters=qualifiedPlan?qualifiedPlan.adapters:
         live?createMastraApiCatalogAdapters().flatMap(adapter=>{
         if(adapter.routeId!==developmentRoute)return [];
         const models=adapter.models.filter(model=>model.id===developmentModel);

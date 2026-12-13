@@ -10,6 +10,7 @@
 
   let {surface,sessionId,initialArtifactId}:{surface:WorkspaceExtensionSurface;sessionId:string;initialArtifactId?:string}=$props();
   let review=$state.raw<BuilderReviewView>();
+  let chatModelHint=$state<string>();
   let loading=$state(true);
   let failed=$state(false);
   let refresh=$state(0);
@@ -123,10 +124,13 @@
         const response=await fetch(extensionSurfaceEndpoint(selected,tail),
           {credentials:'same-origin',cache:'no-store',redirect:'error',signal:ctl.signal});
         if(!response.ok)throw Error('Candidate unavailable');
-        const data=await response.json() as {activation:unknown;review:BuilderReviewView|null};
+        const data=await response.json() as {activation:unknown;review:BuilderReviewView|null;chatModelHint?:string};
         if(!sameExtensionActivation(selected.activation,parseExtensionActivation(data.activation))||
           (id&&data.review?.candidateId!==id))throw Error('Candidate selection changed');
-        if(!ctl.signal.aborted)review=data.review??undefined;
+        if(!ctl.signal.aborted){
+          review=data.review??undefined;
+          chatModelHint=typeof data.chatModelHint==='string'?data.chatModelHint:undefined;
+        }
       }catch{if(!ctl.signal.aborted)failed=true;}
       finally{if(!ctl.signal.aborted)loading=false;}
     })();
@@ -187,6 +191,7 @@
   </section>
 {:else}
   <p>No prepared candidate in this chat yet.</p>
+  {#if chatModelHint}<p>{chatModelHint}</p>{/if}
 {/if}
 <style>
   .builder-review{display:grid;gap:1rem;overflow-wrap:anywhere;}

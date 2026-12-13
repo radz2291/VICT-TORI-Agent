@@ -15,7 +15,7 @@ import {materializeCandidate,readStagedCandidate} from './staging.mjs';
 type Policies=Parameters<typeof openBuilder>[0];
 type Stage04=NonNullable<Awaited<ReturnType<typeof startStage02Preview>>['stage04']>;
 type Scope={actorId:string;workspaceId:string};
-type Options=Readonly<Pick<Policies,'workerPolicy'|'authorPolicy'|'packageSetDigest'|'allowedRoute'> & {
+type Options=Readonly<Pick<Policies,'workerPolicy'|'authorPolicy'|'packageSetDigest'|'allowedRoute'|'chatModelHint'> & {
   assetsDir:string;historyPageSize:number;reviewValidityMs:number;interactivePreviewValidityMs?:number;
   isClosing():boolean;
   readOperator():Stage04|undefined;
@@ -54,7 +54,7 @@ export function createStage04BuilderReview(directory:string,occupantKey:string,o
     },
   });
   const {workerPolicy,authorPolicy,packageSetDigest,allowedRoute,historyPageSize}=options;
-  const builder=openBuilder({workerPolicy,authorPolicy,packageSetDigest,allowedRoute,previewForm:trials.handle,
+  const builder=openBuilder({workerPolicy,authorPolicy,packageSetDigest,allowedRoute,chatModelHint:options.chatModelHint,previewForm:trials.handle,
     async prepareOwnerReview(candidate,scope,signal){
       const operator=options.readOperator(),packet=getPacket(candidate,scope);
       if(!operator||!packet||options.isClosing())return;
