@@ -10,6 +10,7 @@ const provider='zai-coding-plan', modelId='glm-5.3-flash';
 const credentialName='THINKING_WIRE_FIXTURE', fixtureKey='fictional-upstream-probe';
 const pin={id:'thinking-wire-probe',revision:'1',provider,routerModel:provider+'/'+modelId,providerCredentialVar:credentialName};
 const first=['First fictional premise. ','Second fictional premise.'];
+const afterTool=['First fictional continuation. ','Second fictional continuation.'];
 const prompt=[{role:'user',content:[{type:'text',text:'Return a fictional count.'}]}];
 const encoder=new TextEncoder();
 // The only route this fixture accepts is intercepted below. It refuses every
@@ -47,7 +48,8 @@ globalThis.fetch=async (resource,init)=>{
   }else if(mode==='tool-used'){
     assert.equal(ordinal,2);
     assert.ok(toolResult);
-    frames=[chunk({role:'assistant',content:'Fictional result is four.'}),chunk({},'stop')];
+    frames=[chunk({role:'assistant',reasoning_content:afterTool[0]}),chunk({reasoning_content:afterTool[1]}),
+      chunk({content:'Fictional result is four.'}),chunk({},'stop')];
   }else{
     assert.equal(ordinal,1);
     frames=[chunk({role:'assistant',reasoning_content:first[0]}),chunk({reasoning_content:first[1]}),
@@ -101,15 +103,18 @@ try{
   const toolUsed=await agentStream('tool-used');
   assert.equal(effectCalls,1);
   assert.deepEqual(ordinary.deltas,first);
-  assert.deepEqual(toolUsed.deltas,first);
+  assert.deepEqual(toolUsed.deltas,[...first,...afterTool]);
   const callIndex=toolUsed.kinds.indexOf('tool-call');
   assert.ok(callIndex>0);
+  const toolResultIndex=toolUsed.kinds.indexOf('tool-result');
+  assert.ok(toolResultIndex>callIndex);
+  assert.equal(toolUsed.kinds.slice(toolResultIndex+1).filter(kind=>kind==='reasoning-delta').length,afterTool.length);
   const ordinaryText=ordinary.kinds.indexOf('text-delta');
   const toolText=toolUsed.kinds.indexOf('text-delta');
   assert.ok(ordinaryText>0&&toolText>0&&toolText<callIndex);
   assert.deepEqual(ordinary.kinds.slice(0,ordinaryText+1),toolUsed.kinds.slice(0,toolText+1));
   const followUp=requests.find(row=>row.case==='tool-used'&&row.ordinal===2);
-  assert.ok(followUp?.toolResultPresent&&followUp?.priorAssistantCallPresent);
+  assert.ok(followUp?.toolResultPresent&&followUp.priorAssistantCallPresent&&followUp.exactPriorReasoning);
 
   mode='guarded-sideband';
   const before=requests.length;
@@ -135,5 +140,5 @@ try{
   assert.equal(allowed.events.filter(event=>event.kind==='reasoning.delta').length,2);
   assert.ok(!parts.some(kind=>kind.startsWith('reasoning')||kind==='raw'));
   console.log(JSON.stringify({sameNormalizedPrefixThroughText:true,toolCallAfterText:true,toolCalls:effectCalls,toolEnabledDisplayGuard:true,
-    nativeChatOnlyDisplayDeltas:2,chatOnlySdkReasoningOrRawForwarded:false,requests}));
+    nativeReasoningDeltasAfterToolResult:afterTool.length,nativeChatOnlyDisplayDeltas:2,chatOnlySdkReasoningOrRawForwarded:false,requests}));
 }finally{globalThis.fetch=realFetch;}

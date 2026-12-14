@@ -3,7 +3,8 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {readFileSync,rmSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import test from 'node:test';
@@ -17,7 +18,7 @@ import type {NativeWorkspaceExtensions,NativeWorkspaceExtensionCandidate} from '
 import {proposeExtensionRelease} from '../../src/host/extension-release-proposal.ts';
 
 const actor=(id:string,scopes:ActorScope[])=>authenticatedActorContext({actorId:id,scopes,createdAt:1,roles:[],status:'active'},id);
-test('generated guarded Stage 1 history, versions and deletion survive exact owner-selected Stage 2 transition',async()=>{
+test('generated guarded Stage 1 history, versions and deletion survive exact owner-selected Stage 2 transition',async t=>{
   const child=process.env.TORI_GENERATED_GUARDED_COLD_PROOF?JSON.parse(process.env.TORI_GENERATED_GUARDED_COLD_PROOF):undefined;
   const dir=child?.dir??createDisposableBranchTreeReviewDirectory();
   const assets=resolve('var/browser-build');
@@ -98,6 +99,7 @@ test('generated guarded Stage 1 history, versions and deletion survive exact own
     }finally{await stop();durable.close();}
     return;
   }
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:75}));
   try{
     running=await startDisposableBranchTreeReview(dir,assets,{mode});
     let api=await client();
@@ -184,6 +186,6 @@ test('generated guarded Stage 1 history, versions and deletion survive exact own
     const restart=await promisify(execFile)(process.execPath,['--test',fileURLToPath(import.meta.url)],{env,timeout:25000});
     assert.match(restart.stdout,/PASS_GUARDED_GENERATED_FRESH_RESTART/);
   }finally{
-    await stop();durable.close();rmSync(dir,{recursive:true,force:true});
+    try{await stop();}finally{durable.close();}
   }
 });
