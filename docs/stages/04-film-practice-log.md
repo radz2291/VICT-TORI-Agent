@@ -151,3 +151,17 @@ for optional roles and were rejected before approval or staging.
 Omitting only those keys from the same fictional inputs passed offline.
 There is no candidate to preview or save on this run. The serving release
 stayed at occurrence 2. [Exact live evidence and parser check](../evidence/04/live-chatgpt-plan-film-practice-log.md)
+
+### Corrected exact-build live pass
+
+**PASS for focused live qualification on draft PR #13.** On the corrected
+native Windows runtime `e2dda29ce7f272e5ec67930562f6bc399f86aa67` with
+VICT–Mastra `27bba9efb3ed0a8d9f63b414e9904c40a029d94a`, one authorized
+GPT-6.2 Sol chat loaded the installed Builder skill, passed its first Prepare
+after an explicit approval and produced a durable Film Practice Log
+candidate. Preview → Try saved one fictional entry with the optional link
+blank and showed it with its history after an ordinary browser reload. The
+serving release stayed at occurrence 2. No approved Thinking summary surfaced
+on that turn. The separate GLM tool-bearing display qualification and owner
+acceptance remain open.
+[Exact live receipts](../evidence/04/live-chatgpt-plan-film-practice-log.md#corrected-exact-build-live-pass)

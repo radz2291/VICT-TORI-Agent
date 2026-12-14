@@ -5,30 +5,34 @@
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
 
-## Stage 04 · Windows archive fixed, live review pending
+## Stage 04 · Corrected live Builder pass, owner review pending
 
-**Guarded Windows review · 14 December 2026 MYT.** Exact runtime `f69339077cd4fdbff1ff04dae4ffcbc8f3ec61c8` passed independent in-place SQLite erasure, an interrupted cold recovery, and a browser restart after explicit selection of a fictional generated Stage 4 release. The native Healer and stock Builder lifecycle passed. VICT archive source is `810b647b90fcc47b5077184b1d1b88a90964e4a5`. Coding Plan Thinking still requires a request with zero SDK tools. The fresh live Film Practice Log and owner acceptance remain open. [Guarded Windows evidence](docs/evidence/04/guarded-cumulative-follow-up.md) · [Thinking evidence](docs/evidence/04/coding-plan-tool-thinking-boundary.md)
-
-**ChatGPT sign-in Builder candidate.** The cumulative Windows review can use
-GPT-6.2 Sol through the existing app-specific ChatGPT plan route for a
-governed Build. Settings and Builder share the VICT–Mastra capability contract
-from the exact installed adapter. Regular ChatGPT sign-in remains text-only for
-that model. Both setups display the bound approved Thinking summary.
-A controlled browser run passed native skill loading, explicit Prepare,
-Film Practice Log Preview and a fictional Try save/reload. The catalogue and
-guarded Delete checks passed. A Windows account fixture exposing only GPT-6.1
-Sol could chat, and the Builder entry refused without dispatch or model switch.
-The mounted Foundry source map, briefing and trace matched the selected release.
-The exact live GPT-6.2 Sol turn reached the installed Builder skill and
-displayed a Thinking summary. Both Prepare attempts rejected null optional
-roles before approval. No candidate was staged and selection stayed at
-occurrence 2. The upstream transport repair passed the controlled native
-Windows Prepare, Preview and Try save/reload flow with the same null roles.
-The corrected launch requires its own app-specific consent before live
-qualification. Owner acceptance remains open.
-Direct Coding Plan live testing remains held.
-[Live evidence](docs/evidence/04/live-chatgpt-plan-film-practice-log.md) ·
+**ChatGPT sign-in live verification · 14 December 2026 MYT.** The cumulative
+Windows runtime `e2dda29ce7f272e5ec67930562f6bc399f86aa67` pins
+VICT–Mastra `27bba9efb3ed0a8d9f63b414e9904c40a029d94a`. The owner's fresh
+app-specific consent enabled the exact GPT-6.2 Sol route. One fictional
+Film Practice Log request loaded the installed Builder skill and produced
+candidate `92a40f06c0eca2b4ce0ac4142b6a7348` on its first explicitly approved
+Prepare. Preview → Try saved and reloaded one record and its history. The
+serving selection stayed at occurrence 2. No approved Thinking summary
+appeared on this turn. The earlier optional-role failure and the narrowly
+reviewed controlled transport repair retain their separate receipts.
+[Corrected live evidence](docs/evidence/04/live-chatgpt-plan-film-practice-log.md#corrected-exact-build-live-pass) ·
 [Controlled Stage 04 evidence](docs/evidence/04/chatgpt-plan-builder.md)
+
+The cumulative Settings and Builder share the installed adapter's capability
+contract. A Windows account fixture exposing only GPT-6.1 Sol could chat and
+refused the Builder entry before dispatch or model switch. The mounted
+Foundry source map, briefing and trace matched the selected release.
+The guarded Windows archive runtime `f69339077cd4fdbff1ff04dae4ffcbc8f3ec61c8`
+passed independent in-place SQLite erasure, interrupted cold recovery and
+a browser restart after explicit selection of a fictional Stage 4 release.
+Native Healer and stock Builder lifecycle passed in controlled runs.
+VICT archive source is `810b647b90fcc47b5077184b1d1b88a90964e4a5`.
+Coding Plan Thinking remains qualified only with zero SDK tools. Owner
+acceptance remains open.
+[Guarded Windows evidence](docs/evidence/04/guarded-cumulative-follow-up.md) ·
+[GLM Thinking boundary](docs/evidence/04/coding-plan-tool-thinking-boundary.md)
 
 ### Earlier cumulative review checkpoint
 
