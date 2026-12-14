@@ -5,7 +5,7 @@
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
 
-## Stage 04 · Engineering qualification passed
+## Stage 04 · Cumulative owner review held
 
 The corrected Film Practice Log launcher passed one native Windows walkthrough in the Codex in-app browser. Live GLM built the candidate in ordinary chat. The same tab opened Preview and Try form, saved a fictional entry, and reopened the same trial after reload. The broker returned the same record and receipt. The selected live release remained at occurrence 1 and kept zero practice records. All 29 scoped Stage 1–3 regressions passed. [Closeout and exact receipts](docs/evidence/04/mytingkap-closeout.md).
 
@@ -22,6 +22,8 @@ The compiled successor now passed exact installation, form and chat writes, disa
 A separate integrated Windows review branch now offers the standard Z.AI API through the installed Mastra catalog. The compiled lifecycle passed against intercepted responses. The earlier owner workspaces were preserved. Live verification awaits an approved standard API development connection. [Standard Z.AI review](docs/evidence/04/standard-zai-review.md).
 
 The cumulative MyTingkap owner launch restores the accepted 317-route VICT–Mastra Settings catalog and both connection methods. The earlier single-provider launchers serve provider qualification fixtures. The cumulative native and compiled browser checks passed ordinary chat through an additional provider and the full governed Stage 4 lifecycle with intercepted responses. The cumulative tab is open at Add connection. Live ordinary chat, a fresh live Builder run on this exact assembly and owner acceptance remain open. [Draft PR #11](https://github.com/radz2291/VICT-TORI-Agent/pull/11) · [Cumulative review evidence](docs/evidence/04/cumulative-provider-catalog.md)
+
+**Owner review update · 14 December 2026 MYT.** The cumulative app produced a live reply and reached Builder, but the Builder input contract rejected three invalid field-name attempts; no candidate or preview was staged. The owner paused the repair. The [new JIT skill requirement](docs/stages/04-film-practice-log.md#native-just-in-time-builder-skills) is approved for the spec only. Upstream implementation, a fresh successful live Builder run on the cumulative Windows app and owner acceptance remain open. No merge or release.
 
 ## Verified baseline
 
