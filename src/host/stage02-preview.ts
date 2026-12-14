@@ -156,6 +156,9 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     definitions:[...(input.workspaceExtensions??[]),...restored],directory:input.directory,ownerActorId:ownerId,workspaceId,now,
     mount:loadPort,selected:()=>installed,policyEpoch:id=>policyEpoch?.(id),readSelection:readRelease,
     authorizeSession,
+    async readChatToolStatus(sessionId,actionId){
+      return workspace?.extensionNative?.readChatToolStatus({actorId:ownerId,workspaceId,sessionId},actionId);
+    },
     readMountedPlan:()=>workspace?.extensionNative?.host.current(),
     async readMountedDocument(id,revision){return workspace?.extensionNative?.readExtensionDocument(id,revision);},
     async startScopedAgentTurn(activation,sessionId,text,pin){
@@ -242,7 +245,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   const offlineAdapter=generatedStage02ModelAdapter(undefined,undefined,undefined,input.generatedExtensionModel?{
     isActive:extensionTurnActive,...input.generatedExtensionModel,
   }:undefined,input.generatedChatCard);
-  const ownerProviders=ownerCatalog?createOwnerProviderSetup():undefined;
+  const ownerProviders=ownerCatalog?createOwnerProviderSetup(integratedReview===true):undefined;
   const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,
     experimentalInlineVersionReview:ownerCatalog?'stage04-owner-catalog' as const:live?'approved-development-glm' as const:true as const,
     modeId,adapters:ownerProviders?.adapters??[live?stage03DevelopmentProvider(standardZai?stage04StandardZai:undefined):offlineAdapter],

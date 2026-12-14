@@ -1,3 +1,5 @@
+import type { MastraProviderCapabilityDecision } from '@victframework/mastra';
+
 export type Thinking = 'off' | 'on' | 'low' | 'medium' | 'high';
 export type Capability = Readonly<{capabilityId: string; capabilityRevision: string}>;
 export type ConnectionSelection = Readonly<{
@@ -8,7 +10,7 @@ export interface ProviderConnectionsView {
   readonly canSignIn?:boolean;
   readonly routes: readonly Readonly<{id: string; label?:string; probesWithModel?:boolean; customEndpoint?:boolean; authorization?:'sign-in'; models: readonly Readonly<{id: string; thinking?: readonly Thinking[]}>[]}>[];
   readonly modes: readonly Readonly<{id: string; capabilities: readonly Capability[]}>[];
-  readonly connections: readonly Readonly<{id: string; revision: number; label: string; routeId: string; enabled: boolean; modelIds: readonly string[]; endpoint?:string}>[];
+  readonly connections: readonly Readonly<{id: string; revision: number; label: string; routeId: string; enabled: boolean; modelIds: readonly string[]; endpoint?:string; capabilities?:Readonly<Record<string,MastraProviderCapabilityDecision>>}>[];
   readonly defaultSelection?: ConnectionSelection;
 }
 export type ProviderConnectionAction =

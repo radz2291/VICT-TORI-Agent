@@ -69,7 +69,8 @@ export async function openStage04LiveGlmPreview(assetsDir:string, options:Readon
   }):undefined;
   const builder=openBuilder({workerPolicy,authorPolicy:{wallMs:10000,messageBytes:512*1024},packageSetDigest,
     ...(trials?{previewForm:trials.handle}:{}),
-    allowedRoute:route=>route.routeId===stage04QualificationRoute.routeId&&route.providerId===stage04QualificationRoute.providerId&&
+    // The historical one-shot receipt uses its original exact replay route.
+    fixtureRoute:route=>route.routeId===stage04QualificationRoute.routeId&&route.providerId===stage04QualificationRoute.providerId&&
       route.modelId===stage04QualificationRoute.modelId});
   const snapshot=loadExtensionPackage(builder.directory);
   const composition=resolveExtensionCandidate({packages:[{snapshot}],

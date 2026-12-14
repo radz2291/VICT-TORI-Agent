@@ -16,7 +16,8 @@ import {materializeCandidate,readStagedCandidate} from './staging.mjs';
 type Policies=Parameters<typeof openBuilder>[0];
 type Stage04=NonNullable<Awaited<ReturnType<typeof startStage02Preview>>['stage04']>;
 type Scope={actorId:string;workspaceId:string};
-type Options=Readonly<Pick<Policies,'workerPolicy'|'authorPolicy'|'packageSetDigest'|'allowedRoute'|'chatModelHint'> & {
+type Options=Readonly<Pick<Policies,'workerPolicy'|'authorPolicy'|'packageSetDigest'|'fixtureRoute'|'chatModelHint'> & {
+  recordWriteRoute?:Parameters<typeof createDeclarativeExtension>[0]['allowedRoute'];
   assetsDir:string;historyPageSize:number;reviewValidityMs:number;interactivePreviewValidityMs?:number;
   isClosing():boolean;
   readOperator():Stage04|undefined;
@@ -31,7 +32,7 @@ export function isIntegratedStage04Review(activation:Stage04ActivationInput,dire
 }
 
 /** The live review lane owns its workspace. It cannot opt an existing workspace into generated activation. */
-export function createIntegratedStage04Review(options:Options,guardedArchives=false){
+export function createIntegratedStage04Review(options:Omit<Options,'fixtureRoute'>,guardedArchives=false){
   const directory=guardedArchives
     ? createDisposableBranchTreeReviewDirectory('owner-local')
     : mkdtempSync(join(tmpdir(),'tori-integrated-review-'));
@@ -56,8 +57,8 @@ export function createStage04BuilderReview(directory:string,occupantKey:string,o
       return openDetachedForm(packet,options,signal);
     },
   });
-  const {workerPolicy,authorPolicy,packageSetDigest,allowedRoute,historyPageSize}=options;
-  const builder=openBuilder({workerPolicy,authorPolicy,packageSetDigest,allowedRoute,chatModelHint:options.chatModelHint,previewForm:trials.handle,
+  const {workerPolicy,authorPolicy,packageSetDigest,fixtureRoute,recordWriteRoute,historyPageSize}=options;
+  const builder=openBuilder({workerPolicy,authorPolicy,packageSetDigest,fixtureRoute,chatModelHint:options.chatModelHint,previewForm:trials.handle,
     async prepareOwnerReview(candidate,scope,signal){
       const operator=options.readOperator(),packet=getPacket(candidate,scope);
       if(!operator||!packet||options.isClosing())return;
@@ -70,7 +71,7 @@ export function createStage04BuilderReview(directory:string,occupantKey:string,o
       if(options.isClosing()||!getPacket(candidate,scope))return;
       const staged=materializeCandidate(packet,directory);
       const definition=createDeclarativeExtension({packet,materialized:staged,workerPolicy,
-        ...(integrated?{allowedRoute,ownerRecordApproval:true as const}:{}),
+        ...(integrated?{allowedRoute:recordWriteRoute,ownerRecordApproval:true as const}:{}),
         hasGrant:x=>!options.isClosing()&&x.actorId===scope.actorId&&x.workspaceId===scope.workspaceId&&
           x.activation.extensionId===packet.envelope.extensionId&&x.grant===n.action&&grants.has(x.grant),
         history:{pageSize:historyPageSize,canRead:x=>!options.isClosing()&&x.actorId===scope.actorId&&

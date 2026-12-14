@@ -132,7 +132,7 @@ test('real Builder produces a package; isolated preview qualifies it; exact owne
   const packageSetDigest=JSON.parse(execFileSync(process.execPath,[
     'scripts/verify-stage02-package-pins.mjs','vendor/stage02/manifest.json','package-lock.json',
   ],{encoding:'utf8'})).packageSetDigest;
-  const builder=openBuilder({packageSetDigest,workerPolicy:policy,authorPolicy:{wallMs:15000,messageBytes:1048576},allowedRoute:r=>r.routeId==='stage02-generated-preview'&&r.providerId===OFFLINE_MODEL_PROVIDER&&r.modelId===OFFLINE_MODEL_ID});
+  const builder=openBuilder({packageSetDigest,workerPolicy:policy,authorPolicy:{wallMs:15000,messageBytes:1048576},fixtureRoute:r=>r.routeId==='stage02-generated-preview'&&r.providerId===OFFLINE_MODEL_PROVIDER&&r.modelId===OFFLINE_MODEL_ID});
   let operatorDecision:Parameters<SyntheticChatWriteOperator['bind']>[0]|undefined;
   const materials=new Map<string,Stage04SelectedMaterial>();
   const evidence=new Map<string,string>();
@@ -192,7 +192,7 @@ test('real Builder produces a package; isolated preview qualifies it; exact owne
         return extensionId===envelope.extensionId&&resource===ids.artifact&&activation.selectionOccurrence===ownerApprovedOccurrence;
       }},
       hasGrant({grant,activation}){return !revoked&&grant===expectedGrant&&activation.selectionOccurrence===ownerApprovedOccurrence;},
-      allowedRoute:r=>r.routeId==='stage02-generated-preview'&&r.providerId===OFFLINE_MODEL_PROVIDER&&r.modelId===OFFLINE_MODEL_ID});
+      fixtureRoute:r=>r.routeId==='stage02-generated-preview'&&r.providerId===OFFLINE_MODEL_PROVIDER&&r.modelId===OFFLINE_MODEL_ID});
     const detachedDefinition=createDeclarativeExtension({packet:candidate,materialized:packetFiles,workerPolicy:policy,
       history:{pageSize:10,canRead({extensionId,resource}){return extensionId===envelope.extensionId&&resource===ids.artifact;}},
       hasGrant({grant}){return grant===expectedGrant;}});

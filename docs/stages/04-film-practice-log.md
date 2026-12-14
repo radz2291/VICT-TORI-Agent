@@ -41,6 +41,26 @@
 - VICT owns tool admission, schemas and effect approvals; VICT–Mastra exposes the scoped installed skills to Mastra's native discovery, loading and reference reader. Reject by default at trusted host boundaries: undeclared or unauthorized tools cannot be exposed for invocation or executed, and undeclared, disabled, stale or unauthorized skills cannot be discovered, loaded, read or injected. No parallel or fallback mechanism through model output, extensions, alternate adapters or direct runtime calls. A new provider or tool source must go through the declared path before it is usable. Validate the active workspace, agent, extension and revision at the relevant operation. Nothing here authorizes installation or a broader tool search feature.
 - Prove two agents with different effective access, that the settings match actual behavior, that ordinary live chat doesn't load Builder guidance and a suitable Build does, that disable/update revokes old guidance in the same chat without deleting history, and that attempts to use undeclared or unauthorized tools and skills are refused without side effects.
 
+### Shared provider capabilities
+
+The exact connection and model decision comes from VICT–Mastra. It distinguishes
+chat, native tools and user-visible Thinking and reports unknown support as
+unverified. Evidence comes from the instantiated adapter and exact model.
+Thinking also requires the approved source mounted for that route. Settings
+shows that result and the owner-mode Builder consumes the same capability
+through trusted admission. Verify GPT-6.2 Sol in both the regular text-only
+setup and the cumulative setup with namespaced tools. Also verify an account
+catalogue offering only GPT-6.1 Sol through the actual composer and the
+Extension Builder entry. The entry must refuse without dispatching or switching
+models. Chat stays available for models
+that support it. The Builder entry explains missing or unverified tool support
+before work is proposed. It keeps the owner's selected model. Prove the
+existing ChatGPT account sign-in model with controlled public Responses tool
+calls, approved summaries, explicit Prepare, Preview and Try save/reload on the
+cumulative Windows build. Keep live provider access and actual owner decisions
+separate. [D16](../architecture/DECISIONS.md#d16--shared-provider-capability-resolution-for-stage-04) ·
+[Qualification](../evidence/04/chatgpt-plan-builder.md)
+
 ### Final gate and deferral
 
 Land work in this order after implementation is authorized: baseline parity and chat/readability, separate governed Tools and Skills, then exact-build verification. On one compiled Windows Stages 0–4 app, rerun earlier-stage regressions, verify the catalog and streaming parity, and use an approved live provider for a fresh ordinary-chat-to-Film-Practice-Log preview and a fictional Try save/reload. Keep that live proof distinct from controlled approval, activation, refusal, recovery and rollback checks. Finish the current Windows Foundry Healer proof (TORIS4-008) and independent exact-build review (TORIS4-010). Report exact source/runtime identities and any remaining gaps. Owner acceptance, extension installation, merge and deployment remain separate.
@@ -120,3 +140,28 @@ The owner reported missing provider and setup options in the single-provider lau
 ## Guarded Windows archive recovery · 14 December 2026 MYT
 
 **Controlled Windows archive and Builder gates passed.** The guarded store uses the pinned Mastra option to disable memory mapping on Windows, so the existing in-place SQLite VACUUM completes physical compaction. The VICT owner command stayed pending until the cold checkpoint, exact closed image, and recovery receipts passed. Independent desktop/narrow verification retained the release and sibling, preserved the file identity and permissions, and removed the target markers. A second process recovered a deliberately interrupted compaction, and a separate browser proof passed after selecting the fictional generated Daily Reset extension. Live Film Practice Log and owner review remain open. [Native proof](../evidence/04/guarded-cumulative-follow-up.md)
+
+## ChatGPT Plan Film Practice Log review · 14 December 2026 MYT
+
+**HELD for the exact live gate on draft PR #13.** Runtime
+`e0740aeb2a01d180fe33bd8987fa65b7e4fb4813` used the approved GPT-6.2 Sol
+connection in a fresh native Windows chat. It loaded the current Builder
+skill and displayed a Thinking summary. Both Prepare calls supplied null
+for optional roles and were rejected before approval or staging.
+Omitting only those keys from the same fictional inputs passed offline.
+There is no candidate to preview or save on this run. The serving release
+stayed at occurrence 2. [Exact live evidence and parser check](../evidence/04/live-chatgpt-plan-film-practice-log.md)
+
+### Corrected exact-build live pass
+
+**PASS for focused live qualification on draft PR #13.** On the corrected
+native Windows runtime `e2dda29ce7f272e5ec67930562f6bc399f86aa67` with
+VICT–Mastra `27bba9efb3ed0a8d9f63b414e9904c40a029d94a`, one authorized
+GPT-6.2 Sol chat loaded the installed Builder skill, passed its first Prepare
+after an explicit approval and produced a durable Film Practice Log
+candidate. Preview → Try saved one fictional entry with the optional link
+blank and showed it with its history after an ordinary browser reload. The
+serving release stayed at occurrence 2. No approved Thinking summary surfaced
+on that turn. The separate GLM tool-bearing display qualification and owner
+acceptance remain open.
+[Exact live receipts](../evidence/04/live-chatgpt-plan-film-practice-log.md#corrected-exact-build-live-pass)

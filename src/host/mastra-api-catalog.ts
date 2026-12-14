@@ -1,11 +1,12 @@
 import { checkMastraRouterModel, listMastraRouterProviders, prepareMastraRouterModelFactory,
+  describeMastraRouterModelCapabilities, type getMastraZaiCodingPlanReasoning,
   type MastraProductAgentConfig } from '@victframework/mastra';
 import { isOwnerSettingsIdentifier } from '../settings/owner-settings.ts';
 
 type ModelPin = Parameters<MastraProductAgentConfig['modelFactory']>[0];
 
 /** Project public package metadata into the existing host-owned adapter registry. */
-export function createMastraApiCatalogAdapters(){
+export function createMastraApiCatalogAdapters(installedThinking?:ReturnType<typeof getMastraZaiCodingPlanReasoning>){
   return listMastraRouterProviders().flatMap(({providerId,label,modelIds})=>{
     const routeId=providerId==='openai'?'openai-api':'mastra-api:'+providerId;
     const models=modelIds.filter(isOwnerSettingsIdentifier).map(id=>({id}));
@@ -23,6 +24,7 @@ export function createMastraApiCatalogAdapters(){
     }
     return [{
       routeId,providerId,label,models,probesWithModel:true,
+      describeModel:(modelId:string)=>describeMastraRouterModelCapabilities(providerId,modelId,installedThinking),
       async probe(modelId:string,secret:string){
         if(!models.some(model=>model.id===modelId))return 'unsupported' as const;
         return checkMastraRouterModel(binding(modelId,secret,{

@@ -2,7 +2,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdirSync,mkdtempSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createMastraChatGPTPlanTextModel,createMastraProviderSummarySource,MASTRA_ADAPTER_REVISION,type MastraProviderSummaryPart} from '@victframework/mastra';
+import {createMastraChatGPTPlanModelAdapter,createMastraProviderSummarySource,MASTRA_ADAPTER_REVISION,type MastraProviderSummaryPart} from '@victframework/mastra';
 import {PLAN_MODEL_PREFERENCE,PLAN_PROVIDER_ID} from '../src/host/plan-model-selection.ts';
 import {createChatGptPlanProvider} from '../src/host/chatgpt-plan-provider.ts';
 import {createOwnerProviderAdapters} from '../src/host/owner-provider-setup.ts';
@@ -31,10 +31,11 @@ const providerApprovedSummary=summaryEnabled?(()=>{
     decode:part=>part as MastraProviderSummaryPart});
   return {route,source};
 })():undefined;
-const provider=createChatGptPlanProvider(providerApprovedSummary?{createModel:options=>
-  createMastraChatGPTPlanTextModel({...options,
-    ...(options.modelId===providerApprovedSummary.route.model?{summarySource:providerApprovedSummary.source}:{}),
-  })}:{});
+const provider=createChatGptPlanProvider({
+  modelAdapter:createMastraChatGPTPlanModelAdapter({
+    summary:providerApprovedSummary?{modelId:providerApprovedSummary.route.model,source:providerApprovedSummary.source}:undefined,
+  }),
+});
 mkdirSync(varDir,{recursive:true,mode:0o700});
 const {directory,key}=persistent
   ?openWindowsQualificationWorkspace(varDir,sharedConversation?'shared-conversation-restart-qualification':'environment-plan-restart-qualification')

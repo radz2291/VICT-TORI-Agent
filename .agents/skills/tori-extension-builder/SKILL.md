@@ -16,6 +16,14 @@ Start at this repo's [AGENTS.md](../../../AGENTS.md), [STATE.md](../../../STATE.
 
 Declare each tool through its installed native action and register the typed handler as a chat tool. Write tools still require their native VICT approval. Declare runtime guidance as a separate read-only workspace skill and register it through `chatSkills`; pin the bundled text and allowlisted references to the installed skill revision. A package can register either capability independently. Tori's owner access settings and the current release gate both paths. VICT–Mastra owns native skill discovery, loading and reference reads. Test that each contribution is unavailable when disabled or unassigned, including in a warm chat.
 
+In the cumulative owner build, declare chat and native tools as model
+requirements. The installed VICT–Mastra capability resolver supplies the
+same exact connection and model facts to Settings and trusted admission.
+A supported tool transport does not open an agent grant, import a skill or
+approve an effect. Preserve the chosen model and explain missing support at
+the Builder entry. Use the [provider qualification](../../../docs/evidence/04/chatgpt-plan-builder.md)
+for the compatible review build and proof commands.
+
 ## Runnable references
 
 - [Daily Brief package](../../../extensions/daily-brief/README.md) shows Settings and chat dispatch, native schedule, workflow and immutable upgrade; [installed browser and guarded proof](../../../docs/evidence/02/installed-stage02-candidate.md) exercises those paths through Tori.

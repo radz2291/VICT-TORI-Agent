@@ -1,0 +1,31 @@
+{
+  "sourceRepository": "https://github.com/radz2291/vict-02",
+  "sourceCommit": "27bba9efb3ed0a8d9f63b414e9904c40a029d94a",
+  "providerCapabilitiesSourceCommit": "7577b07491326ce1582ed04c865b28637f624fbc",
+  "foundryBase": "4bfac02691539cb9f02aef3b7753a1030e99b2cf",
+  "baseArchive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-governed-skills-windows-archive.tgz",
+  "baseIntegrity": "sha512-jpHWaqZ59CrDeVrjPIiSd4KEquZHIWkdLZjyxfuyXw3fD3kUO3RVzHyDyIUFuaam1U45AerjWRL9NnZHH7XqkQ==",
+  "archive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-chatgpt-plan-builder.tgz",
+  "integrity": "sha512-qHHlBmNuAygejuell0kZzzdYhqphq1qghnuvaxpDgMSJBk+MruZBGtPTSp32QmDeOWe+tSMNvH73WmrH+nBtMw==",
+  "sha256": "dbff4cf35415541621efc0d502e20c79188b54cf6f8f97cc31c984fd90be4ac4",
+  "changes": [
+    "package/dist/chatgpt-plan-text-model.d.ts",
+    "package/dist/chatgpt-plan-text-model.js",
+    "package/dist/chatgpt-plan-text-model.js.map",
+    "package/dist/index.d.ts",
+    "package/dist/index.js",
+    "package/dist/provider-capabilities.d.ts",
+    "package/dist/provider-capabilities.js",
+    "package/dist/provider-capabilities.js.map",
+    "package/dist/router-capability-evidence.d.ts",
+    "package/dist/router-capability-evidence.js",
+    "package/dist/router-capability-evidence.js.map"
+  ],
+  "toolchain": {
+    "mastraCore": "1.88.0-alpha.10",
+    "mastraOpenAiProvider": "4.0.106",
+    "node": "24.22.3",
+    "typescript": "6.0.3",
+    "python": "3.12"
+  }
+}

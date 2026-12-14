@@ -36,7 +36,7 @@ const unavailable={ok:false,code:'TORI_EXTENSION_CARD_UNAVAILABLE',message:'Card
 const epoch=(a:ExtensionActivation)=>JSON.stringify([a.releaseVersion,a.selectionOccurrence,a.epoch]);
 type Subject=Parameters<NativeWorkspaceChatTool['invoke']>[0];
 type Scope={subject:Subject;activation:ExtensionActivation;note:string};
-export type SceneCardRoute=Parameters<NativeWorkspaceChatTool['modelRouteSupported']>[0];
+export type SceneCardRoute=Parameters<NonNullable<NativeWorkspaceChatTool['modelRouteSupported']>>[0];
 export function openSceneCard(host:WorkspaceExtensionHost,beforeOfferResult?:(signal:AbortSignal|undefined)=>Promise<void>,
   routes:readonly SceneCardRoute[]=[{routeId:'stage02-generated-preview',providerId:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID}]){
   const ctx=new AsyncLocalStorage<Scope>(),issued=new WeakSet<Scope>();
