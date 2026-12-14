@@ -30,3 +30,9 @@ On 11 December 2026, the native MyTingkap proof reproduced Node's failure to sta
 ## D13 · Full lifecycle in the disposable integrated review
 
 On 14 December 2026, the owner requested a single compiled Stages 0–4 review workspace. The integrated Windows launcher previously stopped at Prepare and Try. The launcher may now open the existing exact Stage 4 Operator for the fresh workspace it creates. The coordinator binds that authority to the workspace directory and preserves the existing no-activation guard for other live launchers. The normal approval still binds the candidate, validation and simulation, base release and selection occurrence. The installed record adapter uses the same VICT write decision for each chat record. The rollback review derives its target from the immediate preceding selection and the verified installation receipt. [Integrated lifecycle review](../evidence/04/integrated-lifecycle.md)
+
+## D14 · Native just-in-time extension skills
+
+On 14 December 2026 MYT, the owner approved documenting native JIT skill loading upstream in VICT–Mastra, with Tori's Builder as the first consumer. Use Mastra's maintained skill runtime, not a new Tori loader. VICT authorizes the scoped active extension revision and continues to enforce schemas and approvals; Tori composes its extensions and preserves history. Disable and revision change invalidate the old skill's active discovery, reads and injection even in a warm chat. Never substitute a skill for an accurate executable tool contract. [Stage 04 acceptance](../stages/04-film-practice-log.md#native-just-in-time-builder-skills) · [Mastra skill search](https://mastra.ai/reference/processors/skill-search-processor)
+
+This is a specification decision. The known Builder validation repair remains paused, and no implementation or release is authorized by this documentation update.
