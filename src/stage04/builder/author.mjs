@@ -11,16 +11,29 @@ export const modulePath='declarations/record.yaml';
 export const hash=value=>'sha256:'+createHash('sha256').update(value).digest('hex');
 export const treeDigest=files=>digest(Object.fromEntries(Object.entries(files).map(([path,bytes])=>[path,hash(bytes)])));
 const plain=value=>typeof value==='string'&&value.isWellFormed()&&value.trim();
+export const builderSlugPattern='^[a-z][a-z0-9-]*$';
+export const builderFieldNamePattern='^[a-z][a-zA-Z0-9]*$';
+const slugFormat=new RegExp(builderSlugPattern,'u');
+const fieldNameFormat=new RegExp(builderFieldNamePattern,'u');
+
+export class BuilderFieldNameIssue extends Error {
+  constructor(index,code){
+    super('BUILDER_BRIEF_INVALID');
+    this.path='fields['+index+'].name';
+    this.code=code;
+  }
+}
 const bad=()=>{throw Error('BUILDER_BRIEF_INVALID');};
 export function parseBrief(value){
   shape(value,['slug','title','description','fields']);
-  if(typeof value.slug!=='string'||!/^[a-z][a-z0-9-]*$/u.test(value.slug)||
+  if(typeof value.slug!=='string'||!slugFormat.test(value.slug)||
     !plain(value.title)||!plain(value.description)||!Array.isArray(value.fields)||!value.fields.length)bad();
   const seen=new Set(['id','constructor','prototype']), roles=new Set();
-  for(const f of value.fields){
+  for(const [index,f] of value.fields.entries()){
     shape(f,['name','label','codec','required','role'],['name','label','codec','required']);
-    if(typeof f.name!=='string'||!/^[a-z][a-zA-Z0-9]*$/u.test(f.name)||seen.has(f.name)||
-      !plain(f.label)||!['text','date','https'].includes(f.codec)||typeof f.required!=='boolean')bad();
+    if(typeof f.name!=='string'||!fieldNameFormat.test(f.name))throw new BuilderFieldNameIssue(index,'invalid_format');
+    if(seen.has(f.name))throw new BuilderFieldNameIssue(index,'invalid_value');
+    if(!plain(f.label)||!['text','date','https'].includes(f.codec)||typeof f.required!=='boolean')bad();
     if(f.role!==undefined){
       if((f.role!=='group-date'&&f.role!=='next-step')||roles.has(f.role)||
           (f.role==='group-date'&&(f.codec!=='date'||!f.required))||(f.role==='next-step'&&f.codec!=='text'))bad();

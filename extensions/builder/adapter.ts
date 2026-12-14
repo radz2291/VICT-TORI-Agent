@@ -4,9 +4,10 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {defineContract} from '@victframework/sdk';
+import type {InputValidationFeedbackPolicy} from '@victframework/mastra';
 import type {NativeWorkspaceChatTool} from '../../src/host/native-fixture.ts';
 import type {ExtensionActivation,ExtensionSurfaceResponse,TrustedWorkspaceExtension} from '../../src/extensions/ui-contract.ts';
-import {parseBrief} from '../../src/stage04/builder/author.mjs';
+import {BuilderFieldNameIssue,builderFieldNamePattern,builderSlugPattern,parseBrief} from '../../src/stage04/builder/author.mjs';
 import {parsePreviewCommand,type PreviewCommand} from '../../src/stage04/builder/interactive.ts';
 import {builderReviewView,builderSurface,isBuilderCandidate,openBuilderHandoffs,validCandidateId,type BuilderCandidate} from '../../src/stage04/builder/handoff.ts';
 import {runNativeAuthor,CandidateStaging} from '../../src/stage04/builder/staging.mjs';
@@ -17,15 +18,48 @@ import {runStage04Worker} from '../../src/stage04/worker/isolate.mjs';
 export const extensionId='tori.builder',actionId=extensionId+'.prepare',capabilityId=actionId+'.effect',revision='1';
 const denied={ok:false,code:'BUILDER_NOT_ADMITTED',message:'Candidate preparation was not admitted.'} as const;
 const invalid={ok:false,issues:[{code:'invalid_type',path:'$',message:'Use a supported typed extension brief.'}]} as const;
+const fieldNameHint='Start with a lowercase letter and use only letters or digits, for example practiceDate.';
+const uniqueFieldNameHint='Use a unique field name. The names id, constructor and prototype are reserved.';
+const builderInputFeedback:InputValidationFeedbackPolicy={
+  fields:['fields','name'],
+  expectedHints:[fieldNameHint,uniqueFieldNameHint],
+  format(issues){
+    return {code:'VICT_TOOL_INPUT_INVALID',issues:issues.flatMap(({path,rule})=>
+      path.length===3&&path[0]==='fields'&&typeof path[1]==='number'&&path[2]==='name'&&
+      (rule==='invalid_format'||rule==='invalid_value') ? [{
+        path,rule,expected:rule==='invalid_format'?fieldNameHint:uniqueFieldNameHint,
+      }] : [])};
+  },
+};
 const program={version:1,fields:{brief:{codec:'text',required:true}},output:{brief:'brief'},
   effect:{kind:'candidate.prepare',resource:'tori.extension-candidate'}};
 export const briefContract=defineContract({
   id:actionId+'.input',revision,expected:'A typed extension brief without authority data',
   descriptiveJsonSchema:{type:'object',additionalProperties:false,required:['slug','title','description','fields'],
-    properties:{slug:{type:'string'},title:{type:'string'},description:{type:'string'},fields:{type:'array',items:{
-      type:'object',additionalProperties:false,required:['name','label','codec','required'],
-      properties:{name:{type:'string'},label:{type:'string'},codec:{enum:['text','date','https']},required:{type:'boolean'},role:{enum:['group-date','next-step']}}}}}},
-  parse(value){try{return {ok:true,value:parseBrief(value)};}catch{return invalid;}},
+    properties:{
+      slug:{type:'string',pattern:builderSlugPattern},
+      title:{type:'string',description:'A nonblank title.'},
+      description:{type:'string',description:'A nonblank description.'},
+      fields:{type:'array',minItems:1,description:'Use at least one required field.',items:{
+        type:'object',additionalProperties:false,required:['name','label','codec','required'],
+        properties:{
+          name:{type:'string',pattern:builderFieldNamePattern,description:fieldNameHint+' '+uniqueFieldNameHint},
+          label:{type:'string',description:'A nonblank form label.'},
+          codec:{enum:['text','date','https']},
+          required:{type:'boolean'},
+          role:{enum:['group-date','next-step'],description:'Use each role at most once. Group-date needs a required date field. Next-step needs a text field.'},
+        },
+      }},
+    }},
+  parse(value){
+    try{return {ok:true,value:parseBrief(value)};}
+    catch(error){
+      if(error instanceof BuilderFieldNameIssue)return {ok:false,issues:[{
+        code:error.code,path:error.path,message:'Use a valid Builder field name.',
+      }]};
+      return invalid;
+    }
+  },
 });
 const output=defineContract<{candidateId:string;revision:'1';treeDigest:string}>({
   id:actionId+'.result',revision,expected:'Durable staged candidate receipt, not approval or activation',
@@ -89,6 +123,7 @@ export function openBuilder(options:Readonly<{
       const tool:NativeWorkspaceChatTool={
         actionId,description:'Prepare an extension for a workspace log. Map its title, short description, and date, text, or HTTPS fields. Use roles group-date and next-step when requested. Cannot install it.',
         runtimeSkill,
+        inputValidationFeedback:builderInputFeedback,
         input:briefContract,write:{capabilityId,capabilityRevision:revision,permissions:[actionId],output},modelRouteSupported:options.allowedRoute,
         admissionEpoch(){const a=capture();return a&&epoch(a);},
         async eligible(s){

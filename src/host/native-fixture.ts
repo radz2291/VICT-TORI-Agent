@@ -20,7 +20,7 @@ import {
   conversationIdForThreadId, mastraThreadIdForConversation, mastraResourceIdForActor, createMastraConversationBranchPort, createDedicatedMastraStore, createDeterministicOfflineModel,
   createGovernedMemoryDeletionPort, MastraConversationExportPort, MASTRA_ADAPTER_COMPATIBILITY,
   OFFLINE_MODEL_ID, OFFLINE_MODEL_PROVIDER, prepareMastraTurnExecutor, sanitizeCapabilityToolName,
-  type GovernedSkill, type GovernedSkillPolicy,
+  type GovernedSkill, type GovernedSkillPolicy, type InputValidationFeedbackPolicy,
   type MastraProductAgentConfig, type MastraTurnExecutorDeps, type PreparedMastraTurnExecutor,
 } from '@victframework/mastra';
 import { AgentProfileRegistry, AgentStreamHub, authenticatedActorContext } from '@victframework/runtime';
@@ -189,6 +189,8 @@ export interface NativeWorkspaceChatTool {
   readonly input?:Contract;
   /** Read-only guidance bundled with the installed provider-qualified tool. */
   readonly runtimeSkill?:GovernedSkill;
+  /** Model-safe repair hints for this registered tool's typed input. */
+  readonly inputValidationFeedback?:InputValidationFeedbackPolicy;
   /** Trusted host registration only. Reads remain the default; writes require native decision. */
   readonly write?:ChatWriteRegistration;
   /** Set only by the checked, installed record adapter in the integrated review workspace. */
@@ -951,6 +953,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     const capabilityBridge:MastraTurnExecutorDeps['capabilityBridge']=toolQualification||extensionChatTools.length?{
       resolveCapability:(id,revision)=>toolQualification?fixtureTools.find(tool=>tool.id===id&&tool.revision===revision):
         extensionChatTools.find(item=>item.definition.id===id&&item.definition.revision===revision)?.definition,
+      inputValidationFeedback:(id,revision)=>extensionChatTools.find(item=>
+        item.definition.id===id&&item.definition.revision===revision)?.tool.inputValidationFeedback,
       async invoke(cap,arg,ctx){
         if(toolQualification&&fixtureTools.some(tool=>cap===tool))
           return cap.invoke(arg,ctx as Parameters<typeof fixtureTool.invoke>[1]);

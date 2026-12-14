@@ -51,6 +51,9 @@ const dailyReset = {
     {name: 'nextStep', label: 'Next step', codec: 'text', required: true, role: 'next-step'},
   ],
 };
+const malformedFieldName = 'fictional_should_not_reappear';
+const malformedDailyReset = {...dailyReset, fields: dailyReset.fields.map((field, index) =>
+  index === 0 ? {...field, name: malformedFieldName} : field)};
 const nativeFetch = globalThis.fetch;
 let phase = 'startup';
 const detachedOrigins = new Set<string>();
@@ -150,8 +153,24 @@ globalThis.fetch = async (resource, init) => {
       assert.equal(systemPrompt.includes(skillReference), results.length >= 3);
       if (results.length === 1) assert.ok(JSON.stringify(results[0].content).includes(skillName));
       if (results.length === 2) assert.match(JSON.stringify(results[1].content), /Loaded approved skill revision sha256:[0-9a-f]{64}/);
-      const next = results.length < skillCalls.length ? skillCalls[results.length]
-        : results.length === skillCalls.length ? {name: builderTool, args: dailyReset} : undefined;
+      const builderSchema = body.tools.find(({function: fn}: any) => fn.name === builderTool)?.function.parameters;
+      assert.equal(builderSchema.properties.fields.items.properties.name.pattern, '^[a-z][a-zA-Z0-9]*$');
+      if (results.length === skillCalls.length + 1) {
+        const feedback = JSON.stringify(results.at(-1).content);
+        assert.match(feedback, /VICT_TOOL_INPUT_INVALID/);
+        assert.match(feedback, /practiceDate/);
+        assert.ok(!feedback.includes(malformedFieldName));
+        const roots = readdirSync(directory).filter(name => name.startsWith('tori-integrated-review-'));
+        assert.equal(roots.length, 1);
+        const broker = new DatabaseSync(join(directory, roots[0]!, 'stage04-worker.sqlite'), {readOnly: true});
+        const staging = new DatabaseSync(join(directory, roots[0]!, 'stage04-staging.sqlite'), {readOnly: true});
+        try {
+          assert.equal(broker.prepare("SELECT count(*) AS count FROM tori_worker_commit_v1 WHERE kind='candidate.prepare'").get()?.count, 0);
+          assert.equal(staging.prepare('SELECT count(*) AS count FROM tori_build_staging_v1').get()?.count, 0);
+        } finally {staging.close(); broker.close();}
+      }
+      const proposals = [{name: builderTool, args: malformedDailyReset}, {name: builderTool, args: dailyReset}];
+      const next = [...skillCalls,...proposals][results.length];
       if (next) assert.ok(body.tools.some(({function: fn}: any)=>fn.name===next.name));
       return streamResponse(false, next);
     }
@@ -353,7 +372,7 @@ try {
       browser.once('exit', code => code === 0 ? resolve() : reject(Error('Integrated browser lifecycle failed')));
     });
     assert.deepEqual(calls.map(call => call.phase), ['connection-check',...(ownerCatalog?['ordinary-chat']:[]),
-      ...(skillFlow?skillCalls.map(()=> 'chat'):[]),'chat','chat','record-chat','record-chat',...(skillFlow?['warm-chat']:[])]);
+      ...(skillFlow?[...skillCalls.map(()=> 'chat'),'chat']:[]),'chat','chat','record-chat','record-chat',...(skillFlow?['warm-chat']:[])]);
     assert.equal(unmatched, 0);
   } else {
     const armed = qualification && await qualification.arm({
