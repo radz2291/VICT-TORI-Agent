@@ -75,7 +75,7 @@ export interface WorkspaceView {
   readonly chatManagement?:readonly (ChatMetadata & {readonly busy:boolean})[];
   readonly nativeConversation?: NativeConversationView;
   revision: number;
-  qualificationMode?: 'synthetic' | 'chatgpt-plan' | 'development-glm';
+  qualificationMode?: 'synthetic' | 'chatgpt-plan' | 'development-glm' | 'owner-review';
   readonly stage04LiveSendMode?:'one-shot'|'review-only';
   sessions: readonly { id: string; title: string }[];
   agents: readonly { id: string; title: string }[];

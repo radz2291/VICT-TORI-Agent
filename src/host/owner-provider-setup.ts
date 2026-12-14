@@ -1,0 +1,17 @@
+import {getMastraZaiCodingPlanReasoning} from '@victframework/mastra';
+import type {OwnerProviderAdapter} from './native-fixture.ts';
+import {createMastraApiCatalogAdapters} from './mastra-api-catalog.ts';
+import {createCustomProviderAdapter} from './custom-provider.ts';
+import {createQualifiedPlanSummaryProvider} from './qualified-plan-summary.ts';
+
+/** The accepted owner catalog combines the installed Mastra registry with the
+ * existing custom endpoint and app-specific ChatGPT consent ports. */
+export function createOwnerProviderAdapters(plan:OwnerProviderAdapter){
+  return [createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),plan];
+}
+
+export function createOwnerProviderSetup(){
+  const {provider,providerApprovedSummary}=createQualifiedPlanSummaryProvider();
+  return {provider,providerApprovedSummary,adapters:createOwnerProviderAdapters(provider.adapter),
+    nativeThinking:getMastraZaiCodingPlanReasoning()};
+}

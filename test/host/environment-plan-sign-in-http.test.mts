@@ -9,6 +9,63 @@ import {openOwnerConfiguredNativeConversation} from '../../src/host/native-fixtu
 import {createEnvironmentPlanSignIn} from '../../src/host/environment-plan-sign-in.ts';
 import {startLocalWorkspaceServer} from '../../src/host/local-http.ts';
 import {createWorkspacePorts} from '../../src/host/workspace-projection.ts';
+import type {ProviderConnectionsPort} from '../../src/host/provider-connections.ts';
+
+test('consent stays bound to the originating Settings port across mount changes',async()=>{
+  const settingsView:Awaited<ReturnType<ProviderConnectionsPort['view']>>={
+    revision:1,routes:[],modes:[],connections:[],
+  };
+  const writes:string[]=[];
+  const port=(name:string)=>({
+    async view(){return settingsView;},
+    async recordConsentedConnection(revision:number){
+      assert.equal(revision,settingsView.revision);
+      writes.push(name);
+      return settingsView;
+    },
+  });
+  const original=port('original');
+  const replacement=port('replacement');
+  let active=original;
+  let exchanges=0;
+  const exchange=Promise.withResolvers<void>();
+  const signIn=createEnvironmentPlanSignIn({hostId:'mount-test',connections:()=>active,
+    begin(){
+      const state=randomUUID();
+      return {
+        authorizationUrl:'https://auth.openai.com/api/accounts/authorize?state='+state,
+        cancel(){},
+        async finish(){
+          if(++exchanges===1)await exchange.promise;
+          return {routeId:'chatgpt-plan',label:'Fictional consent',modelIds:['fixture'],protectedGrant:'fictional-grant'};
+        },
+      };
+    },
+  });
+  const origin='http://127.0.0.1:3000';
+  async function start(){
+    const {authorizationUrl}=await signIn.start({origin,isActive:()=>true});
+    return origin+'/auth/callback?code=fictional&state='+new URL(authorizationUrl).searchParams.get('state');
+  }
+  try{
+    const stale=await start();
+    active=replacement;
+    assert.equal(await signIn.finish(stale),false);
+    assert.equal(exchanges,0);
+
+    active=original;
+    const pending=signIn.finish(await start());
+    assert.equal(exchanges,1);
+    active=replacement;
+    exchange.resolve();
+    assert.equal(await pending,false);
+    assert.deepEqual(writes,[]);
+    assert.equal(await signIn.finish(await start()),true);
+    assert.deepEqual(writes,['replacement']);
+  }finally{
+    signIn.close();
+  }
+});
 
 test('authenticated Environment can save a verified sign-in grant, then use the chosen model without an app restart',async()=>{
   const directory=await mkdtemp(join(tmpdir(),'tori-env-sign-in-'));

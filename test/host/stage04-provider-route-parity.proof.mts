@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -12,8 +12,10 @@ import {pathToFileURL} from 'node:url';
 // Safety invariant: each run accepts only the synthetic credential created below.
 // All SDK fetch calls are intercepted before starting either production launcher.
 const [mode, scenario, assets, worker, providerFlag, ...extra] = process.argv.slice(2);
-assert.ok(extra.length === 0 && (providerFlag === undefined || (mode === 'integrated' && providerFlag === '--standard-zai')));
-const standardZai = providerFlag === '--standard-zai';
+assert.ok(extra.length === 0 && (providerFlag === undefined ||
+  (mode === 'integrated' && ['--standard-zai','--owner-catalog'].includes(providerFlag))));
+const ownerCatalog = providerFlag === '--owner-catalog';
+const standardZai = ownerCatalog || providerFlag === '--standard-zai';
 assert.ok(mode === 'one-shot' || mode === 'integrated');
 assert.ok(scenario === 'success' || scenario === 'http-400' || scenario === 'stream-drop' || (mode === 'integrated' && ['build','lifecycle','browser-lifecycle'].includes(scenario)));
 assert.ok(assets && worker && process.platform === 'win32');
@@ -21,6 +23,9 @@ const endpoint = standardZai ? 'https://api.z.ai/api/paas/v4/chat/completions' :
 const routeId = standardZai ? 'mastra-api:zai' : 'mastra-api:zai-coding-plan';
 const model = 'glm-5.3-flash';
 const secret = 'fixture-only-no-real-credential';
+const ordinaryProvider = {routeId: 'mastra-api:groq', model: 'llama-3.3-70b-versatile',
+  endpoint: 'https://api.groq.com/openai/v1/chat/completions', secret: 'fictional-groq-parity-key',
+  reply: 'Ordinary chat used the enabled Groq model.'};
 const syntheticReply = 'A fictional rehearsal note.';
 const chatEntry = {resetDate: '2026-12-14', reset: 'Reviewed a fictional blocking sketch.',
   nextStep: 'Confirm the doorway mark.'};
@@ -42,15 +47,15 @@ let sentAt = 0;
 const calls: Record<string, unknown>[] = [];
 let unmatched = 0;
 
-function streamResponse(drop: boolean, toolCall?: {name:string;args:object}) {
+function streamResponse(drop: boolean, toolCall?: {name:string;args:object}, replyModel=model, reply=syntheticReply) {
   const chunk = (delta: object, finish: string | null) => 'data: ' + JSON.stringify({
-    id: 'chatcmpl-fictional', object: 'chat.completion.chunk', created: 1, model,
+    id: 'chatcmpl-fictional', object: 'chat.completion.chunk', created: 1, model: replyModel,
     choices: [{index: 0, delta, finish_reason: finish}],
   }) + '\n\n';
   const delta = toolCall ? {
     role: 'assistant', tool_calls: [{index: 0, id: 'call-fictional-reset', type: 'function',
       function: {name: toolCall.name, arguments: JSON.stringify(toolCall.args)}}],
-  } : {role: 'assistant', content: syntheticReply};
+  } : {role: 'assistant', content: reply};
   const first = chunk(delta, null);
   const end = chunk({}, toolCall ? 'tool_calls' : 'stop') + 'data: [DONE]\n\n';
   const body = new ReadableStream({
@@ -76,7 +81,18 @@ globalThis.fetch = async (resource, init) => {
       detachedOrigins.add(local.origin);
     if (detachedOrigins.has(local.origin)) return nativeFetch(resource, init);
   }
-  if (url !== endpoint || phase === 'startup') {
+  if (ownerCatalog && phase === 'ordinary-chat' && url === ordinaryProvider.endpoint) {
+    const request = new Request(resource, init);
+    assert.ok(request.headers.get('authorization') === 'Bearer ' + ordinaryProvider.secret, 'Expected the synthetic ordinary provider credential');
+    const body = await request.json();
+    assert.equal(request.method, 'POST');
+    assert.equal(body.model, ordinaryProvider.model);
+    assert.equal(body.stream, true);
+    assert.equal(body.tools?.length ?? 0, 0, 'Ordinary chat must not expose the unsupported Builder or Scene Review tools');
+    calls.push({phase, model: body.model, stream: true, tools: []});
+    return streamResponse(false, undefined, ordinaryProvider.model, ordinaryProvider.reply);
+  }
+  if (url !== endpoint || phase === 'startup' || phase === 'ordinary-chat') {
     unmatched++;
     throw new TypeError('Blocked unmatched fixture request');
   }
@@ -143,9 +159,15 @@ let close = async () => {};
 try {
   if (standardZai) {
     const {openStage02Coordinator} = await import('../../src/host/stage02-preview.ts');
-    await assert.rejects(openStage02Coordinator({directory, vaultKey: new Uint8Array(32),
-      isolatedDevelopmentGlm: 'standard-zai'}), /TORI_STAGE04_STANDARD_ZAI_REVIEW_REQUIRED/);
-    assert.equal(calls.length, 0, 'Standard API startup requires the integrated review directory binding');
+    const input = {directory, vaultKey: new Uint8Array(32)};
+    if (ownerCatalog) {
+      await assert.rejects(openStage02Coordinator({...input, integratedOwnerCatalog: true}),
+        /TORI_STAGE04_OWNER_CATALOG_REVIEW_REQUIRED/);
+    } else {
+      await assert.rejects(openStage02Coordinator({...input, isolatedDevelopmentGlm: 'standard-zai'}),
+        /TORI_STAGE04_STANDARD_ZAI_REVIEW_REQUIRED/);
+    }
+    assert.equal(calls.length, 0, 'The review directory binding is required before provider setup');
   }
   let ready: {origin: string; bootstrap: string; verificationBootstrap?: string};
   let qualification: Awaited<ReturnType<typeof import('../../scripts/preview-stage04-live-glm.mts')['openStage04LiveGlmPreview']>> | undefined;
@@ -160,8 +182,8 @@ try {
     // Evaluate the actual integrated CLI in this process, under the same
     // interceptor and Node environment. It still opens the native local server.
     const oldArgs = process.argv;
-    const launcher = resolve('scripts/review-stage04-windows.mts');
-    process.argv = [process.execPath, launcher, worker, readyFile, ...(standardZai ? [providerFlag!] : [])];
+    const launcher = resolve(ownerCatalog ? 'scripts/launch-tori-windows.mts' : 'scripts/review-stage04-windows.mts');
+    process.argv = [process.execPath, launcher, worker, readyFile, ...(standardZai && !ownerCatalog ? [providerFlag!] : [])];
     let launchError: unknown;
     const running = import(pathToFileURL(launcher).href).catch(error => { launchError = error; });
     close = async () => {
@@ -200,14 +222,33 @@ try {
   }
   const initial = await local(connections);
   assert.deepEqual(initial.connections, []);
-  assert.equal(initial.routes.length, 1);
-  assert.equal(initial.routes[0].id, routeId);
-  assert.deepEqual(initial.routes[0].models.map(({id}: {id:string}) => id), [model]);
-  if (standardZai) {
-    const rejected = await local(connections, {action: 'add', revision: initial.revision,
-      label: 'Fictional unselected route', routeId: 'mastra-api:zai-coding-plan', modelIds: [model], secret}, 400);
-    assert.equal(rejected.error, 'INVALID_SETTINGS');
+  if (ownerCatalog) {
+    const routes = initial.routes.map((r: any) => ({
+      id: r.id, label: r.label ?? null, authorization: r.authorization ?? 'api-key',
+      customEndpoint: !!r.customEndpoint, probesWithModel: !!r.probesWithModel,
+      models: r.models.map((m: any) => ({id: m.id, thinking: m.thinking ?? null})),
+    }));
+    assert.equal(initial.canSignIn, true);
+    assert.equal(routes.length, 317);
+    // Exact normalized Settings projection captured from the accepted owner-local launcher.
+    assert.equal(createHash('sha256').update(JSON.stringify(routes)).digest('hex'),
+      '1622b360fad8baa96bb9797e6aaccc95f20cb4793838807f6c0fd1df428a1e25');
+    for (const [unavailableRoute, modelId] of [['mastra-api:fictional-absent',model], ['chatgpt-plan',model], [routeId,'fictional-unavailable-model']]) {
+      const rejected = await local(connections, {action: 'add', revision: initial.revision,
+        label: 'Fictional unavailable choice', routeId: unavailableRoute, modelIds: [modelId], secret}, 400);
+      assert.equal(rejected.error, 'INVALID_SETTINGS');
+    }
     assert.deepEqual((await local(connections)).connections, []);
+  } else {
+    assert.equal(initial.routes.length, 1);
+    assert.equal(initial.routes[0].id, routeId);
+    assert.deepEqual(initial.routes[0].models.map(({id}: {id:string}) => id), [model]);
+    if (standardZai) {
+      const rejected = await local(connections, {action: 'add', revision: initial.revision,
+        label: 'Fictional unselected route', routeId: 'mastra-api:zai-coding-plan', modelIds: [model], secret}, 400);
+      assert.equal(rejected.error, 'INVALID_SETTINGS');
+      assert.deepEqual((await local(connections)).connections, []);
+    }
   }
   const {view: added} = await local(connections, {action: 'add', revision: initial.revision,
     label: 'Fictional parity connection', routeId, modelIds: [model], secret});
@@ -237,6 +278,33 @@ try {
   const probeMs = Math.round(performance.now() - sentAt);
   assert.equal(check, scenario === 'http-400' ? 'unavailable' : 'passed');
 
+  if (ownerCatalog) {
+    const {view: other} = await local(connections, {action: 'add', revision: selected.revision,
+      label: 'Fictional Groq connection', routeId: ordinaryProvider.routeId, modelIds: [ordinaryProvider.model], secret: ordinaryProvider.secret});
+    const ordinaryId = other.connections.find((connection: any) => connection.routeId === ordinaryProvider.routeId).id;
+    const select = (connectionId: string, modelId: string) => ({connectionId, modelId, modeId: initial.modes[0].id, tools: []});
+    const disabled = await local(connections, {action: 'set-default', revision: other.revision,
+      selection: select(ordinaryId, ordinaryProvider.model)}, 409);
+    assert.equal(disabled.error, 'SELECTION_UNAVAILABLE');
+    const {view: ordinaryEnabled} = await local(connections, {action: 'set-enabled', revision: other.revision, connectionId: ordinaryId, enabled: true});
+    const {view: ordinarySelected} = await local(connections, {action: 'set-default', revision: ordinaryEnabled.revision,
+      selection: select(ordinaryId, ordinaryProvider.model)});
+    assert.equal(ordinarySelected.defaultSelection.modelId, ordinaryProvider.model);
+    const p = (await local(workspace)).nativeConversation.projection;
+    assert.equal(p.canSend, true);
+    phase = 'ordinary-chat';
+    await local(workspace, {action: 'native-conversation', actionId: 'tori.conversation.send', release: p.release,
+      sessionId: p.sessionId, projectionRevision: p.revision, requestId: randomUUID(), text: 'Send an ordinary reply for the Groq fixture.'});
+    const settled = await until(async () => {
+      const view = await local(workspace);
+      if (view.run?.phase && view.run.phase !== 'running') return view;
+    }, 'ordinary catalog provider');
+    assert.equal(settled.run.phase, 'completed');
+    assert.ok(settled.messages.some(({role,text}: any) => role === 'assistant' && text === ordinaryProvider.reply));
+    assert.equal(settled.run.tools.length, 0);
+    await local(connections, {action: 'set-default', revision: ordinarySelected.revision, selection: select(connectionId,model)});
+  }
+
   if (scenario === 'browser-lifecycle') {
     const chromium = process.env.TORI_BUILDER_PROOF_CHROMIUM;
     assert.ok(chromium && ready.verificationBootstrap);
@@ -244,12 +312,13 @@ try {
     phase = 'chat';
     sentAt = performance.now();
     const browser = spawn('python', ['test/host/stage04-integrated-lifecycle.py'], {stdio: ['pipe','inherit','inherit']});
-    browser.stdin.end(JSON.stringify({bootstrap: ready.verificationBootstrap, chromium}));
+    browser.stdin.end(JSON.stringify({bootstrap: ready.verificationBootstrap, chromium,
+      ...(ownerCatalog?{providerLabels:initial.routes.filter((r:any)=>r.authorization!=='sign-in').map((r:any)=>r.label??r.id)}:{})}));
     await new Promise<void>((resolve, reject) => {
       browser.once('error', reject);
       browser.once('exit', code => code === 0 ? resolve() : reject(Error('Integrated browser lifecycle failed')));
     });
-    assert.deepEqual(calls.map(call => call.phase), ['connection-check','chat','chat','record-chat','record-chat']);
+    assert.deepEqual(calls.map(call => call.phase), ['connection-check',...(ownerCatalog?['ordinary-chat']:[]),'chat','chat','record-chat','record-chat']);
     assert.equal(unmatched, 0);
   } else {
     const armed = qualification && await qualification.arm({
@@ -409,17 +478,18 @@ try {
     if (successful) assert.ok(replyPreserved);
     assert.equal(view.run.tools.length, buildsCandidate ? 1 : 0);
     assert.equal(unmatched, 0);
-    const expectedPhases = ['connection-check','chat'];
+    const expectedPhases = ['connection-check',...(ownerCatalog?['ordinary-chat']:[]),'chat'];
     if (buildsCandidate) expectedPhases.push('chat');
     if (scenario === 'lifecycle') expectedPhases.push('record-chat','record-chat');
     assert.deepEqual(calls.map(call => call.phase), expectedPhases);
     assert.deepEqual(calls[0]!.keys, ['messages', 'model']);
     assert.deepEqual(calls[0]!.tools, []);
     assert.equal(calls[0]!.stream, false);
-    assert.deepEqual(calls[1]!.keys, ['messages', 'model', 'stream', 'tool_choice', 'tools']);
-    assert.deepEqual(calls[1]!.options, {tool_choice: 'auto'});
-    assert.equal(calls[1]!.stream, true);
-    const exposedNames = (calls[1]!.tools as {name:string}[]).map(tool => tool.name);
+    const chatCall = calls[ownerCatalog?2:1]!;
+    assert.deepEqual(chatCall.keys, ['messages', 'model', 'stream', 'tool_choice', 'tools']);
+    assert.deepEqual(chatCall.options, {tool_choice: 'auto'});
+    assert.equal(chatCall.stream, true);
+    const exposedNames = (chatCall.tools as {name:string}[]).map(tool => tool.name);
     assert.deepEqual(exposedNames, mode === 'integrated' ? [builderTool, sceneTool] : [builderTool]);
     const environment = Object.fromEntries([
       'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_USE_ENV_PROXY',
