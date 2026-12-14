@@ -29,6 +29,8 @@ The final cumulative Windows review uses VICT’s native governed skill lane. It
 
 The requested live Daily Reset walkthrough passed on executable `a22963d` in the Codex in-app browser. The two turns used the owner's saved Z.AI Coding Plan `glm-5.3-flash` connection. Ordinary chat had zero tool events. Build loaded the exact installed skill revision, staged a receipt-backed candidate and opened the same fictional Try entry after reload. Owner acceptance and installation remain separate decisions. [Draft PR #12](https://github.com/radz2291/VICT-TORI-Agent/pull/12) · [Live qualification](docs/evidence/04/native-builder-skill-live.md)
 
+The Stage 4 Film Practice Log live gate passed on the same cumulative MyTingkap executable `a22963d`. On the saved GLM route, one ordinary Build loaded the installed native skill and completed its first Prepare, then the stock Try form saved and reloaded a fictional entry. The reported validation excerpt matched the old PR #11 turn. Controlled reruns on PR #12 verified actionable field-name feedback before any staging and a successful corrected brief. The Healer recovery and full independent lifecycle on the latest exact Windows build are separate open verification lanes. Owner acceptance remains open. [Live Film Practice Log and remaining gates](docs/evidence/04/live-film-practice-log-pr12.md)
+
 ## Verified baseline
 
 - The [complete accepted investigation](docs/architecture/MASTRA-VICT-INVESTIGATION.md) is preserved. Its seven installed synthetic probes passed again against eight matching VICT package archives.
