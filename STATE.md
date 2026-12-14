@@ -7,6 +7,9 @@ The accepted Stage 00 architecture and original six amendments are recorded in [
 
 ## Stage 04 · Cumulative live qualification passed
 
+**Owner review revisions recorded · 14 December 2026 MYT.** The focused live result still stands for its executable; Stage 04 closure is not complete. The owner reported cumulative UI, reasoning and streaming regressions. The spec now requires merged Stages 0–3 parity, readable chat and approval controls, AI call display without framework lifecycle rows, separate fail-closed Tools and Skills, and final Windows Healer plus independent review. Candidate replacement stays deferred. [Revision requirements and acceptance](docs/stages/04-film-practice-log.md#cumulative-review-revisions--14-december-2026-myt). Spec only; no executable, installation, merge or deployment change.
+
+
 The corrected Film Practice Log launcher passed one native Windows walkthrough in the Codex in-app browser. Live GLM built the candidate in ordinary chat. The same tab opened Preview and Try form, saved a fictional entry, and reopened the same trial after reload. The broker returned the same record and receipt. The selected live release remained at occurrence 1 and kept zero practice records. All 29 scoped Stage 1–3 regressions passed. [Closeout and exact receipts](docs/evidence/04/mytingkap-closeout.md).
 
 The candidate is ready for integration review in [draft PR #7](https://github.com/radz2291/VICT-TORI-Agent/pull/7). Owner acceptance of the generated candidate and authorization to merge or deploy remain open. The [earlier Windows evidence](docs/evidence/04/mytingkap-live-glm.md) preserves the first live Build, separate detached save and callback correction.
