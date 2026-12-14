@@ -42,6 +42,14 @@ Foundry instruments, Healer and prior-stage regressions in the independent
 exact-build closeout. Owner acceptance remains open.
 [Qualification and draft order](docs/evidence/04/stage04-review-readiness.md)
 
+**Exact Windows closeout and handoff.** The six Foundry instruments have
+receipts on the corrected runtime. The cumulative browser lifecycle, Scene
+Review toggle and all three guarded Delete cases passed. The full owner app
+is open on MyTingkap with 317 catalog choices and matching model lists.
+An older guarded Stage 2 restart fixture remains held for its final
+post-upgrade remount. Independent closeout and owner acceptance remain open.
+[Exact closeout matrix](docs/evidence/04/exact-windows-closeout-matrix.md)
+
 ### Earlier cumulative review checkpoint
 
 **Guarded archive and streaming follow-up · 14 December 2026 MYT.** The coalesced projection candidate is `d9e8b60d7a7897d9e46f9dbadeb5037b283b166c`. Controlled Windows timing preserved every streamed publication with half the projection reads. Coding Plan with SDK tools remains outside the approved Thinking display path. The guarded archive composition passed named confirmation and sibling preservation. Native physical erasure remains held. The earlier live result applies to `a22963d`. The fresh exact-build Film Practice Log and owner acceptance remain open. [Archive and Healer evidence](docs/evidence/04/guarded-cumulative-follow-up.md) · [Windows cadence](docs/evidence/04/guarded-cumulative-host-spans.md) · [Thinking boundary](docs/evidence/04/coding-plan-tool-thinking-boundary.md)
