@@ -19,9 +19,13 @@ Film Practice Log Preview and a fictional Try save/reload. The catalogue and
 guarded Delete checks passed. A Windows account fixture exposing only GPT-6.1
 Sol could chat, and the Builder entry refused without dispatch or model switch.
 The mounted Foundry source map, briefing and trace matched the selected release.
-Exact-package live review with eligible owner consent and owner acceptance
-remain open. Direct Coding Plan live testing remains held.
-[Stage 04 evidence](docs/evidence/04/chatgpt-plan-builder.md)
+The exact live GPT-6.2 Sol turn reached the installed Builder skill and
+displayed a Thinking summary. Both Prepare attempts rejected null optional
+roles before approval. No candidate was staged and selection stayed at
+occurrence 2. Exact-build live completion and owner acceptance remain open.
+Direct Coding Plan live testing remains held.
+[Live evidence](docs/evidence/04/live-chatgpt-plan-film-practice-log.md) ·
+[Controlled Stage 04 evidence](docs/evidence/04/chatgpt-plan-builder.md)
 
 ### Earlier cumulative review checkpoint
 

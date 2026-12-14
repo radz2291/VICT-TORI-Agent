@@ -140,3 +140,14 @@ The owner reported missing provider and setup options in the single-provider lau
 ## Guarded Windows archive recovery · 14 December 2026 MYT
 
 **Controlled Windows archive and Builder gates passed.** The guarded store uses the pinned Mastra option to disable memory mapping on Windows, so the existing in-place SQLite VACUUM completes physical compaction. The VICT owner command stayed pending until the cold checkpoint, exact closed image, and recovery receipts passed. Independent desktop/narrow verification retained the release and sibling, preserved the file identity and permissions, and removed the target markers. A second process recovered a deliberately interrupted compaction, and a separate browser proof passed after selecting the fictional generated Daily Reset extension. Live Film Practice Log and owner review remain open. [Native proof](../evidence/04/guarded-cumulative-follow-up.md)
+
+## ChatGPT Plan Film Practice Log review · 14 December 2026 MYT
+
+**HELD for the exact live gate on draft PR #13.** Runtime
+`e0740aeb2a01d180fe33bd8987fa65b7e4fb4813` used the approved GPT-6.2 Sol
+connection in a fresh native Windows chat. It loaded the current Builder
+skill and displayed a Thinking summary. Both Prepare calls supplied null
+for optional roles and were rejected before approval or staging.
+Omitting only those keys from the same fictional inputs passed offline.
+There is no candidate to preview or save on this run. The serving release
+stayed at occurrence 2. [Exact live evidence and parser check](../evidence/04/live-chatgpt-plan-film-practice-log.md)
