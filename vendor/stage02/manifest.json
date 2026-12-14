@@ -98,7 +98,7 @@
       "version": "0.4.0-rc.1",
       "archive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-chatgpt-plan-builder.tgz",
       "baseIntegrity": "sha512-7DspLBAT70db/jnwRGMQblS14J9EZz+D9jvNu63Dh/qQuiW+KkvJZp+CjwjX44a7pkv5e+4q/dhFBTGk3I+FyQ==",
-      "integrity": "sha512-1mFcFFzAISy5vElUEa1U+G6tMFBYFbsHPjfmkXTn3lv2QWCF997wdGsqIOPG5/GBx0NND6lRXUxyThPzQgbM0g==",
+      "integrity": "sha512-qHHlBmNuAygejuell0kZzzdYhqphq1qghnuvaxpDgMSJBk+MruZBGtPTSp32QmDeOWe+tSMNvH73WmrH+nBtMw==",
       "changes": [
         "package/dist/adapter.d.ts",
         "package/dist/adapter.js",

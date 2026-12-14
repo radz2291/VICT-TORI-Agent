@@ -17,10 +17,12 @@ const [assets, worker, scenario, ...extra] = process.argv.slice(2);
 const chromium = process.env.TORI_BUILDER_PROOF_CHROMIUM;
 const unsupportedModel = scenario === '--unsupported-model' ? 'gpt-6.1-sol' : undefined;
 const disconnectDuringBuild = scenario === '--disconnect-during-build';
+const invalidBuilderInput = scenario === '--invalid-builder-input';
+const unknownAction = scenario === '--unknown-action';
 let disconnectFixture: (()=>Promise<void>)|undefined;
 assert.ok(process.platform === 'win32' && assets && worker && chromium && existsSync(chromium) && !extra.length &&
-  (scenario === undefined || unsupportedModel || disconnectDuringBuild),
-  'Pass <browser-build> <Windows worker> [--unsupported-model|--disconnect-during-build] and TORI_BUILDER_PROOF_CHROMIUM on Windows.');
+  (scenario === undefined || unsupportedModel || disconnectDuringBuild || invalidBuilderInput || unknownAction),
+  'Pass <browser-build> <Windows worker> [--unsupported-model|--disconnect-during-build|--invalid-builder-input|--unknown-action] and TORI_BUILDER_PROOF_CHROMIUM on Windows.');
 
 const model = stage04ChatGptPlan.modelId;
 const route = stage04ChatGptPlan.routeId;
@@ -28,6 +30,7 @@ const syntheticGrant = 'fixture-only-chatgpt-builder-token';
 const endpoint = 'https://api.openai.com/v1/responses';
 const buildPrompt = 'Build a Film Practice Log for my fictional rehearsal, with a date, what I practiced, what worked and why, a next experiment, and an optional HTTPS source link. Show me a preview first.';
 const buildReply = 'The fictional Film Practice Log is ready to preview.';
+const rejectedReply = 'The fictional Builder inputs were rejected.';
 const ordinaryPrompt = 'Say one short line about the fictional lantern.';
 const followUpPrompt = 'Say one short line about the fictional lantern in the same conversation.';
 const followUpReply = 'The lantern stays by the fictional doorway.';
@@ -46,11 +49,19 @@ const filmPractice = {
     {name: 'sourceLink', label: 'Source link', codec: 'https', required: false},
   ],
 };
+// The live Responses turn represented three omitted optional field roles as null.
+const filmPracticeOnWire={...filmPractice,fields:filmPractice.fields.map(field=>({role:null,...field}))};
+const invalidRequired={...filmPracticeOnWire,fields:filmPracticeOnWire.fields.map((field,index)=>
+  index===1?{...field,required:null}:field)};
+const invalidRole={...filmPracticeOnWire,fields:filmPracticeOnWire.fields.map((field,index)=>
+  index===1?{...field,role:'unregistered-role'}:field)};
 const steps = [
   {name: 'search_skills', args: {query: 'workspace log Film Practice Log'}},
   {name: 'load_skill', args: {skillName}},
   {name: 'skill_read', args: {skillName, path: 'workflow.md'}},
-  {name: 'tori_builder_prepare', args: filmPractice},
+  ...(invalidBuilderInput
+    ? [invalidRequired,invalidRole].map(args=>({name:'tori_builder_prepare',args}))
+    : [{name:'tori_builder_prepare',args:filmPracticeOnWire}]),
 ];
 const pin = (index: number) => ({id: 'fc_fixture_' + index, call_id: 'call_fixture_' + index});
 const fetchLocal = globalThis.fetch;
@@ -61,7 +72,7 @@ let accountCatalogReads = 0;
 let wireFailure: string | undefined;
 let skillRevision: string | undefined;
 
-function providerFrames(index: number, call?: typeof steps[number], reply?: string) {
+function providerFrames(index: number, call?: {name:string;args:object}, reply?: string) {
   const output: object[] = [];
   const response = {id: 'resp_fixture_' + index, model: unsupportedModel ?? model, created_at: 1};
   const frames: object[] = [{type: 'response.created', response}];
@@ -105,7 +116,10 @@ function providerFrames(index: number, call?: typeof steps[number], reply?: stri
 
 type WireItem = {type?: string; role?: string; id?: string; call_id?: string; namespace?: string;
   name?: string; arguments?: string; output?: unknown; encrypted_content?: string; content?: unknown};
-type WireTool = {type?: string; name?: string; tools?: WireTool[]};
+type WireTool = {type?: string; name?: string; strict?:boolean; tools?: WireTool[];
+  parameters?: {properties:{fields:{items:{required:string[]; 'x-optional':string[]; properties:{
+    name:{description:string};role:{anyOf:readonly unknown[]};required:{type:string};
+  }}}}}};
 async function runProvider(request: Request) {
   assert.ok(request.url === endpoint && request.method === 'POST', 'Blocked any nonfixture provider endpoint');
   assert.ok(request.headers.get('authorization') === 'Bearer ' + syntheticGrant, 'Expected the synthetic plan grant');
@@ -143,7 +157,7 @@ async function runProvider(request: Request) {
     assert.equal(outputs.length, 0);
     assert.ok(!input.includes(opaqueCanary) && !input.includes('call_fixture_'));
     assert.ok(!input.includes(skillInstructions) && !input.includes(skillReference), 'No skill context on the later turn');
-    assert.ok(input.includes(buildReply), 'Later user turn must preserve the public previous reply');
+    assert.ok(input.includes(invalidBuilderInput?rejectedReply:buildReply), 'Later user turn must preserve the public previous reply');
   } else {
     const onlyNamespace = body.tools?.[0];
     assert.equal(body.tools?.length, 1, 'Builder must send one governed namespace');
@@ -153,6 +167,23 @@ async function runProvider(request: Request) {
       assert.ok(onlyNamespace.tools?.some(tool => tool.type === 'function' && tool.name === step.name));
     }
     if (stepIndex >= 2) assert.ok(onlyNamespace.tools?.some(tool => tool.name === 'skill_read'));
+    const prepare=onlyNamespace.tools?.find(tool=>tool.name==='tori_builder_prepare');
+    assert.equal(prepare?.strict,false);
+    const field=prepare.parameters?.properties.fields.items;
+    // The installed SDK applies the strict-compatible projection even when the wire flag is false.
+    assert.ok(field?.required.includes('role'));
+    assert.deepEqual(field['x-optional'],['role']);
+    assert.ok(field.properties.role.anyOf.some(branch=>JSON.stringify(branch)==='{"type":"null"}'));
+    assert.ok(field.properties.role.anyOf.some(branch=>JSON.stringify(branch).includes('"enum":["group-date","next-step"]')));
+    assert.equal(field.properties.required.type,'boolean');
+    assert.ok(field.properties.name.description.includes('^[a-z][a-zA-Z0-9]*$'));
+    if (unknownAction) {
+      const name='tori_unregistered_fixture_action';
+      assert.equal(stepIndex,0);
+      assert.ok(!onlyNamespace.tools?.some(tool=>tool.name===name));
+      requests.push({turn:'build',priorToolResults:0,continuedOpaque:false});
+      return providerFrames(stepIndex,{name,args:{}});
+    }
     assert.equal(earlierCalls.length, stepIndex);
     assert.equal(outputs.length, stepIndex);
     for (let i = 0; i < stepIndex; ++i) {
@@ -179,11 +210,14 @@ async function runProvider(request: Request) {
       const readResult = outputs[2]?.output;
       assert.deepEqual(typeof readResult === 'string' ? JSON.parse(readResult) : readResult, {read: true});
     }
-    if (stepIndex === 4) assert.ok(JSON.stringify(outputs[3]?.output).includes('candidateId'), 'Builder returned a real candidate');
+    if (stepIndex>=4) {
+      if (invalidBuilderInput) assert.ok(JSON.stringify(outputs.at(-1)?.output).includes('vict-contract-rejected'));
+      else assert.ok(JSON.stringify(outputs[3]?.output).includes('candidateId'), 'Builder returned a real candidate');
+    }
   }
   requests.push({turn: isFollowUp ? 'follow-up' : 'build', priorToolResults: outputs.length, continuedOpaque: retainedOpaque.length === 1});
   if(disconnectDuringBuild)await disconnectFixture!();
-  return providerFrames(stepIndex, steps[stepIndex], isFollowUp ? followUpReply : buildReply);
+  return providerFrames(stepIndex, steps[stepIndex], isFollowUp ? followUpReply : invalidBuilderInput ? rejectedReply : buildReply);
 }
 
 globalThis.fetch = async (input, init) => {
@@ -276,7 +310,7 @@ async function browserProof(input: object, bootstrap: string) {
   child.stdout.setEncoding('utf8').on('data', data => {output += data;});
   child.stderr.setEncoding('utf8').on('data', data => {diagnostics += data;});
   child.stdin.end(JSON.stringify({bootstrap, chromium, buildPrompt, buildReply, followUpPrompt, followUpReply,
-    summaryText, opaqueCanary, ordinaryPrompt, ...input}));
+    summaryText, opaqueCanary, ordinaryPrompt, rejectedReply, ...input}));
   const exit = await new Promise<number | null>((done, failed) => {
     child.once('error', failed);
     child.once('close', done);
@@ -347,10 +381,10 @@ try {
     const disabled=await configure({action:'set-enabled',revision:selected.revision,connectionId,enabled:false});
     assert.equal(disabled.connections[0]!.enabled,false);
   };
-  const browser = await browserProof({origin: server.origin, unsupportedModel, disconnectDuringBuild,
+  const browser = await browserProof({origin: server.origin, unsupportedModel, disconnectDuringBuild, invalidBuilderInput, unknownAction,
     apiKeyRoutes: initial.routes.filter(r => r.authorization !== 'sign-in').length}, server.issueBootstrapUrl());
   assert.equal(wireFailure, undefined);
-  assert.equal(requests.length, unsupportedModel || disconnectDuringBuild ? 1 : steps.length + 2);
+  assert.equal(requests.length, unsupportedModel || disconnectDuringBuild || unknownAction ? 1 : steps.length + (invalidBuilderInput?1:2));
   assert.equal(accountCatalogReads, unsupportedModel ? 1 : 0);
   if (unsupportedModel) {
     assert.equal(requests[0]?.turn, 'ordinary');
@@ -358,11 +392,19 @@ try {
     assert.equal(after.revision, selected.revision, 'The Builder path must not switch model or rewrite Settings');
     assert.deepEqual(after.connections[0]?.modelIds, [unsupportedModel]);
   }
-  const candidate = unsupportedModel || disconnectDuringBuild ? undefined : proveCandidateReceipt(directory);
-  if (disconnectDuringBuild || unsupportedModel) {
+  const candidate = unsupportedModel || disconnectDuringBuild || invalidBuilderInput || unknownAction ? undefined : proveCandidateReceipt(directory);
+  if (disconnectDuringBuild || unsupportedModel || invalidBuilderInput || unknownAction) {
     const staging=new DatabaseSync(join(directory,'stage04-staging.sqlite'),{readOnly:true});
     try{assert.equal(staging.prepare('SELECT count(*) AS count FROM tori_build_staging_v1').get()?.count,0);}
     finally{staging.close();}
+    if (invalidBuilderInput || unknownAction) {
+      const control=new DatabaseSync(join(directory,'switch-control.sqlite'),{readOnly:true});
+      try {
+        assert.equal(control.prepare("SELECT count(*) AS count FROM vict_agent_approval WHERE tool_name='tori_builder_prepare'").get()?.count,0);
+        assert.equal(control.prepare("SELECT count(*) AS count FROM vict_agent_stream_event WHERE kind='tool.failed' AND json_extract(payload,'$.toolName')='tori_builder_prepare'").get()?.count,unknownAction?0:2);
+        if (unknownAction) assert.equal(control.prepare("SELECT count(*) AS count FROM vict_agent_tool_invocation").get()?.count,0);
+      } finally { control.close(); }
+    }
   }
   assert.deepEqual(readServingSelection(directory), initialSelection);
   console.log(JSON.stringify({browser, candidate, skillRevision, requests, servingSelectionUnchanged: true, settingsCapabilities: expectedCapabilities, accountCatalogReads, packageSetDigest}));

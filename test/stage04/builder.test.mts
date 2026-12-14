@@ -11,10 +11,10 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER} from '@victframework/mastra';
 import {createSqliteAgentControlStores} from '@victframework/store-sqlite';
 import {startStage02Preview} from '../../src/host/stage02-preview.ts';
-import {openBuilder,actionId,extensionId} from '../../extensions/builder/adapter.ts';
+import {briefContract,openBuilder,actionId,extensionId} from '../../extensions/builder/adapter.ts';
 import {CandidateStaging,materializeCandidate,runNativeAuthor} from '../../src/stage04/builder/staging.mjs';
 import {createDeclarativeExtension} from '../../src/stage04/builder/generated-adapter.ts';
-import {names} from '../../src/stage04/builder/author.mjs';
+import {names,parseBrief} from '../../src/stage04/builder/author.mjs';
 import {canonical} from '../../src/stage04/worker/program.mjs';
 import {type SyntheticChatWriteOperator} from '../../src/host/stage04-chat-write.ts';
 import {readWindowsWorkerPolicy} from '../../src/stage04/worker/windows-helper/policy.mjs';
@@ -55,6 +55,18 @@ async function apiPort(app:Preview){
     const found=await response.json();assert.equal(response.status,expected,JSON.stringify(found));return found;
   }};
 }
+test('Builder contract requires omission outside the provider transport decode',()=>{
+  const withNullRoles={...brief,fields:brief.fields.map(field=>({role:null,...field}))};
+  assert.deepEqual(briefContract.parse(brief),{ok:true,value:brief});
+  assert.equal(briefContract.parse(withNullRoles).ok,false);
+  assert.throws(()=>parseBrief(withNullRoles),/BUILDER_BRIEF_INVALID/);
+  for(const patch of [{required:null},{name:null},{codec:null},{role:'unregistered-role'},{authority:null}]){
+    const badField={...brief.fields[1],...patch};
+    assert.equal(briefContract.parse({...brief,fields:[brief.fields[0],badField]}).ok,false);
+  }
+  assert.equal(briefContract.parse({...brief,action:'extension.install'}).ok,false);
+});
+
 test('native Playbook and Scaffold author different real modules for different briefs',async()=>{
   const req={value:brief,candidateId:'a'.repeat(32),base:{release:'fixture',occurrence:1},packageSetDigest};
   const p=await runNativeAuthor(req,authorPolicy);

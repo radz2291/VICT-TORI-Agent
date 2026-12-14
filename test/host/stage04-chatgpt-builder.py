@@ -81,13 +81,25 @@ with sync_playwright() as playwright:
 
     inspect_catalog(page)
     send(page, fixture["buildPrompt"])
-    if fixture.get("disconnectDuringBuild"):
+    if fixture.get("disconnectDuringBuild") or fixture.get("unknownAction"):
         expect(page.get_by_role("status").get_by_text("Response failed", exact=True)).to_be_visible(timeout=30_000)
         expect(button(page, "Preview " + title)).to_have_count(0)
+        if fixture.get("unknownAction"):
+            expect(page.get_by_role("region", name="Extension Builder approval", exact=True)).to_have_count(0)
+            print(json.dumps({"unknownActionRefused": True, "approvalShown": False}))
+        else:
+            print(json.dumps({"disconnectedWhileRunning": True, "continuationFailed": True}))
         browser.close()
-        print(json.dumps({"disconnectedWhileRunning": True, "continuationFailed": True}))
         sys.exit(0)
     approval = page.get_by_role("region", name="Extension Builder approval", exact=True)
+    if fixture.get("invalidBuilderInput"):
+        feed = page.get_by_test_id("conversation-feed")
+        expect(feed.get_by_text(fixture["rejectedReply"], exact=True)).to_be_visible(timeout=50_000)
+        expect(approval).to_have_count(0)
+        expect(button(page, "Preview " + title)).to_have_count(0)
+        browser.close()
+        print(json.dumps({"requiredNullAndUnknownRoleRefused": True, "approvalShown": False}))
+        sys.exit(0)
     expect(approval).to_be_visible(timeout=40_000)
     expect(button(nav, title)).to_have_count(0)
     button(approval, "Prepare candidate").press("Enter")

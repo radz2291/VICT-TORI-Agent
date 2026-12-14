@@ -1,13 +1,13 @@
 {
   "sourceRepository": "https://github.com/radz2291/vict-02",
-  "sourceCommit": "18ed281238d33f9114b9255478b9d0ac2ff7a866",
+  "sourceCommit": "27bba9efb3ed0a8d9f63b414e9904c40a029d94a",
   "providerCapabilitiesSourceCommit": "7577b07491326ce1582ed04c865b28637f624fbc",
   "foundryBase": "4bfac02691539cb9f02aef3b7753a1030e99b2cf",
   "baseArchive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-governed-skills-windows-archive.tgz",
   "baseIntegrity": "sha512-jpHWaqZ59CrDeVrjPIiSd4KEquZHIWkdLZjyxfuyXw3fD3kUO3RVzHyDyIUFuaam1U45AerjWRL9NnZHH7XqkQ==",
   "archive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-chatgpt-plan-builder.tgz",
-  "integrity": "sha512-1mFcFFzAISy5vElUEa1U+G6tMFBYFbsHPjfmkXTn3lv2QWCF997wdGsqIOPG5/GBx0NND6lRXUxyThPzQgbM0g==",
-  "sha256": "868d66a9277f69dba80aa856488dad181ec2e73382665b26852148ca57c6892e",
+  "integrity": "sha512-qHHlBmNuAygejuell0kZzzdYhqphq1qghnuvaxpDgMSJBk+MruZBGtPTSp32QmDeOWe+tSMNvH73WmrH+nBtMw==",
+  "sha256": "dbff4cf35415541621efc0d502e20c79188b54cf6f8f97cc31c984fd90be4ac4",
   "changes": [
     "package/dist/chatgpt-plan-text-model.d.ts",
     "package/dist/chatgpt-plan-text-model.js",
