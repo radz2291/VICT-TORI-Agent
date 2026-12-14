@@ -1392,7 +1392,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               invoke:(...args)=>proposalLease.run(qualification!,()=>capabilityBridge.invoke(...args)),
             }:capabilityBridge;
             const registeredSkills=cumulativeCatalog ? extensionChatTools.filter(({tool,ref})=>
-              tool.runtimeSkill&&binding.allowedTools.some(allowed=>
+              tool.runtimeSkill&&tool.admissionEpoch&&binding.allowedTools.some(allowed=>
                 allowed.capabilityId===ref.capabilityId&&allowed.capabilityRevision===ref.capabilityRevision)) : [];
             const governedSkills:GovernedSkillPolicy|undefined=registeredSkills.length ? {
               workspaceId:session.workspaceId,
@@ -1414,10 +1414,14 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
                     if(turn.threadId!==scope.threadId||turn.status!=='running'||
                       turn.admission?.activationVersion!==scope.activationVersion||
                       turn.admission.agentProfileVersion!==scope.agentProfileVersion)return false;
-                    const choice=await readSelection(actor,session,binding.selectionId);
+                    const choice=await readSelection(actor,active,binding.selectionId);
                     if(choice?.policyRevision!==binding.policyRevision||choice.settingsRevision!==binding.settingsRevision)return false;
-                    const eligible=await eligibleChatTools(session,configured.route);
-                    return skills.every(pinned=>eligible.some(item=>item.tool===pinned.tool&&item.epoch===pinned.epoch));
+                    const eligible=await eligibleChatTools(active,configured.route);
+                    const current=authorizedSession(actor,scope.threadId);
+                    return !closed&&current?.id===active.id&&current.workspaceId===scope.workspaceId&&
+                      current.profileId===active.profileId&&skills.every(pinned=>
+                        pinned.tool.admissionEpoch?.()===pinned.epoch&&
+                        eligible.some(item=>item.tool===pinned.tool&&item.epoch===pinned.epoch));
                   },
                 };
                 return await grant.stillCurrent()?grant:undefined;
