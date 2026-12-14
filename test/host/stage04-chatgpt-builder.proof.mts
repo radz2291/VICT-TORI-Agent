@@ -15,9 +15,11 @@ import {readWindowsWorkerPolicy} from '../../src/stage04/worker/windows-helper/p
 const [assets, worker, scenario, ...extra] = process.argv.slice(2);
 const chromium = process.env.TORI_BUILDER_PROOF_CHROMIUM;
 const unsupportedModel = scenario === '--unsupported-model' ? 'gpt-6.1-sol' : undefined;
+const disconnectDuringBuild = scenario === '--disconnect-during-build';
+let disconnectFixture: (()=>Promise<void>)|undefined;
 assert.ok(process.platform === 'win32' && assets && worker && chromium && existsSync(chromium) && !extra.length &&
-  (scenario === undefined || unsupportedModel),
-  'Pass <browser-build> <Windows worker> [--unsupported-model] and TORI_BUILDER_PROOF_CHROMIUM on Windows.');
+  (scenario === undefined || unsupportedModel || disconnectDuringBuild),
+  'Pass <browser-build> <Windows worker> [--unsupported-model|--disconnect-during-build] and TORI_BUILDER_PROOF_CHROMIUM on Windows.');
 
 const model = stage04ChatGptPlan.modelId;
 const route = stage04ChatGptPlan.routeId;
@@ -115,6 +117,7 @@ async function runProvider(request: Request) {
   assert.ok(Array.isArray(body.input), 'Expected public Responses input array');
 
   const stepIndex = requests.length;
+  assert.ok(!disconnectDuringBuild || stepIndex===0, 'A disabled connection attempted a continuation');
   const isFollowUp = stepIndex === steps.length + 1;
   assert.ok(stepIndex <= steps.length + 1, 'Unexpected additional model request');
   const input = JSON.stringify(body.input);
@@ -168,6 +171,7 @@ async function runProvider(request: Request) {
     if (stepIndex === 4) assert.ok(JSON.stringify(outputs[3]?.output).includes('candidateId'), 'Builder returned a real candidate');
   }
   requests.push({turn: isFollowUp ? 'follow-up' : 'build', priorToolResults: outputs.length, continuedOpaque: retainedOpaque.length === 1});
+  if(disconnectDuringBuild)await disconnectFixture!();
   return providerFrames(stepIndex, steps[stepIndex], isFollowUp ? followUpReply : buildReply);
 }
 
@@ -295,13 +299,22 @@ try {
     return (await response.json()).view;
   };
   const enabled = await configure({action: 'set-enabled', revision: added.revision, connectionId, enabled: true});
-  await configure({action: 'set-default', revision: enabled.revision,
+  const selected = await configure({action: 'set-default', revision: enabled.revision,
     selection: {connectionId, modelId: unsupportedModel ?? model, modeId: initial.modes[0]!.id, tools: []}});
-  const browser = await browserProof({origin: server.origin, unsupportedModel,
+  disconnectFixture = async()=>{
+    const disabled=await configure({action:'set-enabled',revision:selected.revision,connectionId,enabled:false});
+    assert.equal(disabled.connections[0]!.enabled,false);
+  };
+  const browser = await browserProof({origin: server.origin, unsupportedModel, disconnectDuringBuild,
     apiKeyRoutes: initial.routes.filter(r => r.authorization !== 'sign-in').length}, server.issueBootstrapUrl());
   assert.equal(wireFailure, undefined);
-  assert.equal(requests.length, unsupportedModel ? 0 : steps.length + 2);
-  const candidate = unsupportedModel ? undefined : proveCandidateReceipt(directory);
+  assert.equal(requests.length, unsupportedModel ? 0 : disconnectDuringBuild ? 1 : steps.length + 2);
+  const candidate = unsupportedModel || disconnectDuringBuild ? undefined : proveCandidateReceipt(directory);
+  if(disconnectDuringBuild){
+    const staging=new DatabaseSync(join(directory,'stage04-staging.sqlite'),{readOnly:true});
+    try{assert.equal(staging.prepare('SELECT count(*) AS count FROM tori_build_staging_v1').get()?.count,0);}
+    finally{staging.close();}
+  }
   assert.deepEqual(readServingSelection(directory), initialSelection);
   console.log(JSON.stringify({browser, candidate, skillRevision, requests, servingSelectionUnchanged: true, packageSetDigest}));
 } catch (error) {

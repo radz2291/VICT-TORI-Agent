@@ -30,6 +30,7 @@ export function createChatGptPlanProvider(options:Readonly<{
   request?:typeof fetch;
   auth?:Pick<ReturnType<typeof createChatGptPlanAuth>,'start'>;
   createModel?:typeof createMastraChatGPTPlanTextModel;
+  requireTurnAuthorization?:boolean;
 }>={}){
   const now=options.now??Date.now;
   const request=options.request??globalThis.fetch;
@@ -73,10 +74,12 @@ export function createChatGptPlanProvider(options:Readonly<{
           return eligibleModels(body?.models).some(id=>id===modelId)?'passed' as const:'unsupported' as const;
         }catch{return 'unavailable' as const;}
       },
-      prepare(modelId:string,secret:string){
+      prepare(modelId:string,secret:string,_pin?:unknown,_endpoint?:string,authorizes?:()=>Promise<boolean>){
         const grant=unpack(secret,modelId,now);
-        if(!grant)throw new Error('TORI_PLAN_CONSENT_EXPIRED_OR_UNAVAILABLE');
+        if(!grant||(options.requireTurnAuthorization&&!authorizes))throw new Error('TORI_PLAN_CONSENT_EXPIRED_OR_UNAVAILABLE');
         return factory({modelId,async resolveAccessToken(signal){
+          signal?.throwIfAborted();
+          if(authorizes&&!await authorizes())throw new Error('TORI_PLAN_CONSENT_EXPIRED_OR_UNAVAILABLE');
           signal?.throwIfAborted();
           if(grant.expiresAt<=now()+5000)throw new Error('TORI_PLAN_CONSENT_EXPIRED_OR_UNAVAILABLE');
           return grant.token;

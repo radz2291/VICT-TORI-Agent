@@ -59,6 +59,12 @@ with sync_playwright() as playwright:
 
     inspect_catalog(page)
     send(page, fixture["buildPrompt"])
+    if fixture.get("disconnectDuringBuild"):
+        expect(page.get_by_role("status").get_by_text("Response failed", exact=True)).to_be_visible(timeout=30_000)
+        expect(button(page, "Preview " + title)).to_have_count(0)
+        browser.close()
+        print(json.dumps({"disconnectedWhileRunning": True, "continuationFailed": True}))
+        sys.exit(0)
     approval = page.get_by_role("region", name="Extension Builder approval", exact=True)
     expect(approval).to_be_visible(timeout=40_000)
     expect(button(nav, title)).to_have_count(0)

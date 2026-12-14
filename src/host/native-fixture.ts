@@ -653,7 +653,8 @@ type OwnerProviderAdapter = Readonly<{
   authorization?:'sign-in';
   models:SettingsCatalog['routes'][number]['models'];
   probe(modelId:string,secret:string,endpoint?:string):Promise<CredentialCheck>;
-  prepare(modelId:string,secret:string,pin:ModelPin,endpoint?:string):ReturnType<NativeModelFactory>|Promise<ReturnType<NativeModelFactory>>;
+  prepare(modelId:string,secret:string,pin:ModelPin,endpoint?:string,authorizes?:()=>Promise<boolean>):
+    ReturnType<NativeModelFactory>|Promise<ReturnType<NativeModelFactory>>;
 }>;
 
 /** Host-only registered adapters. A UI request selects IDs, not executable
@@ -1427,16 +1428,26 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             const modelPin=derived.profile.profile.modelProfile;
             if(modelPin.provider!==binding.providerId||modelPin.routerModel!==binding.providerId+'/'+binding.modelId||
               modelPin.providerCredentialVar!==undefined)return;
+            const connectionCurrent=async()=>{
+              const latest=await ownerRoute(Number(binding.settingsRevision),binding.selectionId);
+              return !!latest&&latest.effective.endpoint===configured.effective.endpoint&&
+                latest.route.credentialRef===configured.route.credentialRef&&latest.route.routeId===configured.route.routeId&&
+                latest.route.connectionRevision===configured.route.connectionRevision&&
+                latest.route.modelId===configured.route.modelId&&latest.route.providerId===configured.route.providerId&&
+                latest.route.providerConnectionId===configured.route.providerConnectionId;
+            };
+            const authorizesPlanRequest=async()=>{
+              if(closed||!await native.stillAuthorized())return false;
+              const active=authorizedSession(actor,session.threadId);
+              return active?.id===session.id&&active.workspaceId===session.workspaceId&&
+                active.profileId===session.profileId&&await connectionCurrent()&&!closed;
+            };
             let model:unknown;
-            try{model=await adapter.prepare(binding.modelId,credential,modelPin,configured.effective.endpoint);}
+            try{model=await adapter.prepare(binding.modelId,credential,modelPin,configured.effective.endpoint,
+              adapter.authorization==='sign-in'?authorizesPlanRequest:undefined);}
             catch{return; /* Do not expose a provider credential or upstream error. */}
             if(!model||typeof model!=='object'||!('provider' in model)||model.provider!==binding.providerId||
-              !('modelId' in model)||model.modelId!==binding.modelId)return;
-            const latest=await ownerRoute(Number(binding.settingsRevision),binding.selectionId);
-            if(!latest||latest.effective.endpoint!==configured.effective.endpoint||latest.route.credentialRef!==configured.route.credentialRef||
-              latest.route.connectionRevision!==configured.route.connectionRevision||
-              latest.route.modelId!==configured.route.modelId||
-              latest.route.providerConnectionId!==configured.route.providerConnectionId)return;
+              !('modelId' in model)||model.modelId!==binding.modelId||!await connectionCurrent())return;
             const custom=management?.read(session.profileId);
             if(session.activationRootId&&(custom?.status!=='active'||!profileUses.has(session.profileId)))return;
             const skills=extensionChatSkills.length?await eligibleChatSkills(session,configured.route):[];

@@ -27,6 +27,7 @@ export function createQualifiedPlanSummaryProvider(allowBuilderTools = false) {
     decode: part => part as MastraProviderSummaryPart,
   });
   const provider = createChatGptPlanProvider({
+    requireTurnAuthorization: allowBuilderTools,
     createModel: options => createMastraChatGPTPlanTextModel({
       ...options,
       ...(options.modelId === route.model ? { summarySource: source, allowNamespacedTools: allowBuilderTools } : {}),

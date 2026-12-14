@@ -105,3 +105,32 @@ consumer branch. The baseline Foundry skill is VICT CF03
 adds provider qualification guidance in the same skill's
 `references/extension-conventions.md` at
 `e28a509f308c2310394e5c56496ff87340abd5d0`.
+
+## Independent owner-control challenge and repair
+
+A separate Foundry source review held executable
+`367f935d8e30bc8ad3720e5ec46d4b8df2d8d86d`. Its app-scoped grant was captured
+when the executor opened. A Builder turn could keep that grant for a later
+model step after the connection was disabled. The existing VICT decision
+still fenced the write.
+
+Tori now rechecks the current native release and active session, plus the
+exact enabled connection, Settings revision, model and protected reference
+whenever the signed-in adapter resolves a token for a Responses request. An
+invalid or changed binding stops before provider dispatch. A request that was
+already dispatched is outside this continuation check.
+
+The `--disconnect-during-build` Windows browser fixture disabled the synthetic
+connection through the native Settings endpoint after the first intercepted
+request. The turn visibly failed before any continuation reached the transport
+and produced zero staged candidates. It preserved the serving selection.
+No provider account participated. The negative model selection, inherited
+guarded Delete, scenario-specific Stage 1–3 tests and native Composer assertions
+were checked separately. A second clean Windows `npm ci` installed all 408
+packages from the final pin and rebuilt the same 22 assets. The repair changes
+host code and fixtures. It uses that same compiled browser and the same pinned
+VICT–Mastra archive.
+
+```powershell
+& $node --disable-warning=ExperimentalWarning test/host/stage04-chatgpt-builder.proof.mts var/browser-build $worker --disconnect-during-build
+```
