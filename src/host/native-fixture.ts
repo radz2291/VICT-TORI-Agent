@@ -20,6 +20,7 @@ import {
   conversationIdForThreadId, mastraThreadIdForConversation, mastraResourceIdForActor, createMastraConversationBranchPort, createDedicatedMastraStore, createDeterministicOfflineModel,
   createGovernedMemoryDeletionPort, MastraConversationExportPort, MASTRA_ADAPTER_COMPATIBILITY,
   OFFLINE_MODEL_ID, OFFLINE_MODEL_PROVIDER, prepareMastraTurnExecutor, sanitizeCapabilityToolName,
+  type GovernedSkill, type GovernedSkillPolicy,
   type MastraProductAgentConfig, type MastraTurnExecutorDeps, type PreparedMastraTurnExecutor,
 } from '@victframework/mastra';
 import { AgentProfileRegistry, AgentStreamHub, authenticatedActorContext } from '@victframework/runtime';
@@ -186,6 +187,8 @@ export interface NativeWorkspaceChatTool {
   readonly actionId:string;
   readonly description:string;
   readonly input?:Contract;
+  /** Read-only guidance bundled with the installed provider-qualified tool. */
+  readonly runtimeSkill?:GovernedSkill;
   /** Trusted host registration only. Reads remain the default; writes require native decision. */
   readonly write?:ChatWriteRegistration;
   /** Set only by the checked, installed record adapter in the integrated review workspace. */
@@ -1384,9 +1387,42 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               ...capabilityBridge,quietWriteApprovals:qualification.quietWriteApprovals,
               invoke:(...args)=>proposalLease.run(qualification!,()=>capabilityBridge.invoke(...args)),
             }:capabilityBridge;
+            const registeredSkills=cumulativeCatalog ? extensionChatTools.filter(({tool,ref})=>
+              tool.runtimeSkill&&binding.allowedTools.some(allowed=>
+                allowed.capabilityId===ref.capabilityId&&allowed.capabilityRevision===ref.capabilityRevision)) : [];
+            const governedSkills:GovernedSkillPolicy|undefined=registeredSkills.length ? {
+              workspaceId:session.workspaceId,
+              async admit(scope){
+                if(scope.actorId!==actor.actorId||scope.workspaceId!==session.workspaceId||
+                  scope.threadId!==session.threadId||scope.activationVersion!==derived.activationVersion||
+                  scope.agentProfileVersion!==derived.agentProfileVersion)return;
+                const admitted=await eligibleChatTools(session,configured.route);
+                const skills=admitted.flatMap(item=>registeredSkills.some(registered=>registered.tool===item.tool)&&item.tool.runtimeSkill
+                  ? [{skill:item.tool.runtimeSkill,tool:item.tool,epoch:item.epoch}] : []);
+                if(!skills.length)return;
+                const grant={
+                  scope,skills:skills.map(item=>item.skill),
+                  async stillCurrent(){
+                    if(closed||!await native.stillAuthorized())return false;
+                    const active=authorizedSession(actor,scope.threadId);
+                    if(active?.id!==session.id||active.workspaceId!==scope.workspaceId||active.profileId!==session.profileId)return false;
+                    const turn=await service.getTurn(actor,scope.turnId);
+                    if(turn.threadId!==scope.threadId||turn.status!=='running'||
+                      turn.admission?.activationVersion!==scope.activationVersion||
+                      turn.admission.agentProfileVersion!==scope.agentProfileVersion)return false;
+                    const choice=await readSelection(actor,session,binding.selectionId);
+                    if(choice?.policyRevision!==binding.policyRevision||choice.settingsRevision!==binding.settingsRevision)return false;
+                    const eligible=await eligibleChatTools(session,configured.route);
+                    return skills.every(pinned=>eligible.some(item=>item.tool===pinned.tool&&item.epoch===pinned.epoch));
+                  },
+                };
+                return await grant.stillCurrent()?grant:undefined;
+              },
+            } : undefined;
             const observed=observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge:bridge,allowedTools:binding.allowedTools,
               ...(displayBinding?{providerSummary:displayBinding}:{}),
               agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
+                ...(governedSkills?{governedSkills}:{}),
                 ...(shared?{sharedConversation:{
                   participantId:session.profileId,
                   async readPublicMessages(request){

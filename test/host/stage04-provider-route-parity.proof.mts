@@ -32,6 +32,17 @@ const chatEntry = {resetDate: '2026-12-14', reset: 'Reviewed a fictional blockin
 const buildsCandidate = ['build','lifecycle','browser-lifecycle'].includes(scenario);
 const builderTool = 'tori_builder_prepare';
 const sceneTool = 'tori_scene-review_card_offer';
+const skillFlow = ownerCatalog && scenario === 'browser-lifecycle';
+const skillName = 'tori-extension-builder';
+const warmPrompt = 'Say hello after the fictional Builder review.';
+const warmReply = 'Hello from the same conversation.';
+const skillInstruction = 'Translate the request into the installed Builder tool';
+const skillReference = 'Begin keys with a lowercase letter';
+const skillCalls = [
+  {name: 'search_skills', args: {query: 'workspace log Daily Reset'}},
+  {name: 'load_skill', args: {skillName}},
+  {name: 'skill_read', args: {skillName, path: 'workflow.md'}},
+];
 const dailyReset = {
   slug: 'daily-reset', title: 'Daily Reset', description: 'Track a fictional daily reset and the next step.',
   fields: [
@@ -53,7 +64,7 @@ function streamResponse(drop: boolean, toolCall?: {name:string;args:object}, rep
     choices: [{index: 0, delta, finish_reason: finish}],
   }) + '\n\n';
   const delta = toolCall ? {
-    role: 'assistant', tool_calls: [{index: 0, id: 'call-fictional-reset', type: 'function',
+    role: 'assistant', tool_calls: [{index: 0, id: 'call-fixture-' + randomUUID(), type: 'function',
       function: {name: toolCall.name, arguments: JSON.stringify(toolCall.args)}}],
   } : {role: 'assistant', content: reply};
   const first = chunk(delta, null);
@@ -103,7 +114,9 @@ globalThis.fetch = async (resource, init) => {
   // Collect protocol metadata only. In particular, never retain the header
   // values, any prompt/message body, model response text or tool arguments.
   const recordTool = body.tools?.find(({function: fn}: any) => /^tori_daily-reset-[a-f0-9]{32}_save$/.test(fn.name));
-  const callPhase = scenario === 'browser-lifecycle' && recordTool ? 'record-chat' : phase;
+  const latestUser = body.messages.findLastIndex((m: any) => m.role === 'user');
+  const isWarm = skillFlow && JSON.stringify(body.messages[latestUser]?.content).includes(warmPrompt);
+  const callPhase = isWarm ? 'warm-chat' : scenario === 'browser-lifecycle' && recordTool ? 'record-chat' : phase;
   calls.push({phase: callPhase, atMs, method: request.method, contentType: request.headers.get('content-type'),
     keys: Object.keys(body).sort(), model: body.model, stream: body.stream === true,
     roles: (body.messages ?? []).map(({role}: {role:string}) => role),
@@ -122,6 +135,26 @@ globalThis.fetch = async (resource, init) => {
     error: {code: 'fixture_invalid_request', message: 'Fictional rejected request', type: 'invalid_request_error'},
   }, {status: 400});
   if (body.stream) {
+    if (skillFlow && callPhase === 'warm-chat') {
+      const payload = JSON.stringify(body.messages);
+      assert.ok(payload.includes(syntheticReply), 'The warm turn must retain the earlier assistant reply');
+      assert.ok(!payload.includes(skillInstruction) && !payload.includes(skillReference), 'Disabled guidance must not leak into the warm turn');
+      const toolNames = (body.tools ?? []).map(({function: fn}: any) => fn.name);
+      assert.ok(!toolNames.includes(builderTool) && skillCalls.every(tool=>!toolNames.includes(tool.name)));
+      return streamResponse(false, undefined, model, warmReply);
+    }
+    if (skillFlow && callPhase === 'chat') {
+      const results = body.messages.slice(latestUser + 1).filter((message: any) => message.role === 'tool');
+      const systemPrompt = JSON.stringify(body.messages.filter((message: any) => message.role === 'system'));
+      assert.equal(systemPrompt.includes(skillInstruction), results.length >= 2);
+      assert.equal(systemPrompt.includes(skillReference), results.length >= 3);
+      if (results.length === 1) assert.ok(JSON.stringify(results[0].content).includes(skillName));
+      if (results.length === 2) assert.match(JSON.stringify(results[1].content), /Loaded approved skill revision sha256:[0-9a-f]{64}/);
+      const next = results.length < skillCalls.length ? skillCalls[results.length]
+        : results.length === skillCalls.length ? {name: builderTool, args: dailyReset} : undefined;
+      if (next) assert.ok(body.tools.some(({function: fn}: any)=>fn.name===next.name));
+      return streamResponse(false, next);
+    }
     const call = body.messages.at(-1)?.role === 'user' && buildsCandidate
       ? callPhase === 'record-chat'
         ? {name: recordTool?.function.name, args: chatEntry}
@@ -313,12 +346,14 @@ try {
     sentAt = performance.now();
     const browser = spawn('python', ['test/host/stage04-integrated-lifecycle.py'], {stdio: ['pipe','inherit','inherit']});
     browser.stdin.end(JSON.stringify({bootstrap: ready.verificationBootstrap, chromium,
-      ...(ownerCatalog?{providerLabels:initial.routes.filter((r:any)=>r.authorization!=='sign-in').map((r:any)=>r.label??r.id)}:{})}));
+      ...(ownerCatalog?{providerLabels:initial.routes.filter((r:any)=>r.authorization!=='sign-in').map((r:any)=>r.label??r.id)}:{}),
+      ...(skillFlow?{warmPrompt,warmReply}:{})}));
     await new Promise<void>((resolve, reject) => {
       browser.once('error', reject);
       browser.once('exit', code => code === 0 ? resolve() : reject(Error('Integrated browser lifecycle failed')));
     });
-    assert.deepEqual(calls.map(call => call.phase), ['connection-check',...(ownerCatalog?['ordinary-chat']:[]),'chat','chat','record-chat','record-chat']);
+    assert.deepEqual(calls.map(call => call.phase), ['connection-check',...(ownerCatalog?['ordinary-chat']:[]),
+      ...(skillFlow?skillCalls.map(()=> 'chat'):[]),'chat','chat','record-chat','record-chat',...(skillFlow?['warm-chat']:[])]);
     assert.equal(unmatched, 0);
   } else {
     const armed = qualification && await qualification.arm({
@@ -490,7 +525,8 @@ try {
     assert.deepEqual(chatCall.options, {tool_choice: 'auto'});
     assert.equal(chatCall.stream, true);
     const exposedNames = (chatCall.tools as {name:string}[]).map(tool => tool.name);
-    assert.deepEqual(exposedNames, mode === 'integrated' ? [builderTool, sceneTool] : [builderTool]);
+    assert.deepEqual(exposedNames, mode === 'integrated'
+      ? [builderTool, sceneTool, ...(ownerCatalog?['search_skills','load_skill']:[])] : [builderTool]);
     const environment = Object.fromEntries([
       'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_USE_ENV_PROXY',
       'NODE_EXTRA_CA_CERTS', 'NODE_OPTIONS',

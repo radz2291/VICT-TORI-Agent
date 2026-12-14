@@ -49,9 +49,17 @@ export function openBuilder(options:Readonly<{
   prepareOwnerReview?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},signal:AbortSignal)=>
     Promise<Readonly<{id:string;candidateId:string;revision:string;kind:'install'|'rollback'}>|undefined>;
 }>):TrustedWorkspaceExtension {
-  const files=[import.meta.url,new URL('../../src/stage04/builder/author.mjs',import.meta.url),
+  const instructions=readFileSync(new URL('./runtime-skill/SKILL.md',import.meta.url),'utf8');
+  const workflow=readFileSync(new URL('./runtime-skill/references/workflow.md',import.meta.url),'utf8');
+  const runtimeSkill=Object.freeze({
+    name:'tori-extension-builder',extensionId,revision:digest({instructions,workflow}),
+    description:'Build or try a workspace log such as Daily Reset or Film Practice Log.',
+    instructions,references:Object.freeze({'workflow.md':workflow}),
+  });
+  const files=[new URL(import.meta.url),new URL('../../src/stage04/builder/author.mjs',import.meta.url),
     new URL('../../src/stage04/builder/author-entry.mjs',import.meta.url),new URL('../../src/stage04/builder/staging.mjs',import.meta.url),new URL('../../src/stage04/builder/handoff.ts',import.meta.url)];
-  const implementationDigest=digest(files.map(file=>'sha256:'+createHash('sha256').update(readFileSync(new URL(file))).digest('hex')));
+  const implementationDigest=digest([runtimeSkill.revision,...files.map(file=>
+    'sha256:'+createHash('sha256').update(readFileSync(file)).digest('hex'))]);
   return {
     directory:fileURLToPath(new URL('./',import.meta.url)), implementationDigest,title:'Extension Builder',
     description:'Prepare an inspectable native extension candidate without installing it.',
@@ -80,6 +88,7 @@ export function openBuilder(options:Readonly<{
       }
       const tool:NativeWorkspaceChatTool={
         actionId,description:'Prepare an extension for a workspace log. Map its title, short description, and date, text, or HTTPS fields. Use roles group-date and next-step when requested. Cannot install it.',
+        runtimeSkill,
         input:briefContract,write:{capabilityId,capabilityRevision:revision,permissions:[actionId],output},modelRouteSupported:options.allowedRoute,
         admissionEpoch(){const a=capture();return a&&epoch(a);},
         async eligible(s){

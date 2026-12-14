@@ -75,6 +75,11 @@ with sync_playwright() as pw:
     expect(history.get_by_text("Distinct dates — 1", exact=True)).to_be_visible()
     expect(history.get_by_text("Next step — Check the morning shot list.", exact=True)).to_be_visible()
     expect(history.get_by_role("heading", name="2026-12-14")).to_have_count(1)
+    if "warmPrompt" in config:
+        page.reload()
+        page.get_by_role("button", name="Try form", exact=True).press("Enter")
+        expect(history.get_by_text("Distinct dates — 1", exact=True)).to_be_visible()
+        expect(history.get_by_text("Next step — Check the morning shot list.", exact=True)).to_be_visible()
     page.get_by_role("link", name="Open installation review in Settings", exact=True).press("Enter")
     expect(page.get_by_role("heading", name="Built extension review", exact=True)).to_be_visible()
     expect(daily_reset).to_have_count(0)
@@ -135,7 +140,23 @@ with sync_playwright() as pw:
     page.set_viewport_size({"width": 390, "height": 820})
     expect(page.get_by_role("heading", name="Workspace extensions", exact=True)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if "warmPrompt" in config:
+        page.set_viewport_size({"width": 1200, "height": 900})
+        page.get_by_role("button", name="Settings", exact=True).press("Enter")
+        if not entries.is_visible():
+            page.get_by_role("button", name="Settings", exact=True).press("Enter")
+            page.get_by_role("tab", name="Extensions", exact=True).press("Enter")
+        entries.get_by_role("button", name=re.compile("Extension Builder")).press("Enter")
+        page.get_by_role("button", name="Disable Extension Builder", exact=True).press("Enter")
+        expect(nav.get_by_role("button", name="Extension Builder", exact=True)).to_have_count(0)
+        back_to_chat = page.get_by_role("button", name="Back to chat", exact=True)
+        if back_to_chat.is_visible():
+            back_to_chat.press("Enter")
+        send(page, config["warmPrompt"])
+        expect(page.get_by_text(config["warmReply"], exact=True)).to_be_visible(timeout=25_000)
+        expect(page.get_by_text("A fictional rehearsal note.", exact=True).first).to_be_visible()
     print(json.dumps({"desktopLifecycle": "passed", "narrowSettings": "passed",
                       **({"apiKeyProviderOptions": len(config["providerLabels"]),
-                          "accountSignIn": "ChatGPT", "customApiForm": "passed"}
+                          "accountSignIn": "ChatGPT", "customApiForm": "passed",
+                          "trialReload": "passed", "builderDisabledWarmChat": "passed"}
                          if "providerLabels" in config else {})}))
