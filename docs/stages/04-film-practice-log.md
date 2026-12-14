@@ -191,3 +191,26 @@ and interrupted compaction. The exact serving app exposes the accepted
 post-upgrade remount remains held. Owner acceptance and the independent
 closeout verdict are open.
 [Windows matrix and handoff evidence](../evidence/04/exact-windows-closeout-matrix.md)
+
+### App-controlled Thinking with tools
+
+The owner approved showing normalized GLM Thinking on tool-bearing turns,
+with the display decision owned by the app. Tori uses the existing
+turn-scoped Thinking view and binds the exact VICT–Mastra display source for
+the selected connection and model. Eligible effect tools and native skill
+functions can coexist with Thinking. Native tool approval, scoped history
+and source-backed capabilities remain in use.
+
+The Windows candidate consumes VICT–Mastra
+`18ebba28f22481d788aaeed874840b876024a908`. Its controlled proof exercises
+the exact Coding Plan adapter, ordinary Chat, and Thinking on the owning
+reply while tools, skills, or neither are assigned. The proof must show
+that a subsequent turn carries only public history and that the displayed
+Thinking survives reopen. Provider calls are intercepted. The existing
+owner workspace remains on its previously tested build.
+[Upstream contract](https://github.com/radz2291/vict-02/pull/10)
+
+The isolated Windows host, capability, retention and browser parser checks
+passed. The native provider fixture displayed both Thinking segments
+around one fictional tool call with unchanged continuation.
+[Exact consumer proof](../evidence/04/thinking-with-tools-consumer.md)

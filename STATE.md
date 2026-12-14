@@ -50,6 +50,13 @@ An older guarded Stage 2 restart fixture remains held for its final
 post-upgrade remount. Independent closeout and owner acceptance remain open.
 [Exact closeout matrix](docs/evidence/04/exact-windows-closeout-matrix.md)
 
+**Separate Windows Thinking review.** Tori consumes the owner-approved
+VICT–Mastra display policy at `18ebba28` in a separate review candidate.
+Controlled GLM Thinking with effect tools and skills, skills alone, and
+neither passed, including restart retention and exclusion from later
+provider context. The existing signed-in instance still serves its earlier
+package pin. [Exact consumer and checks](docs/evidence/04/thinking-with-tools-consumer.md)
+
 ### Earlier cumulative review checkpoint
 
 **Guarded archive and streaming follow-up · 14 December 2026 MYT.** The coalesced projection candidate is `d9e8b60d7a7897d9e46f9dbadeb5037b283b166c`. Controlled Windows timing preserved every streamed publication with half the projection reads. Coding Plan with SDK tools remains outside the approved Thinking display path. The guarded archive composition passed named confirmation and sibling preservation. Native physical erasure remains held. The earlier live result applies to `a22963d`. The fresh exact-build Film Practice Log and owner acceptance remain open. [Archive and Healer evidence](docs/evidence/04/guarded-cumulative-follow-up.md) · [Windows cadence](docs/evidence/04/guarded-cumulative-host-spans.md) · [Thinking boundary](docs/evidence/04/coding-plan-tool-thinking-boundary.md)

@@ -944,8 +944,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       createPlanSummaryPort({...summary,resolveWorkspaceId:resolveThinkingWorkspace,observeReasoning:orderedTrace?.reason,...(ownerLocal||glmReview?{diagnosticKind:'summary' as const}:{})}):undefined;
     const nativeThinkingPort=ownerConfig&&nativeThinking?
       createPlanSummaryPort({...nativeThinking,resolveWorkspaceId:resolveThinkingWorkspace,observeReasoning:orderedTrace?.reason,...(ownerLocal||glmReview?{diagnosticKind:'reasoning' as const}:{})}):undefined;
-    const portFor=(binding:{readonly providerId:string;readonly modelId:string;readonly allowedTools:readonly unknown[]})=>
-      [planSummary,...(binding.allowedTools.length?[]:[nativeThinkingPort])].find(port=>
+    const portFor=(binding:{readonly providerId:string;readonly modelId:string})=>
+      [planSummary,nativeThinkingPort].find(port=>
         port?.binding.route.provider===binding.providerId&&port.binding.route.model===binding.modelId);
     const resolveProviderCapabilities=createProviderCapabilityProjection(adapters,(providerId,modelId,format)=>{
       const port=format==='summary'?planSummary:nativeThinkingPort;
