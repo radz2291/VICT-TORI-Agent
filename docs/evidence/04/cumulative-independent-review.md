@@ -1,0 +1,30 @@
+# Independent Windows lifecycle review · 14 December 2026 MYT
+
+**PASS for the installed lifecycle and scoped authority review.** The separate Windows consumer used source `749152bab9caa926ae3f8246d52ab6510f1c98ac`, Node 24.22.3, Vite 6.4.3 and a fresh `npm ci`. The clean source had the same package lock and 19-archive set as the recorded cumulative review, `sha256:225e26f11d632741ac6f368faa29661f8c46acfb0a560192aa72cb1f7213e895`. The committed worker source and prepared helper matched `sha256:a379e29606dd402a66f96ca7f8060abe791f86d47005d7550ada7bb57d3eeda1` and `sha256:407fc0020234daf0364c9539431ab4a9c6818e1c9ac468550ffe65fde7e05761`. The rebuilt browser output contains 22 assets with manifest SHA-256 `f2aff06d83dc401b3161de85697cd588892e38eb42c7d4f81bc1f8a1b4086952`, using one line per file with lowercase SHA-256, two spaces and its forward-slash relative path, in sorted path order with LF.
+
+| Independent Windows proof | Result |
+| --- | --- |
+| Authenticated ordinary conversation and lifecycle, controlled provider | One Daily Reset Prepare returned a real candidate. The isolated stock Try form saved two fictional records on one date and showed the latest next step. Separate installation selected occurrence 3 over 2. The installed list started empty, accepted the distinct form and chat actions, retained both records after disable and re-enable, and rolled back at occurrence 4. Process exited 0. |
+| Compiled browser, controlled provider | The desktop and narrow journeys passed. Settings displayed 316 API-key options, the ChatGPT account entry and the custom API form. The rejected Builder argument reached the typed correction path with empty staging and broker, then the corrected brief used Prepare. The actual Preview and Try pane saved and reloaded the same two fixture records. The exact installation review, serving writes, disable and re-enable, and compatible rollback passed. Disabling Builder on the warm chat removed its guidance and preserved the earlier reply. Process exited 0. |
+| Governed Thinking and trace | Eighteen tests passed. The checked-in controlled Coding Plan and ChatGPT wire proofs both exited 0 on this clean build. Coding Plan showed zero Thinking deltas when SDK tools were available and two when both tool and skill assignments were off. ChatGPT retained four summaries in one disclosure with eight streamed updates. Cold reopen and next-turn exclusion passed. [Details](cumulative-thinking.md) |
+
+The source review traced independent tool and skill assignments into the current workspace and responder. Tools stay behind VICT admission, typed validation and the exact approval. The final broker commit checks the captured assignment revision with selection and lifecycle. Skills use the installed VICT–Mastra path and recheck session, activation, active declaration, skill epoch and assignment revision after asynchronous reads. Skill grants allow scoped guidance and reference reads. The Settings projection uses the same eligibility checks for the workspace default model. Chat admission separately checks the chat's chosen model. Full diagnostic milestones remain available while normal chat shows each AI call once. The browser run directly witnessed malformed-field refusal before staging and warm Builder revocation. The scoped source review also checked the stale-assignment and revoked-selection fences at the tool, skill and broker boundaries.
+
+From the clean consumer, with the verified Windows worker and existing browser proof environment:
+
+```powershell
+& $toriReviewNode scripts/verify-stage02-package-pins.mjs vendor/stage02/manifest.json package-lock.json
+& $toriReviewNode node_modules/vite/bin/vite.js build
+& $toriReviewNode --disable-warning=ExperimentalWarning test/host/stage04-provider-route-parity.proof.mts integrated lifecycle var/browser-build $toriReviewWorker --owner-catalog
+& $toriReviewNode --disable-warning=ExperimentalWarning test/host/stage04-provider-route-parity.proof.mts integrated browser-lifecycle var/browser-build $toriReviewWorker --owner-catalog
+```
+
+The legacy native-first fixture depends on the Linux `unshare` and Bubblewrap path. The Windows attempt left that legacy fixture unqualified. The integrated Windows lifecycle and authority checks above passed. The exact cumulative launcher lacks the accepted permanent Delete action for archived chats. Comparative timing and the serial Windows Healer proof are recorded separately. The fresh live walkthrough and owner acceptance remain open. [Timing comparison](cumulative-windows-cadence.md) · [Healer result](cumulative-revisions.md#native-healer-receipt)
+
+## Host-only follow-up at 9990655
+
+The independent consumer moved to `99906558ed349f82f95024a6a2d9b4f0f38a85e8`. The delta changed only `src/host/workspace-projection.ts`. Package integrity verified again and the retained 22 browser assets matched manifest digest `f2aff06d83dc401b3161de85697cd588892e38eb42c7d4f81bc1f8a1b4086952`.
+
+The pinned VICT `tool.awaiting_approval` milestone is durable and ordered before execution. The hub registers a subscriber before reading the ledger and reconciles the overlap between replay and live delivery. A separate check against the pinned SQLite control store published the milestone, attached a fresh hub subscriber and saw one replay followed by live completion. The projection's waiting set uses only events from the exact current turn, actor, thread and stream. It gates a read of pending approvals. The existing approval handler still rechecks the authenticated active session, turn and exact invocation using the durable record. While Send is disabled, the projection skips the provider availability read.
+
+The exact compiled browser test passed the desktop and narrow lifecycle with both approval controls, Preview and Try reload, exact installation, separate serving writes, rollback and warm Builder disable. The harness exited 0 after a delayed shutdown. No fixture listener or worker process remained when checked during shutdown. The complete clean install and broader proof above apply to `749152b`.

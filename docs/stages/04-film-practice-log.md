@@ -24,7 +24,7 @@
 
 ## Cumulative review revisions · 14 December 2026 MYT
 
-**Status: requirements recorded; implementation and acceptance evidence pending.** The previous live Film Practice Log and Daily Reset results remain valid for their exact tested build and scope. They do not close the cumulative review. The owner reported missing reasoning, slower and choppier streaming, unreadable white-on-white chat and Prepare approval, and framework status clutter. The owner previously had to flag missing provider/model options. Treat these as parity checks owned by the delivery team, not a list the owner must complete. Do not assume a cause for the streaming report.
+**Status: compiled Windows review candidate `9990655`; final acceptance held.** [Verification and remaining parity gaps](../evidence/04/cumulative-revisions.md). The previous live Film Practice Log and Daily Reset results remain valid for their exact tested build and scope. They do not close the cumulative review. The owner reported missing reasoning, slower and choppier streaming, unreadable white-on-white chat and Prepare approval, and framework status clutter. The owner previously had to flag missing provider/model options. Treat these as parity checks owned by the delivery team, not a list the owner must complete. Do not assume a cause for the streaming report.
 
 ### Restore parity before adding management UI
 
