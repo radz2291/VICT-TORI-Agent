@@ -58,6 +58,7 @@ interface Run {
   author?:string;
   phase:RunView['phase'];
   tools:Map<string,Tool>;
+  waitingForToolDecision:Set<string>;
   subscriberId:string;
   request?:{id:string;digest:string};
 }
@@ -135,14 +136,15 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         return [r.replyId,reply?.replyToRun?reply.replyToRun+':assistant':r.replyId];
       }));
       const draft = running && (run.answer !== '' || liveParts?.length) ? [{id:liveReplyId!,role:'assistant' as const,text:run.answer,...(author?{author}:{})}] : [];
-      const turnAvailable=id!==null&&(!runtime.turnAvailable||await runtime.turnAvailable(id));
+      const turnAvailable=id!==null&&!busyChat(id)&&(!runtime.turnAvailable||await runtime.turnAvailable(id));
       const messages=running?[...history,run.user,...draft]:history;
       const document=opts.installedConversation?.current();
       const inline=id!==null&&!busyChat(id)&&runtime.inlineVersions&&opts.installedConversation?.dispatchInline?await runtime.inlineVersions.project(id,history):undefined;
       const extensionUi=id!==null&&await opts.extensionUi?.(id);
       const cards=id!==null&&opts.chatCards?await opts.chatCards.read(id,history):undefined;
       const byTurn=new Map(history.map(item=>[item.id,item.replyToRun]));
-      const builderPreparations=running&&id!==null?await runtime.builderPreparation?.read(id,run.turn.turnId):undefined;
+      const builderPreparations=running&&id!==null&&run.waitingForToolDecision.size
+        ?await runtime.builderPreparation?.read(id,run.turn.turnId):undefined;
       const stage04LiveSendMode=opts.stage04LiveSendMode?.();
       const liveSendEnded=stage04LiveSendMode==='review-only';
       return {
@@ -216,7 +218,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
             return turn.turnId;
           }
           const run:Run={turn,baseline,user:{id:turn.turnId+':user',role:'user',text},
-            answer:'',author:runtime.readTurnAuthor ? runtime.readTurnAuthor(id,turn) : author,phase:'running',tools:new Map(),subscriberId:randomUUID(),
+            answer:'',author:runtime.readTurnAuthor ? runtime.readTurnAuthor(id,turn) : author,phase:'running',tools:new Map(),waitingForToolDecision:new Set(),subscriberId:randomUUID(),
             ...(request&&digest?{request:{id:request.requestId,digest}}:{})};
           runs.set(id,run);changed();
           async function settle(settled:AgentTurnRecord|undefined){
@@ -238,6 +240,10 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
               if(runs.get(id)!==run||run.phase!=='running'||event.turnId!==turn.turnId||
                  event.streamId!==turn.streamId||event.threadId!==turn.threadId||event.actorId!==turn.actorId)return true;
               if(event.kind==='text.delta')run.answer+=event.delta;
+              // The native hub replays approval events as well as live events.
+              // Read the durable decision only for a turn that has reached one.
+              if(event.kind==='tool.awaiting_approval')run.waitingForToolDecision.add(event.toolCallId);
+              if(event.kind==='tool.completed'||event.kind==='tool.failed')run.waitingForToolDecision.delete(event.toolCallId);
               if(event.kind==='tool.requested'||event.kind==='tool.started'||event.kind==='tool.completed'||event.kind==='tool.failed'){
                 const state=event.kind==='tool.requested'?'pending':event.kind==='tool.started'?'running':
                   event.kind==='tool.completed'?'completed':'error';
