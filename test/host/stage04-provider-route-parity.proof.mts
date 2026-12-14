@@ -17,7 +17,8 @@ assert.ok(extra.length === 0 && (providerFlag === undefined ||
 const ownerCatalog = providerFlag === '--owner-catalog';
 const standardZai = ownerCatalog || providerFlag === '--standard-zai';
 assert.ok(mode === 'one-shot' || mode === 'integrated');
-assert.ok(scenario === 'success' || scenario === 'http-400' || scenario === 'stream-drop' || (mode === 'integrated' && ['build','lifecycle','browser-lifecycle'].includes(scenario)));
+assert.ok(scenario === 'success' || scenario === 'http-400' || scenario === 'stream-drop' || (mode === 'integrated' && ['build','lifecycle','browser-lifecycle','chat-access'].includes(scenario)));
+assert.ok(scenario!=='chat-access'||ownerCatalog);
 assert.ok(assets && worker && process.platform === 'win32');
 const endpoint = standardZai ? 'https://api.z.ai/api/paas/v4/chat/completions' : 'https://api.z.ai/api/coding/paas/v4/chat/completions';
 const routeId = standardZai ? 'mastra-api:zai' : 'mastra-api:zai-coding-plan';
@@ -357,7 +358,78 @@ try {
     await local(connections, {action: 'set-default', revision: ordinarySelected.revision, selection: select(connectionId,model)});
   }
 
-  if (scenario === 'browser-lifecycle') {
+  if (scenario === 'chat-access') {
+    const chromium=process.env.TORI_BUILDER_PROOF_CHROMIUM;
+    assert.ok(chromium&&ready.verificationBootstrap);
+    const settingsBrowser=spawn('python',['test/host/stage04-chat-access.py'],{stdio:['pipe','inherit','inherit']});
+    settingsBrowser.stdin.end(JSON.stringify({bootstrap:ready.verificationBootstrap,chromium}));
+    await new Promise<void>((resolve,reject)=>{
+      settingsBrowser.once('error',reject);
+      settingsBrowser.once('exit',code=>code===0?resolve():reject(Error('Tools and Skills browser walkthrough failed')));
+    });
+    const accessPath='/api/environment/chat-access';
+    const view=await local(accessPath);
+    const reviewer='tori.reviewer';
+    const builder='tori.builder.prepare';
+    const skill='tori.builder.guidance';
+    const selectedItem=(state:any,kind:'tool'|'skill',id:string,agentId='tori')=>
+      state[kind==='tool'?'tools':'skills'][agentId].find((item:any)=>item.id===id);
+    const change=(kind:'tool'|'skill',id:string,enabled:boolean,revision:number,agentId='tori',status=200)=>
+      local(accessPath,{kind,id,agentId,revision,enabled},status);
+    assert.equal(selectedItem(view,'tool',builder)?.approval,true);
+    assert.equal(selectedItem(view,'tool',builder,reviewer)?.assigned,false);
+    assert.equal(selectedItem(view,'skill',skill,reviewer)?.assigned,false);
+    assert.equal(selectedItem(view,'tool',builder)?.origin,'Extension Builder');
+    assert.equal(selectedItem(view,'skill',skill)?.origin,'Extension Builder');
+    await change('tool','tori.fixture.undeclared',true,view.revision,'tori',404);
+    await change('skill','tori.fixture.undeclared',true,view.revision,'tori',404);
+    await change('tool',builder,true,view.revision,reviewer,404);
+    await change('skill',skill,true,view.revision,reviewer,404);
+    assert.equal((await local(accessPath)).revision,view.revision);
+
+    phase='chat';
+    const userPrompt='Give a fictional note about camera blocking.';
+    async function replyTools(){
+      const before=await local(workspace);
+      const p=before.nativeConversation.projection;
+      const count=before.messages.filter(({role}: {role:string})=>role==='assistant').length;
+      const start=calls.length;
+      await local(workspace,{action:'native-conversation',actionId:'tori.conversation.send',
+        release:p.release,sessionId:p.sessionId,projectionRevision:p.revision,requestId:randomUUID(),text:userPrompt});
+      const settled=await until(async()=>{
+        const current=await local(workspace);
+        if(current.run?.phase==='completed'&&current.messages.filter(({role}: {role:string})=>role==='assistant').length>count)
+          return current;
+      },'assigned tool and skill ordinary reply');
+      assert.ok(settled.messages.some(({role,text}:any)=>role==='assistant'&&text===syntheticReply));
+      assert.equal(settled.run.tools.length,0);
+      assert.equal(calls.length,start+1);
+      return {view:settled,names:(calls[start]!.tools as {name:string}[]).map(item=>item.name)};
+    }
+    const initialAccess=(await replyTools()).names;
+    assert.deepEqual(initialAccess,[builderTool,sceneTool,'search_skills','load_skill']);
+    const skillOff=await change('skill',skill,false,view.revision);
+    assert.equal(selectedItem(skillOff,'skill',skill)?.assigned,false);
+    assert.equal(selectedItem(skillOff,'tool',builder)?.assigned,true);
+    await change('tool',builder,false,view.revision,'tori',409);
+    const toolsOnly=(await replyTools()).names;
+    assert.deepEqual(toolsOnly,[builderTool,sceneTool]);
+    const toolOff=await change('tool',builder,false,skillOff.revision);
+    const sceneOff=await change('tool','tori.scene-review.card.offer',false,toolOff.revision);
+    const skillOn=await change('skill',skill,true,sceneOff.revision);
+    assert.equal(selectedItem(skillOn,'tool',builder)?.assigned,false);
+    const skillsOnly=(await replyTools()).names;
+    assert.deepEqual(skillsOnly,['search_skills','load_skill']);
+    const switched=await local(workspace,{action:'select-agent',id:reviewer,sessionId:(await local(workspace)).sessionId,
+      responderRevision:(await local(workspace)).responderRevision});
+    assert.equal(switched.agentId,reviewer);
+    const reviewerReply=await replyTools();
+    assert.deepEqual(reviewerReply.names,[]);
+    assert.equal(reviewerReply.view.messages.filter(({role}:any)=>role==='assistant').length>=4,true);
+    assert.equal(reviewerReply.view.builderPreparations?.length??0,0);
+    assert.equal(unmatched,0);
+    console.log(JSON.stringify({scenario,initialAccess,toolsOnly,skillsOnly,reviewer:reviewerReply.names,historyRetained:true}));
+  } else if (scenario === 'browser-lifecycle') {
     const chromium = process.env.TORI_BUILDER_PROOF_CHROMIUM;
     assert.ok(chromium && ready.verificationBootstrap);
     assert.equal(new URL(ready.verificationBootstrap).origin, ready.origin);

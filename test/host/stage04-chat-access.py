@@ -1,0 +1,42 @@
+import json
+import sys
+from playwright.sync_api import expect, sync_playwright
+
+
+fixture = json.load(sys.stdin)
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(executable_path=fixture["chromium"])
+    page = browser.new_page(viewport={"width": 390, "height": 820})
+    page.goto(fixture["bootstrap"])
+    page.get_by_role("button", name="Open settings", exact=True).click()
+    tabs = page.get_by_role("tablist", name="Settings sections")
+    tools_tab = tabs.get_by_role("tab", name="Tools", exact=True)
+    skills_tab = tabs.get_by_role("tab", name="Skills", exact=True)
+    tools_tab.click()
+    tools = page.get_by_role("tabpanel", name="Tools")
+    builder = tools.get_by_role("button", name="Allow Prepare extension candidate")
+    expect(builder).to_have_attribute("aria-pressed", "true")
+    expect(tools.get_by_text("Requires approval before it runs.", exact=True)).to_be_visible()
+    agent_picker = tools.locator("#access-agent-tool")
+    expect(agent_picker).to_have_attribute("aria-label", "Agent")
+    agent_picker.click()
+    page.get_by_role("option", name="Reviewer", exact=True).click()
+    expect(builder).to_have_count(0)
+    expect(tools.get_by_text("Unavailable for this agent.", exact=True).first).to_be_visible()
+
+    skills_tab.click()
+    skills = page.get_by_role("tabpanel", name="Skills")
+    guidance = skills.get_by_role("button", name="Allow tori-extension-builder")
+    expect(guidance).to_have_attribute("aria-pressed", "true")
+    guidance.click()
+    expect(guidance).to_have_attribute("aria-pressed", "false")
+    tools_tab.click()
+    agent_picker.click()
+    page.get_by_role("option", name="Tori", exact=True).click()
+    expect(builder).to_have_attribute("aria-pressed", "true")
+    skills_tab.click()
+    expect(guidance).to_have_attribute("aria-pressed", "false")
+    guidance.click()
+    expect(guidance).to_have_attribute("aria-pressed", "true")
+    browser.close()
+print(json.dumps({"toolsAndSkills": "passed", "width": 390, "separateAssignments": True}))

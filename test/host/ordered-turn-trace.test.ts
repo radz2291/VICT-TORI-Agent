@@ -19,7 +19,8 @@ test('one sequence carries public tool milestones and Thinking between text bloc
  assert.equal(draft[4]?.kind,'thinking');
  assert.ok(!JSON.stringify(draft).includes('Approved summary.'));
  const shown=traceEvents(draft,ids=>ids.includes('thought')?'Approved summary.':'');
- assert.equal(shown[4]?.kind,'activity');
+ assert.equal(shown[2]?.kind,'activity');
+ assert.match(shown[2].id,/:thinking$/);
  reason({kind:'reasoning.ended',segmentId:'thought',outcome:'completed'});
  pub({kind:'text.delta',delta:'After.'})(true);
  const done=trace.take(scope,true)!;
@@ -29,9 +30,32 @@ test('one sequence carries public tool milestones and Thinking between text bloc
  const events=traceEvents(done);
  const ui=presentTrace(JSON.stringify({version:1,messages:[{id:'reply',role:'assistant',text:'Before. After.'}]}),new Map([['reply',events]]));
  assert.match(ui,/Approved summary/);
- assert.ok(ui.indexOf('lookup · returned')<ui.indexOf('Approved summary.'));
+ assert.ok(ui.indexOf('"title":"Lookup"')<ui.indexOf('Approved summary.'));
+ assert.equal(events.filter(event=>event.id.endsWith(':tool-call')).length,1);
+ const details=events.find(event=>event.id.endsWith(':diagnostics'));
+ assert.equal(details?.kind,'activity');
+ assert.equal(details?.activity.detail,[
+   'Assistant text','lookup · requested (call1)','lookup · started (call1)','lookup · completed (call1)',
+   'Thinking summary','Assistant text',
+ ].join('\n'));
  assert.ok(ui.indexOf('Approved summary.')<ui.lastIndexOf('After.'));
  assert.equal(trace.live(scope),undefined);
+});
+test('the same action appears once per real call in first-observed order',()=>{
+ const parts=[
+   {id:'turn:trace:0',kind:'tool',step:'requested',title:'tori_builder_prepare',toolCallId:'first'},
+   {id:'turn:trace:1',kind:'text',text:'I can try another brief.'},
+   {id:'turn:trace:2',kind:'tool',step:'failed',title:'tori_builder_prepare',toolCallId:'first'},
+   {id:'turn:trace:3',kind:'tool',step:'requested',title:'tori_builder_prepare',toolCallId:'second'},
+   {id:'turn:trace:4',kind:'tool',step:'awaiting_approval',title:'tori.builder.prepare',toolCallId:'second'},
+ ] as const;
+ const events=traceEvents(parts);
+ assert.deepEqual(events.map(event=>event.id),[
+   'turn:trace:0:tool-call','turn:trace:1','turn:trace:3:tool-call','turn:trace:0:diagnostics',
+ ]);
+ assert.deepEqual(events.flatMap(event=>event.kind==='activity'&&event.id.endsWith(':tool-call')?[event.activity.title]:[]),[
+   'Prepare extension','Prepare extension',
+ ]);
 });
 test('cancellation and mismatched owner cannot take or retain an observed trace',()=>{
  const trace=createOrderedTurnTrace();trace.begin(scope);

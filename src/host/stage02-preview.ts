@@ -274,9 +274,11 @@ export async function openStage02Coordinator(input:CoordinatorInput){
         within:<T>(run:()=>T)=>run()}}:{}),
       contributionSetDigest:set.lockDigest,
       chatTools:workspaceUi.chatTools,
+      chatSkills:workspaceUi.chatSkills,
       briefModelRouteSupported:route=>route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID,
       ...(enabled.some(x=>x.id===DAILY_BRIEF.id)?{chatTool:{
         actionId:DAILY_BRIEF.actionId,description:'Run Daily Brief for the authorized workspace.',
+        origin:{id:DAILY_BRIEF.id,title:DAILY_BRIEF.name,version:snapshots.find(row=>row.id===DAILY_BRIEF.id)!.version},
         modelRouteSupported:route=>route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID,
         async eligible(subject){
           const current=await readRelease();
@@ -634,6 +636,7 @@ export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>
     const server=await startLocalWorkspaceServer({assetsDir:input.assetsDir,port:input.port,stage02:core.stage02,stage04OwnerReview:core.stage04OwnerReview,
       ...((input.workspaceExtensions?.length||input.stage04Activation)?{extensionUi:core.extensionUi}:{}),
       providerSignIn:core.providerSignIn,
+      get chatAccess(){return core.workspace?.chatAccess;},
       get instructions(){return core.workspace?.instructions;},get agentManagement(){return core.workspace?.agentManagement;},
       get agentInstructions(){return core.workspace?.agentInstructions;},get providerConnections(){return core.workspace?.providerConnections;},
       createWorkspacePort:core.createWorkspacePort,

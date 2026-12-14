@@ -21,6 +21,8 @@ export type ChatWriteAuthority=Readonly<{
   workflowActivationVersion:string;
   /** Recheck durable authority immediately before the extension broker's atomic commit. */
   authorizes():Promise<boolean>;
+  /** Pin the current owner assignment through the synchronous broker fence. */
+  stillAssigned():boolean;
 }>;
 
 export function pinChatWriteWorkflow(

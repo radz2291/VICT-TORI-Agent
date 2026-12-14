@@ -46,6 +46,7 @@ import { conversationCompilerCatalog, conversationContracts, prepareInstalledCon
 import { parse, stringify } from 'yaml';
 import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-selection.ts';
 import type { WorkspaceModelSelection } from './workspace-projection.ts';
+import type { ChatAccessChange,ChatAccessKind,ChatAccessView,ChatAccessItem } from '../browser/chat-access-port.ts';
 import {createOrderedTurnTrace} from './ordered-turn-trace.ts';
 import { createPlanSummaryPort } from './plan-summary-port.ts';
 import {isStage04LiveQualificationForHost,stage04ProposalBinding,type Stage04LiveQualification} from '../stage04/live/host-qualification.ts';
@@ -177,7 +178,7 @@ export interface NativeWorkspaceExtensionCandidate {
 }
 
 type ExtensionRoute=Readonly<{routeId:string;providerId:string;modelId:string}>;
-type ExtensionChatSubject=Readonly<{
+export type ExtensionChatSubject=Readonly<{
   actorId:string;workspaceId:string;profileId:string;releaseVersion:string;selectionRevision:number;
 }>;
 type ExtensionChatInvocation=ExtensionChatSubject & Readonly<{
@@ -187,8 +188,7 @@ export interface NativeWorkspaceChatTool {
   readonly actionId:string;
   readonly description:string;
   readonly input?:Contract;
-  /** Read-only guidance bundled with the installed provider-qualified tool. */
-  readonly runtimeSkill?:GovernedSkill;
+  readonly origin?:Readonly<{id:string;title:string;version:string}>;
   /** Model-safe repair hints for this registered tool's typed input. */
   readonly inputValidationFeedback?:InputValidationFeedbackPolicy;
   /** Trusted host registration only. Reads remain the default; writes require native decision. */
@@ -202,6 +202,16 @@ export interface NativeWorkspaceChatTool {
   eligible(subject:ExtensionChatSubject):Promise<boolean>;
   invoke(subject:ExtensionChatInvocation,input:unknown):NativeActionResult|Promise<NativeActionResult>;
 }
+export interface NativeWorkspaceChatSkill {
+  readonly id:string;
+  readonly manifestRevision:string;
+  readonly skill:GovernedSkill;
+  readonly origin?:Readonly<{id:string;title:string;version:string}>;
+  modelRouteSupported(route:ExtensionRoute):boolean;
+  admissionEpoch():string|undefined;
+  eligible(subject:ExtensionChatSubject):Promise<boolean>;
+}
+
 function registeredChatTools(extensions:NativeWorkspaceExtensions|undefined){
   const tools=[...(extensions?.chatTool?[extensions.chatTool]:[]),...(extensions?.chatTools??[])];
   if(new Set(tools.map(tool=>tool.actionId)).size!==tools.length||tools.some(tool=>tool.actionId.length>128||!/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/u.test(tool.actionId)||!tool.description.trim()))
@@ -228,6 +238,7 @@ export interface NativeWorkspaceExtensions {
   /** A UI-visible, read-only qualification, never a fallback for unsupported route adapters. */
   readonly chatTool?:NativeWorkspaceChatTool;
   readonly chatTools?:readonly NativeWorkspaceChatTool[];
+  readonly chatSkills?:readonly NativeWorkspaceChatSkill[];
   briefModelRouteSupported?(route:ExtensionRoute):boolean;
   prepareWorkflows(build: NativeWorkspaceBuild): Promise<Pick<NativeApplicationMount, 'workflows'|'runtime'> & {dispose?():void|Promise<void>}>;
   /** Optional preparation handoff before authority checks; allocating no host selection. */
@@ -741,6 +752,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       : planInstructions
     : offlineInstructions;
   const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
+    ...(cumulativeCatalog?{governedChatAccess:true as const}:{}),
     ownerActorId:ownerId,sharedConversation:shared,...(ownerLocal||glmReview?{retainDisplayDiagnostics:true as const}:{}),dedicatedDeletionStartup:options.dedicatedDeletionStartup,...(options.guardedTreeDelete?{guardedBranchTreeReview:true as const}:{}),catalog:switchProof?{
       routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel,normalizeEndpoint})=>({id:routeId,models,label,probesWithModel,customEndpoint:!!normalizeEndpoint})):
         [{id:switchRouteId,models:switchModels.map(id=>({id}))}],
@@ -948,6 +960,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       });
       return Object.freeze({tool,definition,ref:{capabilityId:definition.id,capabilityRevision:definition.revision}});
     });
+    const extensionChatSkills=cumulativeCatalog ? options.extensions?.chatSkills??[] : [];
     type ProposalLease=NonNullable<ReturnType<Stage04LiveQualification['prepare']>>;
     const proposalLease=new AsyncLocalStorage<ProposalLease>();
     const capabilityBridge:MastraTurnExecutorDeps['capabilityBridge']=toolQualification||extensionChatTools.length?{
@@ -975,16 +988,18 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         if(!configured||!session||configured.route.providerId!==binding.providerId||
           configured.route.modelId!==binding.modelId||configured.route.providerConnectionId!==binding.providerConnectionId)return denyTool();
         async function pin(){
+          const accessRevision=owner.chatAccess?.revision();
           const currentChoice=await readSelection(actor,session!,binding!.selectionId);
           if(!currentChoice||currentChoice.policyRevision!==binding!.policyRevision||currentChoice.settingsRevision!==binding!.settingsRevision)return;
           const eligible=await eligibleChatTools(session!,configured!.route);
           const stamp=policyWithChat(currentChoice.basePolicyRevision??currentChoice.policyRevision,eligible);
-          if(stamp!==binding!.policyRevision)return;
+          if(stamp!==binding!.policyRevision||accessRevision!==owner.chatAccess?.revision())return;
           return eligible.find(item=>item.tool===selected.tool);
         }
         // A UI offer may become unavailable mid-turn. It yields inert model
         // text, never an interactive card or an effect, after revocation.
         const unavailable=()=>selected.tool.acceptResult?{offered:false}:denyTool();
+        const accessFence=owner.chatAccess?.revision();
         const admitted=await pin();
         if(!admitted||trusted.signal?.aborted)return unavailable();
         let active=true;
@@ -1007,7 +1022,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               permitEvidence:claimed.permitEvidence,
               bindQualificationBroker:(nativeRunId:string)=>claimed.bindBrokerRun(qualification.scope,nativeRunId),
             }:{}),
+            stillAssigned:()=>!closed&&owner.chatAccess?.revision()===accessFence&&
+              assigned('tool',session.profileId,selected.tool.actionId),
             async authorizes(){
+              const accessRevision=owner.chatAccess?.revision();
               if(!active||trusted.signal?.aborted||!workflow.active()||!await native.stillAuthorized())return false;
               const current=await service.getTurn(actor,turn.turnId);
               const choice=await pin();
@@ -1017,7 +1035,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               const valid=decision
                 ?(await readChatWriteDecision(stores,current,trusted,selected!.ref,parsed!.value,invocation))?.approvalId===decision.approvalId
                 :!!claimed&&!!await readClaimedChatWrite(stores,current,trusted,selected!.ref,parsed!.value,invocation);
-              return valid&&active&&!trusted.signal?.aborted&&workflow.active()&&selected!.tool.admissionEpoch?.()===admitted!.epoch;
+              return valid&&active&&!trusted.signal?.aborted&&workflow.active()&&
+                accessRevision===owner.chatAccess?.revision()&&selected!.tool.admissionEpoch?.()===admitted!.epoch;
             },
           });
         }
@@ -1175,14 +1194,35 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         try{
           const epoch=item.tool.admissionEpoch?.();
           if(item.tool.admissionEpoch&&epoch===undefined)return;
-          if(!item.tool.modelRouteSupported(route)||!await item.tool.eligible({
+          if(!assigned('tool',session.profileId,item.tool.actionId)||!item.tool.modelRouteSupported(route)||!await item.tool.eligible({
             actorId:actor.actorId,workspaceId:session.workspaceId,profileId:session.profileId,
             releaseVersion:native.selection.releaseVersion,selectionRevision:native.selectionRevision,
-          })||item.tool.admissionEpoch?.()!==epoch)return;
+          })||!assigned('tool',session.profileId,item.tool.actionId)||item.tool.admissionEpoch?.()!==epoch)return;
           return {...item,epoch};
         }catch{return;}
       }));
       return await native.stillAuthorized()?eligible.filter((item):item is NonNullable<typeof item>=>!!item):[];
+    }
+    function assigned(kind:ChatAccessKind,agentId:string,id:string){
+      // Preserve the qualified built-in responder. Other responder/tool
+      // combinations require their own installed activation qualification.
+      return agentId==='tori'&&(owner.chatAccess?.permits(kind,agentId,id,true)??true);
+    }
+    async function eligibleChatSkills(
+      session:Readonly<{workspaceId:string;profileId:string;activationRootId?:string}>, route:ExtensionRoute,
+    ){
+      if(options.extensions?.extensionAgentTurns?.active()||session.activationRootId||!await native.stillAuthorized())return [];
+      const subject={actorId:actor.actorId,workspaceId:session.workspaceId,profileId:session.profileId,
+        releaseVersion:native.selection.releaseVersion,selectionRevision:native.selectionRevision};
+      const checked=await Promise.all(extensionChatSkills.map(async source=>{
+        try {
+          const epoch=source.admissionEpoch();
+          if(!epoch||!assigned('skill',session.profileId,source.id)||!source.modelRouteSupported(route)||
+            !await source.eligible(subject)||!assigned('skill',session.profileId,source.id)||source.admissionEpoch()!==epoch)return;
+          return {source,epoch};
+        }catch{return;}
+      }));
+      return await native.stillAuthorized()?checked.filter(item=>item!==undefined):[];
     }
     function policyWithChat(base:string,eligible:Awaited<ReturnType<typeof eligibleChatTools>>){
       const dynamic=eligible.filter(item=>item.tool.admissionEpoch).map(item=>[item.ref.capabilityId,item.epoch]);
@@ -1268,12 +1308,16 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const {effective,route:appliedRoute}=configured;
         const baseTools=modeTools(effective.selection.modeId,session.profileId);
         if(!baseTools)return;
+        const accessRevision=owner.chatAccess?.revision();
         const eligible=await eligibleChatTools(session,appliedRoute);
+        if(accessRevision!==owner.chatAccess?.revision())return;
         const refs=eligible.map(item=>item.ref);
         const permittedTools=[...baseTools,...refs];
         const requestedTools=[...effective.selection.tools,...refs];
         const profileSettings=shared?await participantInstructions(session.profileId).view():undefined;
-        const basePolicyRevision=shared?'1.'+session.responderRevision+'.'+profileSettings!.revision:'1';
+        if(accessRevision!==owner.chatAccess?.revision())return;
+        const basePolicyRevision=shared?'1.'+session.responderRevision+'.'+profileSettings!.revision+
+          (accessRevision===undefined?'':'.'+accessRevision):'1';
         return {selectionId:selectionId?.startsWith('once.')?selectionId:'switch.'+session.id,settingsRevision:String(effective.settingsRevision),
           policyRevision:policyWithChat(basePolicyRevision,eligible),basePolicyRevision,
           ...(profileSettings?.appliedInstructionsRevision===undefined?{}:{appliedInstructionsRevision:profileSettings.appliedInstructionsRevision}),
@@ -1381,32 +1425,32 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
               latest.route.providerConnectionId!==configured.route.providerConnectionId)return;
             const custom=management?.read(session.profileId);
             if(session.activationRootId&&(custom?.status!=='active'||!profileUses.has(session.profileId)))return;
+            const skills=extensionChatSkills.length?await eligibleChatSkills(session,configured.route):[];
+            if(extensionChatSkills.length){
+              const choiceAfterSkills=await readSelection(actor,session,binding.selectionId);
+              if(choiceAfterSkills?.policyRevision!==binding.policyRevision||
+                choiceAfterSkills.settingsRevision!==binding.settingsRevision)return;
+            }
             const displayPort=portFor(binding);
-            // The native adapter independently verifies the resolved, registered Mastra
-            // endpoint. A custom endpoint or non-catalog adapter cannot opt in.
+            // The pinned native GLM sideband is qualified only without SDK
+            // tools. Native skill discovery tools also count for that contract.
             const displayBinding=displayPort===nativeThinkingPort&&
-              (configured.effective.endpoint!==undefined||adapter.routeId!=='mastra-api:'+binding.providerId)
+              (skills.length||configured.effective.endpoint!==undefined||adapter.routeId!=='mastra-api:'+binding.providerId)
               ?undefined:displayPort?.binding;
             const bridge:typeof capabilityBridge=qualification?{
               ...capabilityBridge,quietWriteApprovals:qualification.quietWriteApprovals,
               invoke:(...args)=>proposalLease.run(qualification!,()=>capabilityBridge.invoke(...args)),
             }:capabilityBridge;
-            const registeredSkills=cumulativeCatalog ? extensionChatTools.filter(({tool,ref})=>
-              tool.runtimeSkill&&tool.admissionEpoch&&binding.allowedTools.some(allowed=>
-                allowed.capabilityId===ref.capabilityId&&allowed.capabilityRevision===ref.capabilityRevision)) : [];
-            const governedSkills:GovernedSkillPolicy|undefined=registeredSkills.length ? {
+            const governedSkills:GovernedSkillPolicy|undefined=skills.length ? {
               workspaceId:session.workspaceId,
               async admit(scope){
                 if(scope.actorId!==actor.actorId||scope.workspaceId!==session.workspaceId||
                   scope.threadId!==session.threadId||scope.activationVersion!==derived.activationVersion||
                   scope.agentProfileVersion!==derived.agentProfileVersion)return;
-                const admitted=await eligibleChatTools(session,configured.route);
-                const skills=admitted.flatMap(item=>registeredSkills.some(registered=>registered.tool===item.tool)&&item.tool.runtimeSkill
-                  ? [{skill:item.tool.runtimeSkill,tool:item.tool,epoch:item.epoch}] : []);
-                if(!skills.length)return;
                 const grant={
-                  scope,skills:skills.map(item=>item.skill),
+                  scope,skills:skills.map(item=>item.source.skill),
                   async stillCurrent(){
+                    const accessRevision=owner.chatAccess?.revision();
                     if(closed||!await native.stillAuthorized())return false;
                     const active=authorizedSession(actor,scope.threadId);
                     if(active?.id!==session.id||active.workspaceId!==scope.workspaceId||active.profileId!==session.profileId)return false;
@@ -1416,12 +1460,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
                       turn.admission.agentProfileVersion!==scope.agentProfileVersion)return false;
                     const choice=await readSelection(actor,active,binding.selectionId);
                     if(choice?.policyRevision!==binding.policyRevision||choice.settingsRevision!==binding.settingsRevision)return false;
-                    const eligible=await eligibleChatTools(active,configured.route);
+                    const eligible=await eligibleChatSkills(active,configured.route);
                     const current=authorizedSession(actor,scope.threadId);
-                    return !closed&&current?.id===active.id&&current.workspaceId===scope.workspaceId&&
+                    return !closed&&accessRevision===owner.chatAccess?.revision()&&
+                      current?.id===active.id&&current.workspaceId===scope.workspaceId&&
                       current.profileId===active.profileId&&skills.every(pinned=>
-                        pinned.tool.admissionEpoch?.()===pinned.epoch&&
-                        eligible.some(item=>item.tool===pinned.tool&&item.epoch===pinned.epoch));
+                        assigned('skill',active.profileId,pinned.source.id)&&pinned.source.admissionEpoch()===pinned.epoch&&
+                        eligible.some(item=>item.source===pinned.source&&item.epoch===pinned.epoch));
                   },
                 };
                 return await grant.stillCurrent()?grant:undefined;
@@ -1645,7 +1690,55 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         }});
       },
     }):undefined;
+    const chatAccess=owner.chatAccess;
+    const accessPort=chatAccess?{
+      async read():Promise<ChatAccessView>{
+        if(closed||!await native.stillAuthorized())throw Error('TORI_CHAT_ACCESS_UNAVAILABLE');
+        const state=await owner.settings.view();
+        const route=(await ownerRoute(state.revision))?.route;
+        const currentRevision=chatAccess.revision();
+        const subject={workspaceId:owner.workspace.id,profileId:'tori'};
+        const effectiveTools=new Set(route?(await eligibleChatTools(subject,route)).map(item=>item.tool):[]);
+        const effectiveSkills=new Set(route?(await eligibleChatSkills(subject,route)).map(item=>item.source):[]);
+        const profiles=selectableAgents().map(({id,title})=>({id,title}));
+        const tools:Record<string,readonly ChatAccessItem[]>={};
+        const skills:Record<string,readonly ChatAccessItem[]>={};
+        for(const {id:profileId} of profiles){
+          const ready=profileId==='tori';
+          const project=(kind:ChatAccessKind,id:string,title:string,description:string,
+            origin:{title:string;version:string}|undefined,routeSupported:boolean,effective:boolean,approval?:boolean):ChatAccessItem=>{
+            const canAssign=ready&&!!origin;
+            const isAssigned=canAssign&&assigned(kind,profileId,id);
+            return {id,title,description,origin:origin?.title??'Tori',version:origin?.version??'1',
+              assigned:isAssigned,effective:ready&&effective,canAssign,...(approval===undefined?{}:{approval}),
+              ...(!ready?{reason:'Unavailable for this agent.'}:!canAssign?{reason:'Unavailable in this release.'}:
+                !isAssigned?{reason:'Off for this agent.'}:!routeSupported?{reason:'Choose a supported model in chat.'}:
+                !effective?{reason:'Unavailable in the current extension selection.'}:{})};
+          };
+          tools[profileId]=extensionChatTools.map(({tool})=>project('tool',tool.actionId,
+            tool.actionId==='tori.builder.prepare'?'Prepare extension candidate':tool.actionId.split('.').at(-1)!.replaceAll('-',' '),
+            tool.description,tool.origin,
+            !!route&&tool.modelRouteSupported(route),effectiveTools.has(tool),!!tool.write));
+          skills[profileId]=extensionChatSkills.map(source=>project('skill',source.id,
+            source.skill.name,source.skill.description,source.origin,!!route&&source.modelRouteSupported(route),effectiveSkills.has(source)));
+        }
+        if(closed||!await native.stillAuthorized()||currentRevision!==chatAccess.revision())
+          throw Error('TORI_CHAT_ACCESS_UNAVAILABLE');
+        return {revision:currentRevision,agents:profiles,tools,skills};
+      },
+      async change(command:ChatAccessChange):Promise<ChatAccessView>{
+        if(closed||command.agentId!=='tori'||!availableProfile(command.agentId)||
+          !await native.stillAuthorized())throw Error('TORI_CHAT_ACCESS_DENIED');
+        const known=command.kind==='tool'
+          ?extensionChatTools.some(({tool})=>tool.actionId===command.id&&!!tool.origin)
+          :extensionChatSkills.some(source=>source.id===command.id&&!!source.origin);
+        if(closed||!known)throw Error('TORI_CHAT_ACCESS_DENIED');
+        if(!chatAccess.set(command))throw Error('TORI_CHAT_ACCESS_STALE');
+        return this.read();
+      },
+    }:undefined;
     const runtime = Object.freeze({
+      ...(accessPort?{chatAccess:accessPort}:{}),
       ...(extensionNative?{extensionNative}:{}),
       ...(ownerBuilderPreparation?{builderPreparation:{
         async read(sessionId:string,turnId:string){

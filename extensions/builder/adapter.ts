@@ -122,7 +122,6 @@ export function openBuilder(options:Readonly<{
       }
       const tool:NativeWorkspaceChatTool={
         actionId,description:'Prepare an extension for a workspace log. Map its title, short description, and date, text, or HTTPS fields. Use roles group-date and next-step when requested. Cannot install it.',
-        runtimeSkill,
         inputValidationFeedback:builderInputFeedback,
         input:briefContract,write:{capabilityId,capabilityRevision:revision,permissions:[actionId],output},modelRouteSupported:options.allowedRoute,
         admissionEpoch(){const a=capture();return a&&epoch(a);},
@@ -180,7 +179,17 @@ export function openBuilder(options:Readonly<{
           const review=await readPreview(sessionId);
           if(review)return {surfaceId:builderSurface,artifactId:review.candidateId,label:'Preview '+review.title};
         },
-        chatTools:[tool],contracts:[briefContract,output],
+        chatTools:[tool],
+        chatSkills:[{
+          id:extensionId+'.guidance',manifestRevision:revision,skill:runtimeSkill,modelRouteSupported:options.allowedRoute,
+          admissionEpoch(){const a=capture();return a&&epoch(a);},
+          async eligible(s){
+            const a=capture();
+            return !!a&&s.actorId===host.ownerActorId&&s.workspaceId===host.workspaceId&&s.profileId==='tori'&&
+              s.releaseVersion===a.releaseVersion&&s.selectionRevision===a.selectionOccurrence&&await host.lifecycle.authorizes(a);
+          },
+        }],
+        contracts:[briefContract,output],
         compilerContracts:[briefContract,output].map(({id,revision})=>({id,revision})),
         capabilities:[{id:capabilityId,revision,input:briefContract,output,effect:'write',permissions:[actionId],idempotency:'keyed',
           async invoke(value,ctx){
@@ -191,7 +200,7 @@ export function openBuilder(options:Readonly<{
             const inputs={brief:canonical(value)};
             const result=await runStage04Worker({program,inputs,policy:options.workerPolicy,signal:s.signal});
             if(!await allowed(scope))throw Error('BUILDER_REVOKED');
-            const current=()=>!s.signal?.aborted&&host.lifecycle.isCurrent(scope.activation)?'allow':'stale';
+            const current=()=>!s.signal?.aborted&&d.stillAssigned()&&host.lifecycle.isCurrent(scope.activation)?'allow':'stale';
             const invocation={...principal,extensionId,actionId,actionRevision:revision,
               selection:{release:s.releaseVersion,occurrence:String(s.selectionRevision)},activationId:d.workflowActivationVersion,
               operationId:d.idempotencyKey,nativeRunId:ctx.runId,programDigest:digest(program),inputDigest:digest(inputs),

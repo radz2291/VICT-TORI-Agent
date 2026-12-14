@@ -146,7 +146,7 @@ export async function openWorkspaceExtensions(options:Options){
           return options.startScopedAgentTurn(activation,...args);
         },
       });
-      function exact(kind:'route'|'ui'|'action',id:string,revision:string,module?:string){
+      function exact(kind:'route'|'ui'|'action'|'skill',id:string,revision:string,module?:string){
         return row.snapshot.manifest.contributions.some(value=>value.kind===kind&&value.id===id&&value.revision===revision&&
           (module===undefined||value.module===module));
       }
@@ -154,6 +154,12 @@ export async function openWorkspaceExtensions(options:Options){
          entry.surfaces.some(x=>!exact('route',x.id,x.revision))||entry.documents.some(x=>!exact('ui',x.id,x.revision,x.module))){
         await entry.close?.();
         throw new Error('TORI_EXTENSION_UI_REGISTRATION_MISMATCH');
+      }
+      if(entry.chatSkills?.some(source=>!exact('skill',source.id,source.manifestRevision)||
+        source.skill.extensionId!==extensionId||
+        !row.snapshot.manifest.contributions.some(item=>item.kind==='skill'&&item.id===source.id&&item.effect==='read'&&item.scope==='workspace'))){
+        await entry.close?.();
+        throw new Error('TORI_EXTENSION_CHAT_SKILL_MANIFEST_MISMATCH');
       }
       for(const tool of entry.chatTools??[]){
         if(!tool.write)continue;
@@ -191,6 +197,10 @@ export async function openWorkspaceExtensions(options:Options){
         const has=(extensionId:string,kind:string,id:string,revision:string)=>set.contributions.some(x=>
           x.extensionId===extensionId&&x.kind===kind&&x.id===id&&x.revision===revision);
         const installed=[...opened].filter(([id])=>set.lock.packages.some(pkg=>pkg.id===id));
+        const origin=(id:string)=>{
+          const row=rows.find(item=>item.id===id)!;
+          return Object.freeze({id,title:row.definition.title,version:row.version});
+        };
         const names=new Map<string,WorkspaceExtensionRuntime>();
         const documents=installed.flatMap(([extensionId,entry])=>entry.documents.filter(row=>has(extensionId,'ui',row.id,row.revision))
           .map(row=>({...row,extensionId})));
@@ -209,7 +219,10 @@ export async function openWorkspaceExtensions(options:Options){
         }
         return {
           documents,capabilities,agentActions,
-          chatTools:installed.flatMap(([id,x])=>(x.chatTools??[]).filter(tool=>has(id,'action',tool.actionId,'1'))),
+          chatTools:installed.flatMap(([id,x])=>(x.chatTools??[]).filter(tool=>has(id,'action',tool.actionId,'1'))
+            .map(tool=>({...tool,origin:origin(id)}))),
+          chatSkills:installed.flatMap(([id,x])=>(x.chatSkills??[]).filter(source=>has(id,'skill',source.id,source.manifestRevision))
+            .map(source=>({...source,origin:origin(id)}))),
           contracts:installed.flatMap(([,x])=>x.contracts??[]),
           compilerContracts:installed.flatMap(([,x])=>x.compilerContracts??[]),
           compilerCapabilities:installed.flatMap(([,x])=>x.compilerCapabilities??[]),

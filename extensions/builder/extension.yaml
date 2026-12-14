@@ -7,5 +7,6 @@ contributions:
   - {kind: route, id: tori.builder.workspace, revision: "1", contract: "tori.builder.prepare.input@1", implementation: "tori.builder.native@1", effect: read, scope: workspace, module: declarations/proposal.yaml}
   - {kind: action, id: tori.builder.prepare, revision: "1", contract: "tori.builder.prepare.input@1", implementation: "tori.builder.native@1", effect: write, scope: workspace, module: declarations/proposal.yaml}
   - {kind: capability, id: tori.builder.prepare.effect, revision: "1", contract: "tori.builder.prepare.input@1", implementation: "tori.builder.native@1", effect: write, scope: workspace, module: declarations/proposal.yaml}
+  - {kind: skill, id: tori.builder.guidance, revision: "1", contract: "tori.builder.guidance@1", implementation: "tori.builder.native@1", effect: read, scope: workspace, module: declarations/proposal.yaml}
 grants: [tori.builder.prepare]
 secretSlots: []

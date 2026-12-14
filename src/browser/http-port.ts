@@ -1,4 +1,5 @@
 import {createStage02HttpPort} from './stage02-port.ts';
+import {chatAccessEndpoint,type ChatAccessChange,type ChatAccessView} from './chat-access-port.ts';
 import type { InlineVersionCommand } from './inline-version-port.ts';
 import { archivedDeleteEndpoint,type ArchivedDeleteRequest,type ArchivedDeleteResult,type ArchivedDeleteSelection } from './archived-delete-port.ts';
 import type { ChatMetadataMutation } from '../workspace/store';
@@ -87,7 +88,23 @@ export function createHttpWorkspacePort(): WorkspacePort {
     if(!response.ok)throw new Error('Chat deletion request rejected');
     return await response.json();
   }
+  async function chatAccessRequest(command?:ChatAccessChange):Promise<ChatAccessView|undefined>{
+    const response=await fetch(chatAccessEndpoint,{credentials:'same-origin',cache:'no-store',redirect:'error',
+      ...(command?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(command)}:{})});
+    if(response.status===401){disconnect();throw new WorkspaceDisconnected();}
+    if(response.status===404&&!command)return;
+    if(!response.ok)throw new Error('Chat access could not be updated');
+    return await response.json() as ChatAccessView;
+  }
   return {
+    chatAccess:{
+      read:()=>chatAccessRequest(),
+      async change(command){
+        const view=await chatAccessRequest(command);
+        if(!view)throw new Error('Chat access unavailable');
+        return view;
+      },
+    },
     stage02:createStage02HttpPort(disconnect),
     archivedDeletion:{
       async eligible(){return (await archiveDeleteRequest() as {eligible:readonly ArchivedDeleteSelection[]}).eligible;},
