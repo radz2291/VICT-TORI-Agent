@@ -227,7 +227,7 @@ async function proveCodingPlan(){
     ],{encoding:'utf8'})).packageSetDigest,
     authorPolicy:{wallMs:10000,messageBytes:524288},reviewValidityMs:15*60_000,
     isClosing:()=>false,readOperator:()=>app?.stage04,
-    allowedRoute:route=>route.routeId===codingPlan.routeId&&route.providerId===provider&&route.modelId===model,
+    recordWriteRoute:route=>route.routeId===codingPlan.routeId&&route.providerId===provider&&route.modelId===model,
   });
   const {directory}=review;
   const options={directory,assetsDir,vaultKey:key,integratedOwnerCatalog:true as const,

@@ -9,6 +9,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createWindowsToriReview} from '../../scripts/review-stage04-windows.mts';
 import {startDisposableBranchTreeReview} from '../../src/host/dedicated-branch-tree-launcher.ts';
 import {stage04ChatGptPlan} from '../../src/host/qualified-plan-summary.ts';
+import {createChatGptPlanProvider} from '../../src/host/chatgpt-plan-provider.ts';
 import {startStage02Preview} from '../../src/host/stage02-preview.ts';
 import {readWindowsWorkerPolicy} from '../../src/stage04/worker/windows-helper/policy.mjs';
 
@@ -27,6 +28,7 @@ const syntheticGrant = 'fixture-only-chatgpt-builder-token';
 const endpoint = 'https://api.openai.com/v1/responses';
 const buildPrompt = 'Build a Film Practice Log for my fictional rehearsal, with a date, what I practiced, what worked and why, a next experiment, and an optional HTTPS source link. Show me a preview first.';
 const buildReply = 'The fictional Film Practice Log is ready to preview.';
+const ordinaryPrompt = 'Say one short line about the fictional lantern.';
 const followUpPrompt = 'Say one short line about the fictional lantern in the same conversation.';
 const followUpReply = 'The lantern stays by the fictional doorway.';
 const skillName = 'tori-extension-builder';
@@ -54,15 +56,16 @@ const pin = (index: number) => ({id: 'fc_fixture_' + index, call_id: 'call_fixtu
 const fetchLocal = globalThis.fetch;
 const successfulLocalBoots = new Set<string>();
 const detachedRead = /^\/api\/extensions\/surfaces\/(tori\.film-practice-log-[a-f0-9]{32})\/\1\.workspace\/[1-9]\d*\/[1-9]\d*$/u;
-const requests: {turn: 'build' | 'follow-up'; priorToolResults: number; continuedOpaque: boolean}[] = [];
+const requests: {turn: 'build' | 'follow-up' | 'ordinary'; priorToolResults: number; continuedOpaque: boolean}[] = [];
+let accountCatalogReads = 0;
 let wireFailure: string | undefined;
 let skillRevision: string | undefined;
 
 function providerFrames(index: number, call?: typeof steps[number], reply?: string) {
   const output: object[] = [];
-  const response = {id: 'resp_fixture_' + index, model, created_at: 1};
+  const response = {id: 'resp_fixture_' + index, model: unsupportedModel ?? model, created_at: 1};
   const frames: object[] = [{type: 'response.created', response}];
-  if (index === 0) {
+  if (index === 0 && !unsupportedModel) {
     const item_id = 'rs_fixture_0';
     const reasoning = {type: 'reasoning', id: item_id, encrypted_content: opaqueCanary};
     const part = {type: 'summary_text', text: ''};
@@ -104,17 +107,25 @@ type WireItem = {type?: string; role?: string; id?: string; call_id?: string; na
   name?: string; arguments?: string; output?: unknown; encrypted_content?: string; content?: unknown};
 type WireTool = {type?: string; name?: string; tools?: WireTool[]};
 async function runProvider(request: Request) {
-  assert.ok(!unsupportedModel, 'Reading model availability must not dispatch inference');
   assert.ok(request.url === endpoint && request.method === 'POST', 'Blocked any nonfixture provider endpoint');
   assert.ok(request.headers.get('authorization') === 'Bearer ' + syntheticGrant, 'Expected the synthetic plan grant');
   const body = await request.json() as {model: string; store: boolean; stream: boolean; previous_response_id?: string;
     reasoning?: {summary: string}; input: WireItem[]; tools?: WireTool[]};
-  assert.equal(body.model, model);
+  assert.equal(body.model, unsupportedModel ?? model);
   assert.equal(body.store, false);
   assert.equal(body.stream, true);
   assert.equal(body.previous_response_id, undefined);
-  assert.equal(body.reasoning?.summary, 'auto');
   assert.ok(Array.isArray(body.input), 'Expected public Responses input array');
+  if (unsupportedModel) {
+    assert.equal(requests.length, 0, 'Builder dispatch must not follow the ordinary turn');
+    assert.equal(body.reasoning?.summary, undefined);
+    assert.equal(body.tools?.length ?? 0, 0);
+    assert.ok(JSON.stringify(body.input.findLast(item => item.role === 'user')).includes(ordinaryPrompt));
+    assert.ok(!JSON.stringify(body.input).includes(skillInstructions));
+    requests.push({turn: 'ordinary', priorToolResults: 0, continuedOpaque: false});
+    return providerFrames(0, undefined, followUpReply);
+  }
+  assert.equal(body.reasoning?.summary, 'auto');
 
   const stepIndex = requests.length;
   assert.ok(!disconnectDuringBuild || stepIndex===0, 'A disabled connection attempted a continuation');
@@ -231,13 +242,41 @@ function proveCandidateReceipt(directory: string) {
   }
 }
 
+async function accountConnection() {
+  if (!unsupportedModel) return {
+    routeId: route, label: 'Fictional ChatGPT connection', modelIds: [model],
+    protectedGrant: JSON.stringify({schema: 'tori.chatgpt-plan-grant@1', token: syntheticGrant,
+      expiresAt: Date.now() + 600_000, models: [model]}),
+  };
+  // Only the network-free consent fixture is driven here. Its catalogue uses the
+  // real Plan adapter's normalization and the normal trusted connection store.
+  const fixture = createChatGptPlanProvider({
+    auth: {start: () => ({
+      authorizationUrl: 'https://fictional.invalid/authorize',
+      cancel() {},
+      async complete() {
+        return {accessToken: syntheticGrant, expiresAt: Date.now() + 600_000,
+          clientId: 'fixture-client', subject: 'fictional-owner', scopes: ['chatgpt.tokens.use.direct', 'resource.invoke']};
+      },
+    })},
+    async request(url, init) {
+      assert.equal(url, 'https://api.openai.com/v1/models');
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ' + syntheticGrant);
+      accountCatalogReads++;
+      return Response.json({models: [{slug: unsupportedModel, visibility: 'list'}]});
+    },
+  });
+  return fixture.start({hostId: 'fixture-host', redirectUri: 'http://127.0.0.1:8000/auth/callback'})
+    .finish('http://127.0.0.1:8000/auth/callback?code=fixture');
+}
+
 async function browserProof(input: object, bootstrap: string) {
   const child = spawn('python', ['test/host/stage04-chatgpt-builder.py'], {windowsHide: true, stdio: ['pipe', 'pipe', 'pipe']});
   let output = '', diagnostics = '';
   child.stdout.setEncoding('utf8').on('data', data => {output += data;});
   child.stderr.setEncoding('utf8').on('data', data => {diagnostics += data;});
   child.stdin.end(JSON.stringify({bootstrap, chromium, buildPrompt, buildReply, followUpPrompt, followUpReply,
-    summaryText, opaqueCanary, ...input}));
+    summaryText, opaqueCanary, ordinaryPrompt, ...input}));
   const exit = await new Promise<number | null>((done, failed) => {
     child.once('error', failed);
     child.once('close', done);
@@ -280,12 +319,8 @@ try {
   assert.equal(expectedCatalog.length, 317);
   assert.equal(createHash('sha256').update(JSON.stringify(expectedCatalog)).digest('hex'),
     '1622b360fad8baa96bb9797e6aaccc95f20cb4793838807f6c0fd1df428a1e25');
-  const modelIds = unsupportedModel ? [model, unsupportedModel] : [model];
-  const added = await connections.recordConsentedConnection(initial.revision, {
-    routeId: route, label: 'Fictional ChatGPT connection', modelIds,
-    protectedGrant: JSON.stringify({schema: 'tori.chatgpt-plan-grant@1', token: syntheticGrant,
-      expiresAt: Date.now() + 600_000, models: modelIds}),
-  });
+  const added = await connections.recordConsentedConnection(initial.revision, await accountConnection());
+  assert.deepEqual(added.connections[0]?.modelIds, [unsupportedModel ?? model]);
   const connectionId = added.connections[0]!.id;
   const {server} = launch.host;
   const boot = await fetchLocal(server.bootstrapUrl, {redirect: 'manual'});
@@ -299,13 +334,13 @@ try {
     return (await response.json()).view;
   };
   const enabled = await configure({action: 'set-enabled', revision: added.revision, connectionId, enabled: true});
-  const expectedCapabilities = {connection:'enabled',chat:'supported',nativeTools:'supported',thinking:'supported',
-    thinkingDisplay:{format:'summary',availability:'all-turns'}};
-  assert.deepEqual(added.connections[0]?.capabilities?.[model], {...expectedCapabilities,connection:'disabled'});
-  assert.deepEqual(enabled.connections[0]?.capabilities?.[model], expectedCapabilities);
-  if (unsupportedModel) assert.deepEqual(enabled.connections[0]?.capabilities?.[unsupportedModel], {
-    connection:'enabled',chat:'supported',nativeTools:'unsupported',thinking:'unsupported',
-  });
+  const expectedCapabilities = unsupportedModel
+    ? {connection:'enabled',chat:'supported',nativeTools:'unsupported',thinking:'unsupported'}
+    : {connection:'enabled',chat:'supported',nativeTools:'supported',thinking:'supported',
+      thinkingDisplay:{format:'summary',availability:'all-turns'}};
+  const selectedModel = unsupportedModel ?? model;
+  assert.deepEqual(added.connections[0]?.capabilities, {[selectedModel]: {...expectedCapabilities,connection:'disabled'}});
+  assert.deepEqual(enabled.connections[0]?.capabilities, {[selectedModel]: expectedCapabilities});
   const selected = await configure({action: 'set-default', revision: enabled.revision,
     selection: {connectionId, modelId: unsupportedModel ?? model, modeId: initial.modes[0]!.id, tools: []}});
   disconnectFixture = async()=>{
@@ -315,15 +350,22 @@ try {
   const browser = await browserProof({origin: server.origin, unsupportedModel, disconnectDuringBuild,
     apiKeyRoutes: initial.routes.filter(r => r.authorization !== 'sign-in').length}, server.issueBootstrapUrl());
   assert.equal(wireFailure, undefined);
-  assert.equal(requests.length, unsupportedModel ? 0 : disconnectDuringBuild ? 1 : steps.length + 2);
+  assert.equal(requests.length, unsupportedModel || disconnectDuringBuild ? 1 : steps.length + 2);
+  assert.equal(accountCatalogReads, unsupportedModel ? 1 : 0);
+  if (unsupportedModel) {
+    assert.equal(requests[0]?.turn, 'ordinary');
+    const after = await connections.view();
+    assert.equal(after.revision, selected.revision, 'The Builder path must not switch model or rewrite Settings');
+    assert.deepEqual(after.connections[0]?.modelIds, [unsupportedModel]);
+  }
   const candidate = unsupportedModel || disconnectDuringBuild ? undefined : proveCandidateReceipt(directory);
-  if(disconnectDuringBuild){
+  if (disconnectDuringBuild || unsupportedModel) {
     const staging=new DatabaseSync(join(directory,'stage04-staging.sqlite'),{readOnly:true});
     try{assert.equal(staging.prepare('SELECT count(*) AS count FROM tori_build_staging_v1').get()?.count,0);}
     finally{staging.close();}
   }
   assert.deepEqual(readServingSelection(directory), initialSelection);
-  console.log(JSON.stringify({browser, candidate, skillRevision, requests, servingSelectionUnchanged: true, settingsCapabilities: expectedCapabilities, packageSetDigest}));
+  console.log(JSON.stringify({browser, candidate, skillRevision, requests, servingSelectionUnchanged: true, settingsCapabilities: expectedCapabilities, accountCatalogReads, packageSetDigest}));
 } catch (error) {
   console.error(JSON.stringify({wireFailure, modelRequests: requests.length, skillRevision}));
   throw error;

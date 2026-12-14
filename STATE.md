@@ -16,9 +16,12 @@ from the exact installed adapter. Regular ChatGPT sign-in remains text-only for
 that model. Both setups display the bound approved Thinking summary.
 A controlled browser run passed native skill loading, explicit Prepare,
 Film Practice Log Preview and a fictional Try save/reload. The catalogue and
-guarded Delete checks passed. Exact-package live review with eligible owner
-consent and fresh independent Foundry verification remain open. Direct Coding
-Plan live testing remains held. [Stage 04 evidence](docs/evidence/04/chatgpt-plan-builder.md)
+guarded Delete checks passed. A Windows account fixture exposing only GPT-6.1
+Sol could chat, and the Builder entry refused without dispatch or model switch.
+The mounted Foundry source map, briefing and trace matched the selected release.
+Exact-package live review with eligible owner consent and owner acceptance
+remain open. Direct Coding Plan live testing remains held.
+[Stage 04 evidence](docs/evidence/04/chatgpt-plan-builder.md)
 
 ### Earlier cumulative review checkpoint
 

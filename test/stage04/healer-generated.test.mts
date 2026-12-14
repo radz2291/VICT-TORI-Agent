@@ -124,7 +124,7 @@ test('generated Film Practice Log heals by exact approved compatible rollback; f
   const packageSetDigest=JSON.parse(execFileSync(process.execPath,[
     'scripts/verify-stage02-package-pins.mjs','vendor/stage02/manifest.json','package-lock.json',
   ],{encoding:'utf8'})).packageSetDigest;
-  const builder=openBuilder({packageSetDigest,workerPolicy:policy,authorPolicy:{wallMs:15000,messageBytes:1048576},allowedRoute:r=>r.routeId==='stage02-generated-preview'&&r.providerId===OFFLINE_MODEL_PROVIDER&&r.modelId===OFFLINE_MODEL_ID});
+  const builder=openBuilder({packageSetDigest,workerPolicy:policy,authorPolicy:{wallMs:15000,messageBytes:1048576},fixtureRoute:r=>r.routeId==='stage02-generated-preview'&&r.providerId===OFFLINE_MODEL_PROVIDER&&r.modelId===OFFLINE_MODEL_ID});
   let operatorDecision:Parameters<SyntheticChatWriteOperator['bind']>[0]|undefined;
   const materials=new Map<string,Stage04SelectedMaterial>();
   const evidence=new Map<string,string>();

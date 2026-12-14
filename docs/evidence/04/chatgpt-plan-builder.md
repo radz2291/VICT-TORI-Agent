@@ -228,3 +228,92 @@ The pinned Foundry skill remains the version identified above. Fresh independent
 review of this replacement and an exact-build live run with eligible app-specific
 authorization remain open. No owner acceptance or generated extension installation
 was recorded.
+
+
+## Single-model account and final inspection checks
+
+The Windows account fixture returned only `gpt-6.1-sol` from the intercepted
+ChatGPT model catalogue. The real Plan provider filtered and saved that list
+through the trusted Settings connection port. The actual composer offered
+GPT-6.1 Sol and the workspace-default shortcut. Ordinary chat completed using
+that account model and sent zero SDK tools or prior tool results. The
+**Extension Builder** entry displayed the chat-only refusal. The whole check
+made one intercepted Responses request, for the ordinary reply. The Builder
+visit made zero, staged no candidate and left the Settings revision, model
+selection and serving occurrence unchanged. The fixture used an in-memory
+consent double and never opened provider sign-in.
+
+Windows integrated Builder launchers now use the installed capability resolver.
+The separate exact provider predicate continues to scope Scene Review and the
+installed record-write contribution. The isolated deterministic fixtures and
+historical one-shot qualification retain their explicit fixture route.
+They are outside the cumulative product launcher and cannot supply a route
+predicate to its Builder registration. No request-text heuristic is used.
+The two provider qualification launchers each passed a controlled native
+Builder invocation and Daily Reset Try with two same-date saves, one distinct
+date and the latest next step. Seven focused account, capability and Builder
+tests passed. Coding Plan Thinking still displayed only for tool-free requests.
+
+The cumulative GPT-6.2 Sol browser passed the governed positive path again
+through skill revision `sha256:6f0bbb1d8aec221ded24705db97f84b6193e20d6b66cbbdd29a63c8698115f1d`,
+candidate `1186a2acd39bc0e73fc2729404b05526` revision 1, Preview, Try save,
+reload and warm chat. The connection-disable fixture stopped after one
+intercepted request and left zero candidates. The clean asset build produced
+22 files at manifest SHA-256
+`00d982d431d6e1390f8a2ba70e7e8bd396cd0ad736519976e0a79fddd5741b26`.
+The 19 package pins retain digest
+`sha256:aacd06f549f11c308081b5a3adb04059e6d28395d2d3e45aadd83c57e237bb51`.
+The checkout reused its verified dependencies. No duplicate install was needed.
+
+### Foundry verdict
+
+The mounted SDK check is a **PASS for the selected structure, safe briefing
+and trace**. It directly inspected VICT's source-derived App Map model with
+212 entities and 242 relations. Its source matched, and its installed layer
+matched release, generation and structure digest at selection occurrence 2.
+The declared Prepare-to-effect edge appeared both in the graph and in the
+scoped trace. The ordinary baseline and cumulative candidate compare
+10 and 19 declared actions and each reports one opaque host boundary.
+The product proof separately links the actual native Prepare run and broker
+receipt with the staged candidate and disposable form result.
+
+**Designer browser rendering is unverified.** The pinned Foundry inspection
+reference explicitly specifies briefing and trace as the supported fallback
+when the viewer or connector is unavailable. The optional installed-description
+bridge needs a compatible App Map web build and a safe description. Its URL
+mode cannot use Tori's unavailable `/__governed/description` route.
+The upstream CF03 Designer example mounts its own Shift Desk fixture and
+cannot establish Tori's installed browser map. The gate requires comparison
+of the source-derived map against the selection. The SDK receipt supplies
+that structural comparison and reports its limits. No new endpoint or
+inspection grant was added.
+[Pinned inspection reference](https://github.com/radz2291/vict-02/blob/4bfac02691539cb9f02aef3b7753a1030e99b2cf/.agents/skills/vict-app-foundry/references/inspection.md)
+[Pinned App Map bridge](https://github.com/radz2291/vict-02/blob/4bfac02691539cb9f02aef3b7753a1030e99b2cf/.agents/skills/vict-app-foundry/map/README.md)
+[CF03 example](https://github.com/radz2291/vict-02/blob/4bfac02691539cb9f02aef3b7753a1030e99b2cf/examples/cf03-app-map/README.md)
+
+```powershell
+& $node node_modules/vite/bin/vite.js build --emptyOutDir
+& $node --disable-warning=ExperimentalWarning test/host/stage04-chatgpt-builder.proof.mts var/browser-build $worker --unsupported-model
+& $node --disable-warning=ExperimentalWarning test/host/stage04-chatgpt-builder.proof.mts var/browser-build $worker
+& $node --disable-warning=ExperimentalWarning test/host/stage04-chatgpt-builder.proof.mts var/browser-build $worker --disconnect-during-build
+& $node --disable-warning=ExperimentalWarning test/host/stage04-provider-inspection.proof.mts var/browser-build $worker
+& $node --disable-warning=ExperimentalWarning test/host/stage04-provider-route-parity.proof.mts integrated build var/browser-build $worker
+& $node --disable-warning=ExperimentalWarning test/host/stage04-provider-route-parity.proof.mts integrated build var/browser-build $worker --standard-zai
+```
+
+### Eventual owner sign-in
+
+Use the cumulative app entry `scripts/launch-tori-windows.mts` with the pinned
+prepared worker and a fresh private ready-file path. Open the launcher's
+one-use address locally in Codex. In **Settings → Models & providers → Add
+connection → Sign in with an account**, choose **ChatGPT** only when authorized
+to do the live review. Select GPT-6.2 Sol if this app-specific consent offers
+it. An account that offers GPT-6.1 Sol alone can use ordinary chat.
+A separate explicit decision is required for installing an exact candidate.
+The ready path plus `.stop` stops the isolated app and removes its disposable
+workspace. Live provider verification and owner acceptance remain open.
+
+```powershell
+$reviewReady = Join-Path (Get-Location).Path ('var/chatgpt-owner-review-' + [guid]::NewGuid().ToString('N') + '.json')
+& $node scripts/launch-tori-windows.mts $worker $reviewReady
+```

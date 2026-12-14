@@ -75,7 +75,7 @@ type Scope=Readonly<{subject:Parameters<NativeWorkspaceChatTool['invoke']>[0];ac
 const epoch=(a:ExtensionActivation)=>JSON.stringify([a.releaseVersion,a.selectionOccurrence,a.epoch]);
 export function openBuilder(options:Readonly<{
   workerPolicy:Parameters<typeof runStage04Worker>[0]['policy'];authorPolicy:{wallMs:number;messageBytes:number};
-  packageSetDigest:string;allowedRoute?:NativeWorkspaceChatTool['modelRouteSupported'];onReceipt?:(receipt:unknown)=>void;
+  packageSetDigest:string;fixtureRoute?:NativeWorkspaceChatTool['modelRouteSupported'];onReceipt?:(receipt:unknown)=>void;
   chatModelHint?:string;
   previewForm?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},
     command:PreviewCommand,authorizes:()=>boolean|Promise<boolean>)=>Promise<ExtensionSurfaceResponse>;
@@ -83,8 +83,8 @@ export function openBuilder(options:Readonly<{
   prepareOwnerReview?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},signal:AbortSignal)=>
     Promise<Readonly<{id:string;candidateId:string;revision:string;kind:'install'|'rollback'}>|undefined>;
 }>):TrustedWorkspaceExtension {
-  const providerRequirement=options.allowedRoute
-    ?{modelRouteSupported:options.allowedRoute}
+  const providerRequirement=options.fixtureRoute
+    ?{modelRouteSupported:options.fixtureRoute}
     :{requiredProviderCapabilities:['chat','nativeTools'] as const};
   const instructions=readFileSync(new URL('./runtime-skill/SKILL.md',import.meta.url),'utf8');
   const workflow=readFileSync(new URL('./runtime-skill/references/workflow.md',import.meta.url),'utf8');

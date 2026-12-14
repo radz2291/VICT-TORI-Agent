@@ -101,6 +101,12 @@ try{
   assert.equal((await app!.environment.read()).entries.find(entry=>entry.id==='tori.builder')?.state,'enabled');
   const model=await mounted.inspect();
   assert.ok(model,'Expected a safe projection of the selected extension release.');
+  assert.equal(model.layers.source.state,'matched');
+  assert.equal(model.layers.installed.state,'current');
+  assert.equal(model.layers.installed.releaseVersion,selection.releaseVersion);
+  assert.equal(model.layers.installed.generation,selection.generation);
+  assert.equal(model.layers.installed.structureDigest,core.selection.structureDigest);
+  assert.equal(model.structureDigest,core.selection.structureDigest);
   const access={state:'allowed' as const,model};
   const briefing=readAppInspectorBriefing(access);
   assert.equal(briefing.state,'available');
@@ -114,6 +120,11 @@ try{
   assert.equal(briefing.authority.receipts,false);
   const action=model.entities.find(item=>item.kind==='action'&&item.localId===builderAction);
   assert.ok(action,'Selected native application must declare the Builder action.');
+  const effect=model.entities.find(item=>item.kind==='capability'&&item.localId===builderEffect);
+  assert.ok(effect,'Expected the effect to be present in the source-derived map.');
+  assert.ok(model.relations.some(edge=>edge.kind==='invokes'&&edge.from===action.key&&edge.to===effect.key));
+  assert.ok(core.coverage.find(area=>area.area==='actions').count>
+    baselineProof.coverage.find(area=>area.area==='actions').count);
   const trace=readAppInspectorTrace(access,action.key,{direction:'downstream'});
   assert.equal(trace.state,'available');
   const capabilityKeys=trace.nodes.filter(node=>node.kind==='capability'&&node.localId===builderEffect).map(node=>node.key);
@@ -127,6 +138,8 @@ try{
   assert.equal(blockedRequests,0);
   console.log(JSON.stringify({packageSetDigest,baseline:baselineProof,
     candidate:{...core,selectionOccurrence:selection.selectionRevision,viewer,
+      appMap:{source:model.layers.source.state,installed:model.layers.installed.state,
+        nodes:model.entities.length,relations:model.relations.length},
       coverage:briefing.domains.map(({area,coverage,count})=>({area,coverage,count})),
       builder:{action:action.localId,actionSource:action.source.state,capability:builderEffect,
         traceNodes:trace.nodes.map(({key,kind,localId})=>({key,kind,localId})),

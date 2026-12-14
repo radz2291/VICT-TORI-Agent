@@ -25,9 +25,8 @@ export function createWindowsToriReview(options:Readonly<{
     historyPageSize:10,authorPolicy:{wallMs:10000,messageBytes:524288},
     interactivePreviewValidityMs:15*60*1000,reviewValidityMs:15*60*1000,
     isClosing:options.isClosing,readOperator:options.readOperator,
-    ...(ownerCatalog?{capabilityQualifiedBuilder:true as const}:{}),
     // Scene Review and installed record writes retain their earlier exact scope.
-    allowedRoute:route=>toolRoutes.some(allowed=>route.routeId===allowed.routeId&&route.providerId===allowed.providerId&&
+    recordWriteRoute:route=>toolRoutes.some(allowed=>route.routeId===allowed.routeId&&route.providerId===allowed.providerId&&
       route.modelId===allowed.modelId),
   },ownerCatalog);
   return {...review,workspaceExtensions:[

@@ -80,7 +80,7 @@ test('ordinary chat builds and seals an uninstalled extension; its exact detache
     syntheticChatWriteOperator:{bind(next:NonNullable<typeof decide>){decide=next;}}};
   try{
     app=await startStage02Preview({...initial,workspaceExtensions:[openBuilder({workerPolicy:workerPolicy(),authorPolicy,packageSetDigest,
-      allowedRoute:supported,onReceipt:r=>receipts.push(r)})]});
+      fixtureRoute:supported,onReceipt:r=>receipts.push(r)})]});
     const api=await apiPort(app);
     async function mutate(cmd:object){return api.send(settings,{...cmd,expectedRevision:(await api.send(settings)).revision});}
     assert.doesNotMatch(JSON.stringify(await api.send(settings)),/film-practice-log/i);

@@ -49,12 +49,34 @@ with sync_playwright() as playwright:
     expect(button(nav, "Extension Builder")).to_be_visible()
     expect(button(nav, title)).to_have_count(0)
     if fixture.get("unsupportedModel"):
+        eligible = fixture["unsupportedModel"]
+
+        def check_composer_model():
+            options = button(page, "Chat options")
+            options.click()
+            trigger = page.locator("[data-ui-part=model-trigger]")
+            expect(trigger).to_contain_text(eligible)
+            trigger.click()
+            choices = page.locator("[data-ui-part=model-menu]").get_by_role("menuitemradio")
+            expect(choices).to_have_count(2)
+            expect(choices.nth(0)).to_have_text(re.compile("Use workspace default"))
+            expect(choices.nth(1)).to_have_text(re.compile(re.escape(eligible)))
+            assert "gpt-6.2-sol" not in choices.all_text_contents()
+            page.keyboard.press("Escape")
+            if options.get_attribute("aria-expanded") == "true":
+                options.click()
+
+        check_composer_model()
+        send(page, fixture["ordinaryPrompt"])
+        expect(page.get_by_test_id("conversation-feed").get_by_text(fixture["followUpReply"], exact=True)).to_be_visible()
         button(nav, "Extension Builder").press("Enter")
         expect(page.get_by_text("This model supports chat only in Tori. Choose a model with native tool support in Chat options.",
                                 exact=True)).to_be_visible()
         expect(button(nav, title)).to_have_count(0)
+        button(page, "Back to chat").press("Enter")
+        check_composer_model()
         browser.close()
-        print(json.dumps({"chatOnlyCapabilityShown": True, "unsupportedModel": fixture["unsupportedModel"]}))
+        print(json.dumps({"ordinaryChatReplied": True, "chatOnlyCapabilityShown": True, "composerModels": [eligible]}))
         sys.exit(0)
 
     inspect_catalog(page)
