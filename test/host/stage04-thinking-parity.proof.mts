@@ -241,8 +241,11 @@ async function proveCodingPlan(){
     const {view:added}=await session.request(settings,{action:'add',revision:initial.revision,
       label:'Fictional Coding Plan',routeId:codingPlan.routeId,modelIds:[model],secret:syntheticCredential});
     await selectModel(session,added.revision,added.connections[0].id,initial.modes[0].id);
-    const enabled=await send(session,directory,[...effectToolNames,...skillToolNames],2,false);
-    const enabledFollowUp=await send(session,directory,[...effectToolNames,...skillToolNames],2,false,
+    const connection=(await session.request(settings)).connections.find((entry:any)=>entry.id===added.connections[0].id);
+    assert.equal(connection?.capabilities[model].nativeTools,'supported');
+    assert.deepEqual(connection?.capabilities[model].thinkingDisplay,{format:'reasoning',availability:'all-turns'});
+    const enabled=await send(session,directory,[...effectToolNames,...skillToolNames],2,true);
+    const enabledFollowUp=await send(session,directory,[...effectToolNames,...skillToolNames],2,true,
       'Give the fictional follow-up with Tools and Skills assigned.',true);
     const catalog=await session.request(access);
     const tools=catalog.tools.tori.filter((entry:any)=>entry.assigned);
@@ -262,8 +265,8 @@ async function proveCodingPlan(){
     }
     for(const tool of tools)await disable('tool',tool.id);
     await freshChat();
-    const skillOnly=await send(session,directory,skillToolNames,0,false);
-    const skillFollowUp=await send(session,directory,skillToolNames,0,false,
+    const skillOnly=await send(session,directory,skillToolNames,0,true);
+    const skillFollowUp=await send(session,directory,skillToolNames,0,true,
       'Give the fictional follow-up with only Skills assigned.',true);
     await disable('skill',skills[0].id);
     await freshChat();
@@ -275,6 +278,8 @@ async function proveCodingPlan(){
     app=undefined;
     app=await startStage02Preview(options);
     session=await connect(app.server);
+    await reopened(session,enabled);
+    await reopened(session,skillOnly);
     await reopened(session,toolFree);
     const warm=await send(session,directory,[],0,true,'Give the fictional follow-up after reopening.',true);
     assert.notEqual(warm.diagnostic.replyId,toolFree.diagnostic.replyId);

@@ -48,7 +48,7 @@ test('Thinking requires the actual mounted display source and exact qualified mo
   const resolve=installed(true).resolve;
   assert.deepEqual(resolve('mastra-api:zai-coding-plan','glm-5.3-flash','enabled'),{
     connection:'enabled',chat:'supported',nativeTools:'supported',thinking:'supported',
-    thinkingDisplay:{format:'reasoning',availability:'tool-free'},
+    thinkingDisplay:{format:'reasoning',availability:'all-turns'},
   });
   assert.deepEqual(resolve('mastra-api:zai','glm-5.3-flash','enabled'),{
     connection:'enabled',chat:'supported',nativeTools:'supported',thinking:'unsupported',

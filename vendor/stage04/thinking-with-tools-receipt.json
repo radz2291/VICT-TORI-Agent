@@ -1,0 +1,24 @@
+{
+  "sourceRepository": "https://github.com/radz2291/vict-02",
+  "sourceCommit": "18ebba28f22481d788aaeed874840b876024a908",
+  "baseArchive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-governed-skills-windows-archive.tgz",
+  "baseIntegrity": "sha512-jpHWaqZ59CrDeVrjPIiSd4KEquZHIWkdLZjyxfuyXw3fD3kUO3RVzHyDyIUFuaam1U45AerjWRL9NnZHH7XqkQ==",
+  "previousArchive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-chatgpt-plan-builder.tgz",
+  "previousIntegrity": "sha512-qHHlBmNuAygejuell0kZzzdYhqphq1qghnuvaxpDgMSJBk+MruZBGtPTSp32QmDeOWe+tSMNvH73WmrH+nBtMw==",
+  "archive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-thinking-with-tools.tgz",
+  "integrity": "sha512-MsbXnCvcUl/MPTNryPkrjdUX5Iac9kTjfS+Q/pG2lc1yyRD4v2SoXfMmgvfLdJyUbyaRonmjh50lCwXhy4HT0g==",
+  "sha256": "7adbd5914398c5a76fd1202cff3c57337dc1689eb42004421752fb97f1a87ae9",
+  "changedFromPrevious": [
+    "package/dist/router-capability-evidence.js",
+    "package/dist/zai-coding-plan-reasoning.d.ts",
+    "package/dist/zai-coding-plan-reasoning.js",
+    "package/dist/zai-coding-plan-reasoning.js.map"
+  ],
+  "toolchain": {
+    "mastraCore": "1.88.0-alpha.10",
+    "mastraOpenAiProvider": "4.0.106",
+    "node": "24.22.3",
+    "typescript": "6.0.3",
+    "python": "3.12"
+  }
+}

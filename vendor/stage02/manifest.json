@@ -96,9 +96,9 @@
     {
       "name": "@victframework/mastra",
       "version": "0.4.0-rc.1",
-      "archive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-chatgpt-plan-builder.tgz",
+      "archive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-thinking-with-tools.tgz",
       "baseIntegrity": "sha512-7DspLBAT70db/jnwRGMQblS14J9EZz+D9jvNu63Dh/qQuiW+KkvJZp+CjwjX44a7pkv5e+4q/dhFBTGk3I+FyQ==",
-      "integrity": "sha512-qHHlBmNuAygejuell0kZzzdYhqphq1qghnuvaxpDgMSJBk+MruZBGtPTSp32QmDeOWe+tSMNvH73WmrH+nBtMw==",
+      "integrity": "sha512-MsbXnCvcUl/MPTNryPkrjdUX5Iac9kTjfS+Q/pG2lc1yyRD4v2SoXfMmgvfLdJyUbyaRonmjh50lCwXhy4HT0g==",
       "changes": [
         "package/dist/adapter.d.ts",
         "package/dist/adapter.js",
@@ -115,7 +115,10 @@
         "package/dist/router-capability-evidence.d.ts",
         "package/dist/router-capability-evidence.js",
         "package/dist/router-capability-evidence.js.map",
-        "package/dist/storage.js"
+        "package/dist/storage.js",
+        "package/dist/zai-coding-plan-reasoning.d.ts",
+        "package/dist/zai-coding-plan-reasoning.js",
+        "package/dist/zai-coding-plan-reasoning.js.map"
       ],
       "sourceCommit": "810b647b90fcc47b5077184b1d1b88a90964e4a5"
     },

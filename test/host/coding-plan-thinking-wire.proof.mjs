@@ -67,7 +67,7 @@ async function model(){
 function sideband(){
   const source=getMastraZaiCodingPlanReasoning();
   assert.ok(source);
-  assert.equal(source.route.configurationRevision,'zai-coding-plan-glm53flash-native-v2-chat-only@1');
+  assert.equal(source.route.configurationRevision,'zai-coding-plan-glm53flash-native-v2@2');
   const events=[];
   const opened=openMastraProviderSummary({binding:{...source,
     resolveWorkspaceId:()=> 'fixture-workspace',hub:{register(){return {publish(event){events.push(event);return true;},finish(){}};}} },
@@ -116,16 +116,20 @@ try{
   const followUp=requests.find(row=>row.case==='tool-used'&&row.ordinal===2);
   assert.ok(followUp?.toolResultPresent&&followUp.priorAssistantCallPresent&&followUp.exactPriorReasoning);
 
-  mode='guarded-sideband';
-  const before=requests.length;
   const active=sideband();
-  const bound=await model();
-  await assert.rejects(active.opened.run(()=>bound.doStream({prompt,tools:[{
-    type:'function',name:invokeName,description:'Return a fixture value.',inputSchema:{type:'object'},
-  }]})),/VICT_MASTRA_NATIVE_REASONING_REQUIRES_CHAT_ONLY/);
-  active.opened.finish('failed');
-  assert.equal(requests.length,before);
-  assert.deepEqual(active.events,[]);
+  try {
+    const displayed=await active.opened.run(()=>agentStream('tool-used'));
+    assert.deepEqual(displayed.deltas,toolUsed.deltas);
+    assert.deepEqual(displayed.kinds,toolUsed.kinds);
+  } finally {
+    active.opened.finish('completed');
+  }
+  assert.equal(effectCalls,2);
+  const displayedDeltas=active.events.filter(event=>event.kind==='reasoning.delta');
+  assert.deepEqual(displayedDeltas.map(event=>event.delta),[...first,...afterTool]);
+  assert.notEqual(displayedDeltas[0].segmentId,displayedDeltas.at(-1).segmentId);
+  const usedRequests=requests.filter(row=>row.case==='tool-used');
+  assert.deepEqual(usedRequests.slice(0,2),usedRequests.slice(2));
 
   mode='native-chat-only';
   streamIndex=0;
@@ -139,6 +143,6 @@ try{
   allowed.opened.finish('completed');
   assert.equal(allowed.events.filter(event=>event.kind==='reasoning.delta').length,2);
   assert.ok(!parts.some(kind=>kind.startsWith('reasoning')||kind==='raw'));
-  console.log(JSON.stringify({sameNormalizedPrefixThroughText:true,toolCallAfterText:true,toolCalls:effectCalls,toolEnabledDisplayGuard:true,
+  console.log(JSON.stringify({sameNormalizedPrefixThroughText:true,toolCallAfterText:true,toolCalls:effectCalls,toolEnabledDisplay:true,
     nativeReasoningDeltasAfterToolResult:afterTool.length,nativeChatOnlyDisplayDeltas:2,chatOnlySdkReasoningOrRawForwarded:false,requests}));
 }finally{globalThis.fetch=realFetch;}
