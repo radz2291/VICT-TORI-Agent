@@ -244,6 +244,12 @@ flowchart TB
     Live -->|"Disable or restore a prior release"| Review
 ```
 
+### Native just-in-time extension skills
+
+Mastra owns runtime skill discovery, loading and reference reads. Expose its existing native mechanism upstream through VICT–Mastra under VICT's scoped authority; Tori composes it from the selected extension revisions without maintaining a second loader. An extension owns its guidance; the repo-local development skill is a distinct concern. Loading guidance never authorizes a tool, write, install or release decision. The active chat must not retain injected guidance from an extension that is disabled or whose revision changed. Preserve transcript history and records. Review the actual tool contract independently: guidance is not a substitute for an accurate schema or useful validation errors.
+
+Stage 04 first proves this through Builder in the cumulative Windows app, with the accepted provider and sign-in catalog intact and a fresh live request reaching real Preview and Try. Reusable acceptance fixtures may be simulated, not the focused live gate. General tool search and resumable clarification are deferred. [Stage 04 requirements and checks](../stages/04-film-practice-log.md#native-just-in-time-builder-skills) · [D14](DECISIONS.md#d14--native-just-in-time-extension-skills)
+
 ### Foundry instruments in the change loop
 
 Pin the official Foundry guidance, supported commands and installed packages to the VICT source used by the app. The build extension orchestrates those instruments and keeps the resulting source, evidence and owner decisions together. A proposal interface can summarize their output for the owner. The VICT tools still author, compile, inspect and govern the actual application. The qualified CF03 examples set the starting bounds. Where a required operation is limited to a reference host, qualify the public path in Tori and extend VICT if needed. [Foundry source](https://github.com/radz2291/vict-02/tree/4bfac02691539cb9f02aef3b7753a1030e99b2cf/.agents/skills/vict-app-foundry) · [VICT instrument qualification](https://github.com/radz2291/vict-02/blob/4bfac02691539cb9f02aef3b7753a1030e99b2cf/docs/architecture/CF03-STAGE-05-CLOSURE.md)
