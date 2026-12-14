@@ -5,7 +5,9 @@
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
 
-## Stage 04 · Cumulative live qualification passed
+## Stage 04 · Held for cumulative review
+
+**Guarded archive and streaming follow-up · 14 December 2026 MYT.** The coalesced projection candidate is `d9e8b60d7a7897d9e46f9dbadeb5037b283b166c`. Controlled Windows timing preserved every streamed publication with half the projection reads. Coding Plan with SDK tools remains outside the approved Thinking display path. The guarded archive composition passed named confirmation and sibling preservation. Native physical erasure remains held. The earlier live result applies to `a22963d`. The fresh exact-build Film Practice Log and owner acceptance remain open. [Archive and Healer evidence](docs/evidence/04/guarded-cumulative-follow-up.md) · [Windows cadence](docs/evidence/04/guarded-cumulative-host-spans.md) · [Thinking boundary](docs/evidence/04/coding-plan-tool-thinking-boundary.md)
 
 **Cumulative review revisions · 14 December 2026 MYT.** Draft PR #12 now includes the compiled Windows candidate `9990655` with ordered Thinking retention, readable chat and Prepare, and separate governed Tools and Skills. Controlled independent lifecycle and the serialized Windows Healer proof passed. The earlier live result still applies to `a22963d`. The new executable needs its own authorized live run. Permanent Delete for archived chats remains unavailable in this integrated launcher. Owner acceptance remains open. [Revision acceptance](docs/stages/04-film-practice-log.md#cumulative-review-revisions--14-december-2026-myt) · [Candidate and exact evidence](docs/evidence/04/cumulative-revisions.md)
 

@@ -112,3 +112,7 @@ The owner reported missing provider and setup options in the single-provider lau
 ## Cumulative Film Practice Log live qualification · 14 December 2026 MYT
 
 **PASS for the focused live gate on draft PR #12.** In the native Windows app compiled from `a22963d42c446a5e5e9f17e3c8862149e8d15429`, the approved GLM connection loaded the exact installed Builder skill for a fresh fictional Film Practice Log request. Its first Prepare returned a durable candidate. The stock Try form saved and reloaded one fictional entry with the optional link blank. The review workspace stayed on the same serving release. The reported generic validation error matched the earlier PR #11 build. The exact Windows Healer recovery and independent installed-candidate closeout remain open, along with owner acceptance. [Redacted evidence and receipts](../evidence/04/live-film-practice-log-pr12.md)
+
+## Guarded archive and streaming follow-up · 14 December 2026 MYT
+
+**HELD for final review.** The controlled Windows coalescing check published all six fragments with six workspace reads per ordinary turn, down from twelve. The matched median fragment-to-host publication was 18.5 ms, down from 108.5 ms. The skills-only Coding Plan case remained outside the approved Thinking display path. The cumulative archived-chat control remains held at native physical erasure. A fresh live Film Practice Log on the exact review build and separate owner acceptance remain open. [Follow-up evidence](../evidence/04/guarded-cumulative-follow-up.md)
