@@ -26,6 +26,9 @@ import {openStage02Environment,type Stage02Selection,type SelectedStage02Package
 import {openStage02ScheduleJournal} from './stage02-schedule-journal.ts';
 import {createStage02Dispatch} from './stage02-dispatch.ts';
 import {createStage02PreviewPorts} from './stage02-preview-ports.ts';
+import {prepareGuardedBranchTreeComposition,type CumulativeBranchTreeHost} from './dedicated-branch-tree-launcher.ts';
+import {assertDedicatedDeletionStartup,verifyDedicatedBranchTreeReview,type DedicatedDeletionStartupPermit} from './dedicated-deletion-startup.ts';
+import type {ArchivedDeletePort} from '../browser/archived-delete-port.ts';
 import {stage03DevelopmentProvider,stage04StandardZai} from './stage03-development-provider.ts';
 import {createOwnerProviderSetup} from './owner-provider-setup.ts';
 import {createEnvironmentPlanSignIn} from './environment-plan-sign-in.ts';
@@ -49,6 +52,7 @@ const stagedOnly=new Error('STAGE02_PREVIEW_STAGED_NOT_SELECTED');
  * Effects use the installed VICT renderer/runtime and Mastra fixture model.
  * Nothing in this entry point grants an external provider connection. */
 type GuardedComposition=Readonly<{
+  permit:DedicatedDeletionStartupPermit;
   routeId:string;
   prepare(extensions:NativeWorkspaceExtensions):Promise<void>;
   freeze():Promise<void>;
@@ -64,6 +68,8 @@ type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarde
   isolatedDevelopmentGlm?:true|'standard-zai';
   /** Use the accepted owner provider setup in a fresh cumulative review workspace. */
   integratedOwnerCatalog?:true;
+  integratedArchive?:CumulativeBranchTreeHost;
+  assetsDir?:string;
   /** Exact checked material for disposable Stage 4 review. */
   stage04Activation?:Stage04ActivationInput;
   stage04LiveQualification?:Stage04LiveQualification;
@@ -73,6 +79,10 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   if(input.guarded&&input.workspaceExtensions?.length)throw new Error('TORI_EXTENSION_PREVIEW_LANE_REQUIRED');
   const standardZai=input.isolatedDevelopmentGlm==='standard-zai';
   const ownerCatalog=input.integratedOwnerCatalog===true;
+  const archive=input.integratedArchive;
+  assertDedicatedDeletionStartup(input.directory,archive?.permit??input.guarded?.permit,true,!!(archive||input.guarded));
+  if(archive&&(!ownerCatalog||archive.directory!==input.directory||!input.assetsDir||
+    !verifyDedicatedBranchTreeReview(input.directory,archive.permit)))throw new Stage02Error('UNAVAILABLE');
   const live=input.isolatedDevelopmentGlm===true||standardZai||ownerCatalog;
   const stage04Activation=input.stage04Activation;
   const integratedReview=!!stage04Activation&&live&&input.ownerBuilderPreparation===true&&!input.stage04LiveQualification&&
@@ -128,7 +138,9 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   let workspace:Workspace|undefined,activeSelection:Stage02Selection|undefined;
   let installed:readonly SelectedStage02Package[]=[];
   let closing=false;
-  const portSwitch=createStage02PreviewPorts();
+  const portSwitch=createStage02PreviewPorts(archive?.recoveredCount);
+  let archiveMount:ReturnType<CumulativeBranchTreeHost['createMount']>|undefined;
+  let archivedDeletion:ArchivedDeletePort|undefined;
   const loadPort=()=> {
     const ext=workspace?.extensionNative;
     return !closing&&!restartRequired&&ext&&activeSelection&&ext.selection.selectionRevision===activeSelection.occurrence&&
@@ -356,8 +368,10 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     const previous=workspace;
     const priorSchedules=previous?.extensionNative?.host.current()?.assembly?.schedules??[];
     workspace=undefined;activeSelection=undefined;
+    archivedDeletion=undefined;archiveMount?.close();archiveMount=undefined;
     await previous?.close();
-    const next=await openOwnerConfiguredNativeConversation({...baseOptions,
+    const nextArchive=archive?.createMount(work=>fence!.run(work));
+    const next=await openOwnerConfiguredNativeConversation({...baseOptions,...nextArchive?.options,
       ...(standardZai?{stage04StandardZaiReview:stage04Activation}:{}),
       ...(ownerProviders?{stage04OwnerCatalogReview:stage04Activation,providerApprovedSummary:ownerProviders.providerApprovedSummary,
         nativeThinking:ownerProviders.nativeThinking}:{}),
@@ -379,7 +393,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       workspace=next;activeSelection=selection;installed=enabled;
       await extensionUi.reconcile();
       const qualification=input.stage04LiveQualification;
-      await portSwitch.switchTo(createWorkspacePorts(next,{qualificationMode:ownerCatalog?'owner-review':live?'development-glm':'synthetic',installedConversation:next.installedConversation,
+      const ports=createWorkspacePorts(next,{qualificationMode:ownerCatalog?'owner-review':live?'development-glm':'synthetic',installedConversation:next.installedConversation,
         ...(qualification?{stage04LiveSendMode:()=>qualification.isReviewOnly?.()?'review-only' as const:'one-shot' as const}:{}),
         ...((input.workspaceExtensions?.length||input.stage04Activation)?{extensionUi:extensionUi.project}:{}),
         ...(chatCards?{chatCards:{
@@ -387,8 +401,22 @@ export async function openStage02Coordinator(input:CoordinatorInput){
           answer:(sessionId,command)=>chatCards!.answer(ownerId,workspaceId,sessionId,command),
           subscribe:chatCards.subscribe,
         }}:{}),
-      }));
-    }catch(error){workspace=undefined;activeSelection=undefined;await next.close();throw error;}
+      });
+      if(nextArchive){
+        archivedDeletion=await nextArchive.attach(next,async release=>{
+          const current=await readRelease();
+          return selection
+            ? current?.releaseVersion===release&&current.occurrence===selection.occurrence&&
+              next.extensionNative?.selection.releaseVersion===release&&next.extensionNative.selection.selectionRevision===current.occurrence
+            : !current;
+        },ports.notifyWorkspaceChanged);
+        archiveMount=nextArchive;
+      }
+      await portSwitch.switchTo(ports);
+    }catch(error){
+      archivedDeletion=undefined;nextArchive?.close();
+      workspace=undefined;activeSelection=undefined;await next.close();throw error;
+    }
   };
   async function prepare(enabled:readonly SelectedStage02Package[]){
       const sandbox=mkdtempSync(join(tmpdir(),'tori-stage02-prepare-'));
@@ -398,6 +426,9 @@ export async function openStage02Coordinator(input:CoordinatorInput){
         const ext=await assemble(enabled,undefined,candidate=>{saved=candidate;});
         if(guarded){
           await guarded.prepare(ext);
+          if(saved)throw stagedOnly;
+        }else if(archive){
+          await prepareGuardedBranchTreeComposition(input.assetsDir!,ext);
           if(saved)throw stagedOnly;
         }else await openOwnerConfiguredNativeConversation({...baseOptions,directory:sandbox,vaultKey:key,
           // Compilation in a separate directory needs neither a provider connection nor the serving workspace's permit.
@@ -419,6 +450,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     now:()=>now().getTime(),approvalValidityMs:10*60*1000,readNativeSelection:readRelease,
     readPublishedRelease:release=>durable.control.getRelease(release),
     ...(fence?{mutationFence:fence}:{}),
+    ...(archive?{beforeApproval:async()=>archive.assertSelectionCanChange()}:{}),
     ...(guarded?{beforeApproval:async()=>{
       if(restartRequired)throw new Stage02Error('BUSY');
       restartRequired=true;
@@ -457,6 +489,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       ?Promise.resolve(rollbackMaterials.get(reference.candidateId)?.evidence)
       :stage04Activation.readEvidence(reference),
     readAuthority:stage04Activation.readAuthority,
+    ...(archive?{beforeSelection:()=>archive.assertSelectionCanChange()}:{}),
     isOwner:identity=>identity===owner,
     async readCandidate(reference){
       const material=integratedReview&&reference.kind==='rollback'
@@ -565,6 +598,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   async function close(){
     if(closing)return;
     closing=true;clearInterval(timer);providerSignIn?.close();
+    archivedDeletion=undefined;archiveMount?.close();
     try{await ongoingTick;if(!guarded)await workspace?.close();}
     finally{
       try{await extensionUi.close();chatCards?.close();}
@@ -600,7 +634,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       },
     };
     return {stage02,stage04,stage04OwnerReview,providerSignIn,extensionUi,environment,tick:runClock,inspect:()=>workspace?.extensionNative?.inspect(),close,
-      get workspace(){return workspace;},createWorkspacePort:portSwitch.create,
+      get workspace(){return workspace;},get archivedDeletion(){return archivedDeletion;},createWorkspacePort:portSwitch.create,
       async guardedBoot(prior:string|undefined){
         if(!guarded||!requestedBoot)return;
         const current=requestedBoot.selection;
@@ -636,12 +670,12 @@ export async function startStage02Preview(input:Omit<CoordinatorInput,'guarded'>
     const server=await startLocalWorkspaceServer({assetsDir:input.assetsDir,port:input.port,stage02:core.stage02,stage04OwnerReview:core.stage04OwnerReview,
       ...((input.workspaceExtensions?.length||input.stage04Activation)?{extensionUi:core.extensionUi}:{}),
       providerSignIn:core.providerSignIn,
-      get chatAccess(){return core.workspace?.chatAccess;},
+      get chatAccess(){return core.workspace?.chatAccess;},get archivedDeletion(){return core.archivedDeletion;},
       get instructions(){return core.workspace?.instructions;},get agentManagement(){return core.workspace?.agentManagement;},
       get agentInstructions(){return core.workspace?.agentInstructions;},get providerConnections(){return core.workspace?.providerConnections;},
       createWorkspacePort:core.createWorkspacePort,
     });
-    return {server,stage04:core.stage04,environment:core.environment,tick:core.tick,inspect:core.inspect,async close(){try{await server.close();}finally{await core.close();}}};
+    return {server,get runtime(){return core.workspace!;},stage04:core.stage04,environment:core.environment,tick:core.tick,inspect:core.inspect,async close(){try{await server.close();}finally{await core.close();}}};
   }catch(error){await core.close();throw error;}
 }
 

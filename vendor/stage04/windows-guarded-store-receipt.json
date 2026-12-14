@@ -1,0 +1,20 @@
+{
+  "sourceCommit": "810b647b90fcc47b5077184b1d1b88a90964e4a5",
+  "baseIntegrity": "sha512-7DspLBAT70db/jnwRGMQblS14J9EZz+D9jvNu63Dh/qQuiW+KkvJZp+CjwjX44a7pkv5e+4q/dhFBTGk3I+FyQ==",
+  "integrity": "sha512-jpHWaqZ59CrDeVrjPIiSd4KEquZHIWkdLZjyxfuyXw3fD3kUO3RVzHyDyIUFuaam1U45AerjWRL9NnZHH7XqkQ==",
+  "changes": [
+    "package/dist/adapter.d.ts",
+    "package/dist/adapter.js",
+    "package/dist/governed-skills.d.ts",
+    "package/dist/governed-skills.js",
+    "package/dist/index.d.ts",
+    "package/dist/storage.js"
+  ],
+  "archive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-governed-skills-windows-archive.tgz",
+  "sourceRepository": "https://github.com/radz2291/vict-02",
+  "skillsSourceCommit": "1dc0153b383a3c59b0816cebfbd88c9abe04a660",
+  "previousArchive": "vendor/stage04/victframework-mastra-0.4.0-rc.1-governed-skills.tgz",
+  "previousIntegrity": "sha512-keWCsXaPgkAuiAem/PV4/izT5U9Oepw+PZrm0RsYDV9FxOtNp6OvrAb2j6wwUWXbBxoOO0I3yCSWWvfRPuTztw==",
+  "baseArchive": "vendor/stage02/victframework-mastra-0.4.0-rc.1.tgz",
+  "storageScope": "guarded local branch-tree storage on Windows only"
+}

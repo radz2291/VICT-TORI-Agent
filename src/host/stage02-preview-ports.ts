@@ -6,7 +6,7 @@ type Factory=(browserSession:string)=>LocalWorkspacePort;
 type Session=Readonly<{rebind(factory:Factory,epoch:number):Promise<void>}>;
 /** Rebinds only browser projections after an already VICT-selected native
  * release is mounted. A UI epoch orders snapshots, not action/turn authority. */
-export function createStage02PreviewPorts(){
+export function createStage02PreviewPorts(archiveDeletionRecovered=0){
   let factory:Factory|undefined,epoch=0;
   const subscriptions=new Set<Session>();
   return {
@@ -22,7 +22,7 @@ export function createStage02PreviewPorts(){
       let listener:((view:WorkspaceView)=>void)|undefined;
       const capture=(view:WorkspaceView):WorkspaceView=>{
         lastSession=view.sessionId;
-        return {...view,stage02Epoch:activeEpoch};
+        return {...view,stage02Epoch:activeEpoch,...(archiveDeletionRecovered?{archiveDeletionRecovered}:{})};
       };
       async function read(){await ensureCurrent();return capture(await target.read());}
       const session:Session={

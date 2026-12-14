@@ -62,6 +62,14 @@ let sentAt = 0;
 const calls: Record<string, unknown>[] = [];
 let unmatched = 0;
 
+function builderFixtureWorkspace(root:string){
+  const matches=readdirSync(root,{withFileTypes:true}).filter(entry=>entry.isDirectory()&&
+    /^(tori-integrated-review-|tori-guarded-tree-)/.test(entry.name)&&
+    existsSync(join(root,entry.name,'stage04-worker.sqlite')));
+  assert.equal(matches.length,1,'Expected one Builder workspace inside the disposable fixture');
+  return join(root,matches[0]!.name);
+}
+
 function streamResponse(drop: boolean, toolCall?: {name:string;args:object}, replyModel=model, reply=syntheticReply) {
   const chunk = (delta: object, finish: string | null) => 'data: ' + JSON.stringify({
     id: 'chatcmpl-fictional', object: 'chat.completion.chunk', created: 1, model: replyModel,
@@ -161,10 +169,9 @@ globalThis.fetch = async (resource, init) => {
         assert.match(feedback, /VICT_TOOL_INPUT_INVALID/);
         assert.match(feedback, /practiceDate/);
         assert.ok(!feedback.includes(malformedFieldName));
-        const roots = readdirSync(directory).filter(name => name.startsWith('tori-integrated-review-'));
-        assert.equal(roots.length, 1);
-        const broker = new DatabaseSync(join(directory, roots[0]!, 'stage04-worker.sqlite'), {readOnly: true});
-        const staging = new DatabaseSync(join(directory, roots[0]!, 'stage04-staging.sqlite'), {readOnly: true});
+        const workspace = builderFixtureWorkspace(directory);
+        const broker = new DatabaseSync(join(workspace, 'stage04-worker.sqlite'), {readOnly: true});
+        const staging = new DatabaseSync(join(workspace, 'stage04-staging.sqlite'), {readOnly: true});
         try {
           assert.equal(broker.prepare("SELECT count(*) AS count FROM tori_worker_commit_v1 WHERE kind='candidate.prepare'").get()?.count, 0);
           assert.equal(staging.prepare('SELECT count(*) AS count FROM tori_build_staging_v1').get()?.count, 0);
@@ -586,9 +593,7 @@ try {
         const historical = await local(ownerReview, {id: before.review.id, hash: before.review.hash});
         assert.equal(historical.status, 'historical');
         assert.equal(await installedSurface(), undefined);
-        const roots = readdirSync(directory).filter(name => name.startsWith('tori-integrated-review-'));
-        assert.equal(roots.length, 1);
-        const broker = new DatabaseSync(join(directory, roots[0]!, 'stage04-worker.sqlite'), {readOnly: true});
+        const broker = new DatabaseSync(join(builderFixtureWorkspace(directory), 'stage04-worker.sqlite'), {readOnly: true});
         try {
           const retained = broker.prepare("SELECT count(*) AS count FROM tori_worker_commit_v1 WHERE kind='artifact.append'").get();
           assert.equal(retained?.count, 2, 'Rollback preserves the two records in this disposable workspace');

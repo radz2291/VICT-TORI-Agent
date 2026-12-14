@@ -38,6 +38,28 @@ node --disable-warning=ExperimentalWarning test/host/coding-plan-thinking-wire.p
 
 The probe exited 0. The controlled tool call after an identical Thinking and text prefix demonstrates that seeing initial answer text also cannot establish that a candidate turn will stay tool-free. The next request with private reasoning was a continuation of the same turn to the same pinned provider. Current Tori separately supplies public user and assistant text as shared context on a later turn. The previous tool-free GLM and ChatGPT app proofs checked that retained Thinking stayed out of that later request. [Provider-wire proof](../../../test/host/coding-plan-thinking-wire.proof.mjs) · [App persistence and exclusion evidence](cumulative-thinking.md)
 
+## Identical provider bytes on the installed cumulative app
+
+The enhanced native HTTP and SSE fixture ran on Windows Node 24.22.3 against `a01a2f157729d32e5d5089f045cff84ffa35fe4d`, unchanged serving Thinking sources and the same 19 archives. It sent the same initial fictional prompt to the same Coding Plan `glm-5.3-flash` route under each Settings assignment, with the same selected release. Each of the six intercepted requests received identical SSE bytes at SHA-256 `96ca8f1c9f16cde84d86e6926dc5a5ea83ddfeb89c0e57161440d220f3af3bcd`. Every request completed with the public fictional reply and made zero tool requests.
+
+| Settings assignment | VICT effect tools admitted | Exact SDK function names on transport | Parsed public Thinking frames on first reply and follow-up |
+| --- | ---: | --- | --- |
+| Tools and Skills | 2 | `tori_builder_prepare`, `tori_scene-review_card_offer`, `search_skills`, `load_skill` | None |
+| Skills only | 0 | `search_skills`, `load_skill` | None |
+| Tools and Skills unassigned | 0 | None | Start, two deltas and end |
+
+Tori's ordinary tool count does not include Mastra's skill-discovery functions. The pinned adapter installs the governed native skill input processor when the current actor, workspace, turn, agent and revision are eligible. That processor returns native `search_skills` and `load_skill` functions to the SDK call and only adds `skill_read` after a qualified load. The pinned Coding Plan wrapper checks SDK tool count before issuing its underlying provider request. With an active display source and any advertised SDK function, it refuses the request and emits no Thinking. With advertised functions and no display source, it passes the native stream through. With no advertised functions, it normalizes approved Thinking into the private display channel and strips raw and reasoning parts from Mastra's ordinary stream. The installed app omits the GLM display source for both effective tool-bearing cases and keeps normal model routing available. [Host routing and scope](../../../src/host/native-fixture.ts) · [Pinned overlay receipt](../../../vendor/stage04/governed-skills-receipt.json)
+
+Each follow-up retained the previous public assistant reply in its outbound context. None replayed a prior Thinking fragment. The tool-free comparison closed and reopened the fixture between the initial reply and the follow-up, then read back the exact original diagnostic on its owning reply. Tools and Skills changed through the normal Settings port. The fixture checked the same-origin browser event parser and ordered disclosure data. Browser rendering and live provider behavior were outside this controlled check. The separate wire probe independently exercised a subsequent native tool call, preserving its actual same-turn reasoning and refusing a display-enabled request before any provider traffic. All three processes exited 0, including the existing ChatGPT summary fixture with eight deltas per turn and four parts in one retained disclosure.
+
+```powershell
+& $toriNode --disable-warning=ExperimentalWarning test/host/stage04-thinking-parity.proof.mts coding-plan var/browser-build $toriWorker
+& $toriNode --disable-warning=ExperimentalWarning test/host/stage04-thinking-parity.proof.mts chatgpt var/browser-build
+& $toriNode --disable-warning=ExperimentalWarning test/host/coding-plan-thinking-wire.proof.mjs
+```
+
 ## Qualification boundary
 
 A future settled-only display path could preserve native tool transport and keep a private, turn-scoped capture of display-qualified fragments until authoritative success. It would need to discard the capture for tool attempts, including denied or malformed tool calls and native skill calls, as well as Stop, failure and revoked scope. The published result would attach to the exact approved reply after completion. That path needs a separate display contract and retention qualification, including cancellation, restart, full content and next-turn isolation. It cannot deliver incremental Thinking when tool use remains possible. Upstream source, installed pins, app behavior and provider settings remain on the reviewed revision.
+
+The controlled Coding Plan app, ChatGPT app and native wire commands above also all exited 0 on the new Windows storage pin `7f224f06bd63f8681ea2c8e946180de35f70c7a4c9693aa62e5a2fe7309b38ea`. The archive changes are confined to the guarded LibSQL setup. Skills-only still exposed two SDK functions and no display frames on the same intercepted provider bytes. No earlier Thinking marker appeared in a subsequent turn.

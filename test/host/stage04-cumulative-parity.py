@@ -159,7 +159,7 @@ def observe(page, fixture, total, measure):
     return None
 
 
-def archive_removal_available(page, variant):
+def archive_removal_available(page):
     new_chat(page)
     observe(page, "default", 6, False)
     active = page.locator(".conversation-row").filter(has=page.locator("button[aria-current=page]"))
@@ -169,9 +169,8 @@ def archive_removal_available(page, variant):
     dialog = page.get_by_role("dialog", name="Archived chats")
     expect(dialog.get_by_role("button", name=re.compile("^Restore Conversation"))).to_be_visible()
     delete = dialog.get_by_role("button", name=re.compile("^Delete Conversation"))
-    if variant == "baseline":
-        expect(delete).to_be_visible(timeout=15_000)
-    return delete.is_visible()
+    expect(delete).to_be_visible(timeout=15_000)
+    return True
 
 
 def run(browser, config):
@@ -198,7 +197,7 @@ def run(browser, config):
             new_chat(page)
             measured.append(observe(page, "builder-" + str(run), config["fragmentCount"], True))
     archive_delete = (
-        archive_removal_available(page, config["variant"]) if config["variant"] != "baseline-scene" else None
+        archive_removal_available(page) if config["variant"] != "baseline-scene" else None
     )
     return {"models": shown_models, "samples": measured, "archiveDelete": archive_delete}
 

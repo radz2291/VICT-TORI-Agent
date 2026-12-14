@@ -116,3 +116,7 @@ The owner reported missing provider and setup options in the single-provider lau
 ## Guarded archive and streaming follow-up · 14 December 2026 MYT
 
 **HELD for final review.** The controlled Windows coalescing check published all six fragments with six workspace reads per ordinary turn, down from twelve. The matched median fragment-to-host publication was 18.5 ms, down from 108.5 ms. The skills-only Coding Plan case remained outside the approved Thinking display path. The cumulative archived-chat control remains held at native physical erasure. A fresh live Film Practice Log on the exact review build and separate owner acceptance remain open. [Follow-up evidence](../evidence/04/guarded-cumulative-follow-up.md)
+
+## Guarded Windows archive recovery · 14 December 2026 MYT
+
+**Controlled Windows archive and Builder gates passed.** The guarded store uses the pinned Mastra option to disable memory mapping on Windows, so the existing in-place SQLite VACUUM completes physical compaction. The VICT owner command stayed pending until the cold checkpoint, exact closed image, and recovery receipts passed. Independent desktop/narrow verification retained the release and sibling, preserved the file identity and permissions, and removed the target markers. A second process recovered a deliberately interrupted compaction, and a separate browser proof passed after selecting the fictional generated Daily Reset extension. Live Film Practice Log and owner review remain open. [Native proof](../evidence/04/guarded-cumulative-follow-up.md)

@@ -28,18 +28,28 @@ function ownedFile(directory:string,name:string) {
   return path;
 }
 function coldCompact(path:string,directory:string){
-  const actual=realpathSync(path),within=relative(directory,actual); if(!within||within==='..'||within.startsWith('..'+sep)||isAbsolute(within)||!lstatSync(path).isFile()||lstatSync(path).isSymbolicLink())throw denied();
+  const actual=realpathSync(path),within=relative(directory,actual);
+  const file=lstatSync(path);
+  if(actual!==path||!within||within==='..'||within.startsWith('..'+sep)||isAbsolute(within)||
+    !file.isFile()||file.isSymbolicLink())throw denied();
   const db=new DatabaseSync(path);
+  let expectedBytes:number;
   try{
-    db.exec('PRAGMA busy_timeout=0;');
+    db.exec('PRAGMA busy_timeout=0; PRAGMA mmap_size=0; PRAGMA secure_delete=ON; PRAGMA synchronous=FULL;');
     const checkpoint=()=>{
       const state=db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
       if(!state||state.busy!==0||(state.log!==0&&state.log!==-1)||(state.checkpointed!==0&&state.checkpointed!==-1))throw denied();
     };
-    checkpoint();db.exec('VACUUM;');checkpoint();
-    const verified=db.prepare('PRAGMA quick_check').get();
-    if(verified?.quick_check!=='ok')throw denied();
+    checkpoint();
+    db.exec('VACUUM;');
+    checkpoint();
+    expectedBytes=Number(db.prepare('PRAGMA page_count').get()?.page_count)*Number(db.prepare('PRAGMA page_size').get()?.page_size);
+    if(!Number.isSafeInteger(expectedBytes)||expectedBytes<=0||db.prepare('PRAGMA quick_check').get()?.quick_check!=='ok')throw denied();
   }finally{db.close();}
+  // SQLite on Windows can report successful compaction while a mapped file
+  // retains its old physical tail. Require the closed file's exact extent.
+  const compacted=lstatSync(path);
+  if(!compacted.isFile()||compacted.isSymbolicLink()||compacted.size!==expectedBytes||realpathSync(path)!==path)throw denied();
 }
 
 /**

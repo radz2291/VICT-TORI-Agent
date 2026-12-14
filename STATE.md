@@ -5,7 +5,11 @@
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
 
-## Stage 04 · Held for cumulative review
+## Stage 04 · Windows archive fixed, live review pending
+
+**Guarded Windows review · 14 December 2026 MYT.** Exact runtime `f69339077cd4fdbff1ff04dae4ffcbc8f3ec61c8` passed independent in-place SQLite erasure, an interrupted cold recovery, and a browser restart after explicit selection of a fictional generated Stage 4 release. The native Healer and stock Builder lifecycle passed. VICT archive source is `810b647b90fcc47b5077184b1d1b88a90964e4a5`. Coding Plan Thinking still requires a request with zero SDK tools. The fresh live Film Practice Log and owner acceptance remain open. [Guarded Windows evidence](docs/evidence/04/guarded-cumulative-follow-up.md) · [Thinking evidence](docs/evidence/04/coding-plan-tool-thinking-boundary.md)
+
+### Earlier cumulative review checkpoint
 
 **Guarded archive and streaming follow-up · 14 December 2026 MYT.** The coalesced projection candidate is `d9e8b60d7a7897d9e46f9dbadeb5037b283b166c`. Controlled Windows timing preserved every streamed publication with half the projection reads. Coding Plan with SDK tools remains outside the approved Thinking display path. The guarded archive composition passed named confirmation and sibling preservation. Native physical erasure remains held. The earlier live result applies to `a22963d`. The fresh exact-build Film Practice Log and owner acceptance remain open. [Archive and Healer evidence](docs/evidence/04/guarded-cumulative-follow-up.md) · [Windows cadence](docs/evidence/04/guarded-cumulative-host-spans.md) · [Thinking boundary](docs/evidence/04/coding-plan-tool-thinking-boundary.md)
 

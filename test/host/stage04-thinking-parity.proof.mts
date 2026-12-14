@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -34,9 +35,11 @@ const expectedDeltas=nativeThinking?codingDeltas:summaryDeltas;
 const expectedText=nativeThinking?codingDeltas.join(''):summaryParts.join('\n\n');
 const displayKind=nativeThinking?'reasoning':'summary';
 const marks=[...codingDeltas,...summaryParts,opaque];
+const effectToolNames=['tori_builder_prepare','tori_scene-review_card_offer'];
+const skillToolNames=['search_skills','load_skill'];
 const localFetch=globalThis.fetch;
-let expectedSdkTools:number|undefined;
-const sdkToolCounts:number[]=[];
+let expectedWire:{toolNames:readonly string[];hasPreviousReply:boolean}|undefined;
+const providerRequests:{toolNames:string[];responseDigest:string;retainedPublicHistory:boolean}[]=[];
 
 function codingPlanFrames(){
   const base={id:'thinking-test',created:1,model,object:'chat.completion.chunk'};
@@ -79,17 +82,26 @@ globalThis.fetch=async(input,init)=>{
   const body=await request.json();
   assert.equal(body.model,model);
   assert.equal(body.stream,true);
-  const sdkTools=body.tools?.length??0;
-  assert.equal(sdkTools,expectedSdkTools);
-  sdkToolCounts.push(sdkTools);
-  expectedSdkTools=undefined;
-  assert.ok(marks.every(mark=>!JSON.stringify(body.messages??body.input).includes(mark)));
+  assert.ok(expectedWire,'Unexpected second provider request within this fixture turn');
+  const tools=body.tools??[];
+  const toolNames=tools.map((tool:{type:string;function?:{name:string}})=>{
+    assert.equal(tool.type,'function');
+    assert.ok(tool.function?.name);
+    return tool.function.name;
+  }).sort();
+  assert.deepEqual(toolNames,[...expectedWire.toolNames].sort());
+  const context=JSON.stringify(body.messages??body.input);
+  const retainedPublicHistory=context.includes(reply);
+  assert.equal(retainedPublicHistory,expectedWire.hasPreviousReply);
+  assert.ok(marks.every(mark=>!context.includes(mark)));
+  expectedWire=undefined;
   if(!nativeThinking){
     assert.equal(body.store,false);
     assert.equal(body.reasoning?.summary,'auto');
   }
   const frames=(nativeThinking?codingPlanFrames():chatGptFrames()).map(value=>'data: '+JSON.stringify(value)+'\n\n');
   if(nativeThinking)frames.push('data: [DONE]\n\n');
+  providerRequests.push({toolNames,retainedPublicHistory,responseDigest:createHash('sha256').update(frames.join('')).digest('hex')});
   const encoder=new TextEncoder();
   let offset=0;
   return new Response(new ReadableStream<Uint8Array>({async pull(stream){
@@ -131,8 +143,8 @@ function checkAdmission(directory:string,turnId:string,expected:number){
   }finally{db.close();}
 }
 
-async function send(session:Session,directory:string,sdkTools:number,admittedTools:number,shouldDisplay:boolean,
-  text=ordinaryPrompt){
+async function send(session:Session,directory:string,sdkTools:readonly string[],admittedTools:number,shouldDisplay:boolean,
+  text=ordinaryPrompt,hasPreviousReply=false){
   const {request}=session;
   const projection=(await request()).nativeConversation.projection;
   assert.equal(projection.canSend,true);
@@ -141,9 +153,10 @@ async function send(session:Session,directory:string,sdkTools:number,admittedToo
   assert.equal(response.status,200);
   const reader=response.body!.getReader();
   const seen:string[]=[];
+  const reasoningKinds:string[]=[];
   let turnId:string|undefined;
   try{
-    expectedSdkTools=sdkTools;
+    expectedWire={toolNames:sdkTools,hasPreviousReply};
     await request(workspace,{action:'native-conversation',actionId:'tori.conversation.send',
       release:projection.release,sessionId:projection.sessionId,projectionRevision:projection.revision,
       requestId:randomUUID(),text});
@@ -161,7 +174,10 @@ async function send(session:Session,directory:string,sdkTools:number,admittedToo
         const [type,data]=frame.split('\n',2);
         if(type==='event: reasoning'){
           const detail=parseBrowserReasoning(data!.slice(6));
-          if(detail?.kind==='delta'&&detail.turnId===turnId)seen.push(detail.text);
+          if(detail&&detail.turnId===turnId){
+            reasoningKinds.push(detail.kind);
+            if(detail.kind==='delta')seen.push(detail.text);
+          }
         }
         if(type!=='event: workspace')continue;
         const view=JSON.parse(data!.slice(6));
@@ -184,9 +200,12 @@ async function send(session:Session,directory:string,sdkTools:number,admittedToo
           assert.equal(disclosures.length,1);
           assert.equal(disclosures[0]?.activity.title,nativeThinking?'Thinking':'Thinking summary');
           assert.equal(disclosures[0]?.activity.detail,expectedText);
-        }else assert.ok(!diagnostic||diagnostic.displayKind==='trace');
-        assert.equal(expectedSdkTools,undefined);
-        return {diagnostic,release:projection.release,chatId:projection.sessionId,updates:seen.length,
+        }else{
+          assert.deepEqual(reasoningKinds,[]);
+          assert.ok(!diagnostic||diagnostic.displayKind==='trace');
+        }
+        assert.equal(expectedWire,undefined);
+        return {diagnostic,release:projection.release,chatId:projection.sessionId,updates:seen.length,reasoningKinds,
           ...checkAdmission(directory,turnId,admittedTools)};
       }
     }
@@ -203,7 +222,9 @@ async function proveCodingPlan(){
   const key=randomBytes(32);
   const review=createIntegratedStage04Review({
     assetsDir,workerPolicy:readWindowsWorkerPolicy(worker),historyPageSize:10,
-    packageSetDigest:'sha256:225e26f11d632741ac6f368faa29661f8c46acfb0a560192aa72cb1f7213e895',
+    packageSetDigest:JSON.parse(execFileSync(process.execPath,[
+      'scripts/verify-stage02-package-pins.mjs','vendor/stage02/manifest.json','package-lock.json',
+    ],{encoding:'utf8'})).packageSetDigest,
     authorPolicy:{wallMs:10000,messageBytes:524288},reviewValidityMs:15*60_000,
     isClosing:()=>false,readOperator:()=>app?.stage04,
     allowedRoute:route=>route.routeId===codingPlan.routeId&&route.providerId===provider&&route.modelId===model,
@@ -220,7 +241,9 @@ async function proveCodingPlan(){
     const {view:added}=await session.request(settings,{action:'add',revision:initial.revision,
       label:'Fictional Coding Plan',routeId:codingPlan.routeId,modelIds:[model],secret:syntheticCredential});
     await selectModel(session,added.revision,added.connections[0].id,initial.modes[0].id);
-    const enabled=await send(session,directory,4,2,false);
+    const enabled=await send(session,directory,[...effectToolNames,...skillToolNames],2,false);
+    const enabledFollowUp=await send(session,directory,[...effectToolNames,...skillToolNames],2,false,
+      'Give the fictional follow-up with Tools and Skills assigned.',true);
     const catalog=await session.request(access);
     const tools=catalog.tools.tori.filter((entry:any)=>entry.assigned);
     const skills=catalog.skills.tori.filter((entry:any)=>entry.assigned);
@@ -239,10 +262,13 @@ async function proveCodingPlan(){
     }
     for(const tool of tools)await disable('tool',tool.id);
     await freshChat();
-    const skillOnly=await send(session,directory,2,0,false);
+    const skillOnly=await send(session,directory,skillToolNames,0,false);
+    const skillFollowUp=await send(session,directory,skillToolNames,0,false,
+      'Give the fictional follow-up with only Skills assigned.',true);
     await disable('skill',skills[0].id);
     await freshChat();
-    const toolFree=await send(session,directory,0,0,true);
+    const toolFree=await send(session,directory,[],0,true);
+    assert.deepEqual(toolFree.reasoningKinds,['start','delta','delta','end']);
     assert.deepEqual(toolFree.release,enabled.release);
     assert.deepEqual(skillOnly.release,enabled.release);
     await app.close();
@@ -250,11 +276,14 @@ async function proveCodingPlan(){
     app=await startStage02Preview(options);
     session=await connect(app.server);
     await reopened(session,toolFree);
-    const warm=await send(session,directory,0,0,true,'Give the fictional follow-up after reopening.');
+    const warm=await send(session,directory,[],0,true,'Give the fictional follow-up after reopening.',true);
     assert.notEqual(warm.diagnostic.replyId,toolFree.diagnostic.replyId);
-    const turns=[enabled,skillOnly,toolFree,warm];
-    console.log(JSON.stringify({model,sdkToolCounts,victAllowedToolCounts:turns.map(turn=>turn.allowed),
-      toolRequests:turns.map(turn=>turn.called),thinkingUpdates:turns.map(turn=>turn.updates),reopenedExactReply:true}));
+    const turns=[enabled,enabledFollowUp,skillOnly,skillFollowUp,toolFree,warm];
+    assert.equal(providerRequests.length,turns.length);
+    assert.equal(new Set(providerRequests.map(request=>request.responseDigest)).size,1);
+    console.log(JSON.stringify({model,providerRequests,victAllowedToolCounts:turns.map(turn=>turn.allowed),
+      toolRequests:turns.map(turn=>turn.called),browserReasoningFrames:turns.map(turn=>turn.reasoningKinds),
+      thinkingUpdates:turns.map(turn=>turn.updates),reopenedExactReply:true}));
   }finally{
     try{await app?.close();}finally{
       await review.close();
@@ -280,15 +309,15 @@ async function proveChatGpt(){
         expiresAt:Date.now()+600_000,models:[model]}),
     });
     await selectModel(session,added.revision,added.connections[0]!.id,initial.modes[0]!.id);
-    const first=await send(session,directory,0,0,true);
+    const first=await send(session,directory,[],0,true);
     await app.close();
     app=undefined;
     app=await startDisposableBranchTreeReview(directory,assetsDir,{mode:'owner-local'});
     session=await connect(app.host.server);
     await reopened(session,first);
-    const warm=await send(session,directory,0,0,true,'Give the fictional follow-up after reopening.');
+    const warm=await send(session,directory,[],0,true,'Give the fictional follow-up after reopening.',true);
     assert.notEqual(warm.diagnostic.replyId,first.diagnostic.replyId);
-    console.log(JSON.stringify({model,sdkToolCounts,thinkingUpdates:[first.updates,warm.updates],
+    console.log(JSON.stringify({model,sdkToolCounts:providerRequests.map(request=>request.toolNames.length),thinkingUpdates:[first.updates,warm.updates],
       summaryParts:summaryParts.length,reopenedExactReply:true}));
   }finally{
     try{await app?.close();}finally{await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});}

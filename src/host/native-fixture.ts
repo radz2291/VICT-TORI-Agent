@@ -724,11 +724,12 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const guardedOwnerLocal=ownerConfig?.experimentalInlineVersionReview==='guarded-owner-local-settings';
   const cumulativeCatalog=ownerConfig?.experimentalInlineVersionReview==='stage04-owner-catalog';
   const catalogReview=options.stage04OwnerCatalogReview;
+  const catalogArchive=cumulativeCatalog&&!!options.guardedTreeDelete&&!!options.dedicatedDeletionStartup;
   if(cumulativeCatalog!==!!catalogReview||catalogReview&&(
-    !options.ownerBuilderPreparation||options.guardedTreeDelete||options.dedicatedDeletionStartup||
+    !options.ownerBuilderPreparation||!catalogArchive&&!!(options.guardedTreeDelete||options.dedicatedDeletionStartup)||
     !isIntegratedStage04Review(catalogReview,options.directory)))throw Error('TORI_STAGE04_OWNER_CATALOG_REVIEW_REQUIRED');
   const ownerLocal=guardedOwnerLocal||cumulativeCatalog;
-  if(guardedOwnerLocal!==(options.guardedTreeDelete?.ownerLocalSettings===true))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
+  if((guardedOwnerLocal||catalogArchive)!==(options.guardedTreeDelete?.ownerLocalSettings===true))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
   const guardedInline=ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-fresh'?'initialize-fresh':
     ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-reopen'?'reopen-existing':undefined;
   if(options.guardedTreeDelete&&(!inlineReview||glmReview!==(options.guardedTreeDelete.developmentGlm===true)||guardedInline||!options.dedicatedDeletionStartup||

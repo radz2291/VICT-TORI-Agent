@@ -3,6 +3,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openBuilder} from '../../../extensions/builder/adapter.ts';
 import type {startStage02Preview} from '../../host/stage02-preview.ts';
+import {createDisposableBranchTreeReviewDirectory} from '../../host/dedicated-branch-tree-launcher.ts';
 import type {Stage04ActivationInput,Stage04SelectedMaterial} from '../operator/coordinator.ts';
 import {digest} from '../worker/program.mjs';
 import {names} from './author.mjs';
@@ -30,8 +31,10 @@ export function isIntegratedStage04Review(activation:Stage04ActivationInput,dire
 }
 
 /** The live review lane owns its workspace. It cannot opt an existing workspace into generated activation. */
-export function createIntegratedStage04Review(options:Options){
-  const directory=mkdtempSync(join(tmpdir(),'tori-integrated-review-'));
+export function createIntegratedStage04Review(options:Options,guardedArchives=false){
+  const directory=guardedArchives
+    ? createDisposableBranchTreeReviewDirectory('owner-local')
+    : mkdtempSync(join(tmpdir(),'tori-integrated-review-'));
   const review=createStage04BuilderReview(directory,'isolated-stage04-integrated',options,true);
   integratedActivations.set(review.activation,directory);
   return {...review,directory};
@@ -80,6 +83,10 @@ export function createStage04BuilderReview(directory:string,occupantKey:string,o
     }});
   const activation:Stage04ActivationInput=Object.freeze({
     occupantKey,approvalValidityMs:options.reviewValidityMs,
+    restoreDefinitions:()=>Array.from(materials.values(),saved=>{
+      saved.verify();
+      return saved.material.definition!;
+    }),
     async readMaterial(ref){
       if(options.isClosing()||ref.kind!=='install')return;
       const saved=materials.get(key(ref.candidateId,ref.revision));

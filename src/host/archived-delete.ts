@@ -26,7 +26,7 @@ export function parseArchivedDeleteRequest(input:unknown):ArchivedDeleteRequest|
 }
 
 /**
- * Server-only composition. The current stock launcher never installs it.
+ * Server-only composition, enabled by the verified dedicated launcher.
  * Host must identify a verified, already-installed, scoped deletion capability
  * and hold exclusive read/restore/admission/branch fences across dispatch.
  * No client supplies owner, workspace, lifecycle, lineage, or provider details.
@@ -38,30 +38,32 @@ export function bindArchivedDeletePort<Actor>(options:Readonly<{
   verifiedHostCapability:()=>boolean;
   eligible:()=>readonly ArchivedDeleteSelection[];
   notifyWorkspaceChanged:()=>void;
+  runExclusive?<T>(work:()=>Promise<T>):Promise<T>;
 }>):ArchivedDeletePort {
+  async function request(input:ArchivedDeleteRequest):Promise<ArchivedDeleteResult>{
+    if(options.verifiedHostCapability()!==true)return {status:'unavailable'} as const;
+    const scope={workspaceId:options.workspaceId,chatId:input.chatId,archiveRevision:input.archiveRevision};
+    if(input.operation==='prepare'){
+      if(!options.eligible().some(x=>x.chatId===input.chatId&&x.archiveRevision===input.archiveRevision))return {status:'refused'} as const;
+      const result=await options.command.prepare(options.owner,scope);
+      return result.status==='confirmation-required'?{
+        status:result.status,title:result.title,receiptId:result.receiptId,expiresAt:result.expiresAt,
+      }:{status:result.status};
+    }
+    const confirmation={...scope,confirmation:{receiptId:input.receiptId}};
+    if(input.operation==='cancel'){
+      const outcome=options.command.cancel(options.owner,confirmation);
+      return {status:outcome.status==='confirmation-required'?'unavailable':outcome.status};
+    }
+    const outcome=await options.command.confirm(options.owner,confirmation);
+    if(outcome.status==='deleted'||outcome.status==='deleting')options.notifyWorkspaceChanged();
+    return {status:outcome.status==='confirmation-required'?'unavailable':outcome.status};
+  }
   const api:ArchivedDeletePort=Object.freeze({
     async eligible(){
       return options.verifiedHostCapability()===true?options.eligible().filter(x=>id(x.chatId)&&revision(x.archiveRevision)).map(safeRow):[];
     },
-    async request(input:ArchivedDeleteRequest){
-      if(options.verifiedHostCapability()!==true)return {status:'unavailable'} as const;
-      const scope={workspaceId:options.workspaceId,chatId:input.chatId,archiveRevision:input.archiveRevision};
-      if(input.operation==='prepare'){
-        if(!options.eligible().some(x=>x.chatId===input.chatId&&x.archiveRevision===input.archiveRevision))return {status:'refused'} as const;
-        const result=await options.command.prepare(options.owner,scope);
-        return result.status==='confirmation-required'?{
-          status:result.status,title:result.title,receiptId:result.receiptId,expiresAt:result.expiresAt,
-        }:{status:result.status};
-      }
-      const confirmation={...scope,confirmation:{receiptId:input.receiptId}};
-      if(input.operation==='cancel'){
-        const outcome=options.command.cancel(options.owner,confirmation);
-        return {status:outcome.status==='confirmation-required'?'unavailable':outcome.status};
-      }
-      const outcome=await options.command.confirm(options.owner,confirmation);
-      if(outcome.status==='deleted'||outcome.status==='deleting')options.notifyWorkspaceChanged();
-      return {status:outcome.status==='confirmation-required'?'unavailable':outcome.status};
-    },
+    request:(input:ArchivedDeleteRequest)=>options.runExclusive?options.runExclusive(()=>request(input)):request(input),
   });
   boundPorts.add(api);
   return api;
