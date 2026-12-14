@@ -6,12 +6,12 @@ import {createQualifiedPlanSummaryProvider} from './qualified-plan-summary.ts';
 
 /** The accepted owner catalog combines the installed Mastra registry with the
  * existing custom endpoint and app-specific ChatGPT consent ports. */
-export function createOwnerProviderAdapters(plan:OwnerProviderAdapter){
-  return [createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),plan];
+export function createOwnerProviderAdapters(plan:OwnerProviderAdapter,nativeThinking?:ReturnType<typeof getMastraZaiCodingPlanReasoning>){
+  return [createCustomProviderAdapter(),...createMastraApiCatalogAdapters(nativeThinking),plan];
 }
 
 export function createOwnerProviderSetup(allowPlanBuilder = false){
   const {provider,providerApprovedSummary}=createQualifiedPlanSummaryProvider(allowPlanBuilder);
-  return {provider,providerApprovedSummary,adapters:createOwnerProviderAdapters(provider.adapter),
-    nativeThinking:getMastraZaiCodingPlanReasoning()};
+  const nativeThinking=getMastraZaiCodingPlanReasoning();
+  return {provider,providerApprovedSummary,adapters:createOwnerProviderAdapters(provider.adapter,nativeThinking),nativeThinking};
 }

@@ -1,26 +1,41 @@
 import {
   createMastraProviderCapabilityResolver,
-  type MastraProviderCapabilityEvidence,
   type MastraProviderConnectionState,
+  type MastraProviderTransportCapabilities,
+  type MastraProviderSummarySource,
 } from '@victframework/mastra';
-import {stage04ChatGptPlan} from './qualified-plan-summary.ts';
-import {PLAN_MODEL_PREFERENCE} from './plan-model-selection.ts';
-import {stage03DevelopmentGlm,stage04StandardZai} from './stage03-development-provider.ts';
 
-/** Installed route evidence. A catalogue entry alone supplies only a chat transport. */
-const evidence: readonly MastraProviderCapabilityEvidence[] = [
-  {...stage04StandardZai,nativeTools:'supported',thinking:'unsupported'},
-  {...stage03DevelopmentGlm,nativeTools:'supported',thinking:{format:'reasoning',availability:'tool-free'}},
-  {...stage04ChatGptPlan,nativeTools:'supported',thinking:{format:'summary',availability:'all-turns'}},
-  {...stage04ChatGptPlan,modelId:PLAN_MODEL_PREFERENCE[1],nativeTools:'unsupported',thinking:'unsupported'},
-];
-const resolve = createMastraProviderCapabilityResolver(evidence);
-type Adapter = Readonly<{providerId:string;models:readonly {id:string}[];normalizeEndpoint?:unknown}>;
-export function resolveProviderCapabilities(
-  adapter:Adapter|undefined, routeId:string, modelId:string, connection:MastraProviderConnectionState, endpoint?:string,
+export type InstalledModelCapabilities=MastraProviderTransportCapabilities & Readonly<{
+  thinkingSource?:MastraProviderSummarySource;
+}>;
+type Adapter = Readonly<{
+  providerId:string;
+  models:readonly {id:string}[];
+  normalizeEndpoint?:unknown;
+  describeModel?(modelId:string):InstalledModelCapabilities|undefined;
+}>;
+
+/** Snapshot exact installed adapter descriptors once for both admission and Settings. */
+export function createProviderCapabilityProjection(
+  adapters:ReadonlyMap<string,Adapter>,
+  displaySource:(providerId:string,modelId:string,format:'summary'|'reasoning')=>MastraProviderSummarySource|undefined,
 ){
-  return resolve({
-    routeId,providerId:adapter?.providerId??'',modelId,connection,customEndpoint:!!endpoint,
-    chatRegistered:!!adapter&&(adapter.normalizeEndpoint?!!endpoint:adapter.models.some(model=>model.id===modelId)),
-  });
+  const evidence=Array.from(adapters).flatMap(([routeId,adapter])=>adapter.models.flatMap(({id:modelId})=>{
+    const capabilities=adapter.describeModel?.(modelId);
+    if(!capabilities)return [];
+    const {nativeTools,thinking,thinkingSource}=capabilities;
+    const providerId=adapter.providerId;
+    const boundThinking=thinking&&thinking!=='unsupported'&&
+      (!thinkingSource||displaySource(providerId,modelId,thinking.format)!==thinkingSource)
+      ?'unsupported' as const:thinking;
+    return [{nativeTools,thinking:boundThinking,routeId,providerId,modelId}];
+  }));
+  const resolve=createMastraProviderCapabilityResolver(evidence);
+  return (routeId:string,modelId:string,connection:MastraProviderConnectionState,endpoint?:string)=>{
+    const adapter=adapters.get(routeId);
+    return resolve({
+      routeId,providerId:adapter?.providerId??'',modelId,connection,customEndpoint:!!endpoint,
+      chatRegistered:!!adapter&&(adapter.normalizeEndpoint?!!endpoint:adapter.models.some(model=>model.id===modelId)),
+    });
+  };
 }

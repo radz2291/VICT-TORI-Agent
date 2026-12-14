@@ -11,7 +11,9 @@ The accepted Stage 00 architecture and original six amendments are recorded in [
 
 **ChatGPT sign-in Builder candidate.** The cumulative Windows review can use
 GPT-6.2 Sol through the existing app-specific ChatGPT plan route for a
-governed Build. Settings and Builder share the VICT–Mastra capability contract.
+governed Build. Settings and Builder share the VICT–Mastra capability contract
+from the exact installed adapter. Regular ChatGPT sign-in remains text-only for
+that model. Both setups display the bound approved Thinking summary.
 A controlled browser run passed native skill loading, explicit Prepare,
 Film Practice Log Preview and a fictional Try save/reload. The catalogue and
 guarded Delete checks passed. Exact-package live review with eligible owner

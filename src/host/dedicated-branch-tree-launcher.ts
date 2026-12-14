@@ -382,7 +382,7 @@ export async function startDisposableBranchTreeReview(directory:string,assetsDir
       const plan=qualifiedPlan?.provider;
       const nativeThinking=qualifiedPlan?.nativeThinking??(live?getMastraZaiCodingPlanReasoning():undefined);
       const adapters=qualifiedPlan?qualifiedPlan.adapters:
-        live?createMastraApiCatalogAdapters().flatMap(adapter=>{
+        live?createMastraApiCatalogAdapters(nativeThinking).flatMap(adapter=>{
         if(adapter.routeId!==developmentRoute)return [];
         const models=adapter.models.filter(model=>model.id===developmentModel);
         return models.length===1?[{...adapter,models}]:[];

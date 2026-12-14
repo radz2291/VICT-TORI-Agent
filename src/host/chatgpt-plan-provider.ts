@@ -1,4 +1,4 @@
-import { createMastraChatGPTPlanTextModel } from '@victframework/mastra';
+import { createMastraChatGPTPlanModelAdapter, type createMastraChatGPTPlanTextModel } from '@victframework/mastra';
 import { createChatGptPlanAuth, type PlanCredentials } from './chatgpt-plan-auth.ts';
 import { PLAN_MODEL_PREFERENCE, PLAN_PROVIDER_ID } from './plan-model-selection.ts';
 
@@ -30,12 +30,15 @@ export function createChatGptPlanProvider(options:Readonly<{
   request?:typeof fetch;
   auth?:Pick<ReturnType<typeof createChatGptPlanAuth>,'start'>;
   createModel?:typeof createMastraChatGPTPlanTextModel;
+  modelAdapter?:ReturnType<typeof createMastraChatGPTPlanModelAdapter>;
   requireTurnAuthorization?:boolean;
 }>={}){
   const now=options.now??Date.now;
   const request=options.request??globalThis.fetch;
   const auth=options.auth??createChatGptPlanAuth();
-  const factory=options.createModel??createMastraChatGPTPlanTextModel;
+  if(options.createModel&&options.modelAdapter)throw Error('TORI_PLAN_ADAPTER_AMBIGUOUS');
+  const modelAdapter=options.modelAdapter??(options.createModel?undefined:createMastraChatGPTPlanModelAdapter());
+  const factory=options.createModel??modelAdapter?.prepare;
   if(typeof factory!=='function')throw new Error('TORI_NATIVE_PLAN_PACKAGE_REQUIRED');
 
   async function confirmCatalog(grant:PlanCredentials){
@@ -60,6 +63,7 @@ export function createChatGptPlanProvider(options:Readonly<{
     adapter:Object.freeze({
       routeId:PLAN_SIGN_IN_ROUTE,providerId:PLAN_PROVIDER_ID,authorization:'sign-in' as const,
       models:Object.freeze(MODELS.map(id=>Object.freeze({id}))),
+      ...(modelAdapter?{describeModel:(id:string)=>modelSupported(id)?modelAdapter.describeModel(id):undefined}:{}),
       async probe(modelId:string,secret:string){
         const grant=unpack(secret,modelId,now);
         if(!grant)return 'invalid-credential' as const;

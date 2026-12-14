@@ -299,6 +299,13 @@ try {
     return (await response.json()).view;
   };
   const enabled = await configure({action: 'set-enabled', revision: added.revision, connectionId, enabled: true});
+  const expectedCapabilities = {connection:'enabled',chat:'supported',nativeTools:'supported',thinking:'supported',
+    thinkingDisplay:{format:'summary',availability:'all-turns'}};
+  assert.deepEqual(added.connections[0]?.capabilities?.[model], {...expectedCapabilities,connection:'disabled'});
+  assert.deepEqual(enabled.connections[0]?.capabilities?.[model], expectedCapabilities);
+  if (unsupportedModel) assert.deepEqual(enabled.connections[0]?.capabilities?.[unsupportedModel], {
+    connection:'enabled',chat:'supported',nativeTools:'unsupported',thinking:'unsupported',
+  });
   const selected = await configure({action: 'set-default', revision: enabled.revision,
     selection: {connectionId, modelId: unsupportedModel ?? model, modeId: initial.modes[0]!.id, tools: []}});
   disconnectFixture = async()=>{
@@ -316,7 +323,7 @@ try {
     finally{staging.close();}
   }
   assert.deepEqual(readServingSelection(directory), initialSelection);
-  console.log(JSON.stringify({browser, candidate, skillRevision, requests, servingSelectionUnchanged: true, packageSetDigest}));
+  console.log(JSON.stringify({browser, candidate, skillRevision, requests, servingSelectionUnchanged: true, settingsCapabilities: expectedCapabilities, packageSetDigest}));
 } catch (error) {
   console.error(JSON.stringify({wireFailure, modelRequests: requests.length, skillRevision}));
   throw error;

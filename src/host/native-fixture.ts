@@ -42,7 +42,7 @@ import { compileExtensionComposition, type ResolvedExtensionModule } from './ext
 import type {ExtensionDocumentSource} from '../extensions/ui-contract.ts';
 import { openToriProductState } from './product-state.ts';
 import { createProviderConnectionsPort } from './provider-connections.ts';
-import { resolveProviderCapabilities } from './provider-capabilities.ts';
+import { createProviderCapabilityProjection, type InstalledModelCapabilities } from './provider-capabilities.ts';
 import { CHAT_RESOURCE, chatAuthoringContracts, chatContracts, CHAT_PERMISSION, createChatManagementAdapter } from './chat-management.ts';
 import { conversationCompilerCatalog, conversationContracts, prepareInstalledConversation } from './installed-conversation.ts';
 import { parse, stringify } from 'yaml';
@@ -652,6 +652,7 @@ type OwnerProviderAdapter = Readonly<{
   normalizeEndpoint?:(input:string)=>string;
   authorization?:'sign-in';
   models:SettingsCatalog['routes'][number]['models'];
+  describeModel?(modelId:string):InstalledModelCapabilities|undefined;
   probe(modelId:string,secret:string,endpoint?:string):Promise<CredentialCheck>;
   prepare(modelId:string,secret:string,pin:ModelPin,endpoint?:string,authorizes?:()=>Promise<boolean>):
     ReturnType<NativeModelFactory>|Promise<ReturnType<NativeModelFactory>>;
@@ -946,6 +947,11 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
     const portFor=(binding:{readonly providerId:string;readonly modelId:string;readonly allowedTools:readonly unknown[]})=>
       [planSummary,...(binding.allowedTools.length?[]:[nativeThinkingPort])].find(port=>
         port?.binding.route.provider===binding.providerId&&port.binding.route.model===binding.modelId);
+    const resolveProviderCapabilities=createProviderCapabilityProjection(adapters,(providerId,modelId,format)=>{
+      const port=format==='summary'?planSummary:nativeThinkingPort;
+      const binding=port?.binding;
+      return binding?.route.provider===providerId&&binding.route.model===modelId?binding.source:undefined;
+    });
     const denyTool=async()=>{throw new Error('TORI_FIXTURE_TOOLS_DENIED');};
     const extensionChatTools=registeredChatTools(options.extensions).map(tool=>{
       const ref=generated?.chatRefs.find(candidate=>candidate.id===tool.actionId);
@@ -1194,7 +1200,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       if(toolQualification&&mode===toolMode&&profileId==='tori')return toolGrant;
     }
     const capabilitiesFor=(route:ExtensionRoute)=>resolveProviderCapabilities(
-      adapters.get(route.routeId),route.routeId,route.modelId,'enabled',route.endpoint);
+      route.routeId,route.modelId,'enabled',route.endpoint);
     function modelAllows(registration:ProviderRequirements,route:ExtensionRoute){
       const {modelRouteSupported,requiredProviderCapabilities}=registration;
       if(modelRouteSupported&&!registration.modelRouteSupported?.(route))return false;
@@ -1460,11 +1466,9 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             const display=capabilitiesFor(configured.route).thinkingDisplay;
             // Mastra skill discovery contributes SDK functions independently of effect tools.
             const sdkToolsPresent=skills.length>0||binding.allowedTools.length>0;
-            const displayBinding=ownerLocal
-              ?display&&!(display.availability==='tool-free'&&sdkToolsPresent)?displayPort?.binding:undefined
-              :displayPort===nativeThinkingPort&&
-                (skills.length||configured.effective.endpoint!==undefined||adapter.routeId!=='mastra-api:'+binding.providerId)
-                  ?undefined:displayPort?.binding;
+            const displayPortBacksDescriptor=display?.format==='summary'?displayPort===planSummary:displayPort===nativeThinkingPort;
+            const displayBinding=display&&displayPortBacksDescriptor&&
+              !(display.availability==='tool-free'&&sdkToolsPresent)?displayPort?.binding:undefined;
             const bridge:typeof capabilityBridge=qualification?{
               ...capabilityBridge,quietWriteApprovals:qualification.quietWriteApprovals,
               invoke:(...args)=>proposalLease.run(qualification!,()=>capabilityBridge.invoke(...args)),
@@ -1854,8 +1858,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       ...(switchProof?.ownerConfig?{
         providerConnections:createProviderConnectionsPort(owner.settings,{
           consentRouteIds:ownerConfig!.adapters.filter(adapter=>adapter.authorization==='sign-in').map(adapter=>adapter.routeId),
-          resolveCapabilities:cumulativeCatalog?(connection,modelId)=>resolveProviderCapabilities(
-            adapters.get(connection.routeId),connection.routeId,modelId,connection.enabled?'enabled':'disabled',connection.endpoint):undefined,
+          resolveCapabilities:ownerConfig!.adapters.some(adapter=>adapter.describeModel)?(connection,modelId)=>resolveProviderCapabilities(
+            connection.routeId,modelId,connection.enabled?'enabled':'disabled',connection.endpoint):undefined,
         }),
         async oneMessageModels(){
           const state=await owner.settings.view();

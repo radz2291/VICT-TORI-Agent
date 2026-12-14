@@ -1,5 +1,5 @@
 import {
-  createMastraChatGPTPlanTextModel,
+  createMastraChatGPTPlanModelAdapter,
   createMastraProviderSummarySource,
   MASTRA_ADAPTER_REVISION,
   type MastraProviderSummaryPart,
@@ -28,9 +28,9 @@ export function createQualifiedPlanSummaryProvider(allowBuilderTools = false) {
   });
   const provider = createChatGptPlanProvider({
     requireTurnAuthorization: allowBuilderTools,
-    createModel: options => createMastraChatGPTPlanTextModel({
-      ...options,
-      ...(options.modelId === route.model ? { summarySource: source, allowNamespacedTools: allowBuilderTools } : {}),
+    modelAdapter: createMastraChatGPTPlanModelAdapter({
+      allowNamespacedTools: allowBuilderTools,
+      summary: {modelId:route.model,source},
     }),
   });
   return { provider, providerApprovedSummary: Object.freeze({ route, source }) };

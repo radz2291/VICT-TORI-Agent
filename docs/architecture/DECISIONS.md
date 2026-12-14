@@ -44,8 +44,10 @@ Record the owner’s 14 December 2026 review direction. Tools and Skills are not
 ## D16 · Shared provider capability resolution for Stage 04
 
 VICT–Mastra resolves exact connection, route and model capabilities for chat,
-native tools and user-displayable Thinking. The app pins the installed evidence
-independently of catalog availability and account permission. Settings and
+native tools and user-displayable Thinking. The installed adapter supplies
+its own exact model capabilities from the configuration that prepares requests.
+Thinking requires the same approved source in the active host display port.
+Catalog availability and account permission remain independent inputs. Settings and
 trusted admission use the same decision. Builder declares chat and native tools
 as requirements. The host checks the current connection, actor, agent assignment,
 extension revision, selection and approvals before any tool is available.

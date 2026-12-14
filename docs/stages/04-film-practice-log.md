@@ -45,8 +45,11 @@
 
 The exact connection and model decision comes from VICT–Mastra. It distinguishes
 chat, native tools and user-visible Thinking and reports unknown support as
-unverified. Settings shows that result and the owner-mode Builder consumes the
-same capability through trusted admission. Chat stays available for models
+unverified. Evidence comes from the instantiated adapter and exact model.
+Thinking also requires the approved source mounted for that route. Settings
+shows that result and the owner-mode Builder consumes the same capability
+through trusted admission. Verify GPT-6.2 Sol in both the regular text-only
+setup and the cumulative setup with namespaced tools. Chat stays available for models
 that support it. The Builder entry explains missing or unverified tool support
 before work is proposed. It keeps the owner's selected model. Prove the
 existing ChatGPT account sign-in model with controlled public Responses tool

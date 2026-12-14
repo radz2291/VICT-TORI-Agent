@@ -308,7 +308,15 @@ async function proveChatGpt(){
       protectedGrant:JSON.stringify({schema:'tori.chatgpt-plan-grant@1',token:syntheticCredential,
         expiresAt:Date.now()+600_000,models:[model]}),
     });
+    const disabled=await session.request(settings);
+    const expectedCapabilities={
+      connection:'disabled',chat:'supported',nativeTools:'unsupported',thinking:'supported',
+      thinkingDisplay:{format:'summary',availability:'all-turns'},
+    };
+    assert.deepEqual(disabled.connections[0]?.capabilities?.[model],expectedCapabilities);
     await selectModel(session,added.revision,added.connections[0]!.id,initial.modes[0]!.id);
+    const enabled=await session.request(settings);
+    assert.deepEqual(enabled.connections[0]?.capabilities?.[model],{...expectedCapabilities,connection:'enabled'});
     const first=await send(session,directory,[],0,true);
     await app.close();
     app=undefined;
@@ -318,7 +326,7 @@ async function proveChatGpt(){
     const warm=await send(session,directory,[],0,true,'Give the fictional follow-up after reopening.',true);
     assert.notEqual(warm.diagnostic.replyId,first.diagnostic.replyId);
     console.log(JSON.stringify({model,sdkToolCounts:providerRequests.map(request=>request.toolNames.length),thinkingUpdates:[first.updates,warm.updates],
-      summaryParts:summaryParts.length,reopenedExactReply:true}));
+      summaryParts:summaryParts.length,settingsCapabilities:enabled.connections[0].capabilities[model],reopenedExactReply:true}));
   }finally{
     try{await app?.close();}finally{await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
   }

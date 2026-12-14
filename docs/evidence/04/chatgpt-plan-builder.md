@@ -134,3 +134,97 @@ VICT–Mastra archive.
 ```powershell
 & $node --disable-warning=ExperimentalWarning test/host/stage04-chatgpt-builder.proof.mts var/browser-build $worker --disconnect-during-build
 ```
+
+## Installed adapter correction and Windows verification
+
+The earlier shared resolver correctly checked route and model, but Tori supplied
+an always-on GPT-6.2 Sol tool fact. Regular Settings used the text-only Plan
+adapter. The cumulative owner review used the namespaced-tool adapter. The
+reported native tool support could therefore disagree with the transport.
+
+VICT–Mastra `18ed281238d33f9114b9255478b9d0ac2ff7a866` now describes the
+immutable configuration used to prepare the model. Tori projects those
+descriptors into the shared resolver. It requires the exact installed
+Thinking source to match the mounted display port. Builder eligibility also
+requires active connection, model, workspace and extension authority.
+The reviewed archive SHA-256 is
+`868d66a9277f69dba80aa856488dad181ec2e73382665b26852148ca57c6892e`.
+Repacking from the committed upstream head reproduced every byte.
+The Windows consumer compared all 101 installed Mastra files against the
+archive and verified 19 package pins at
+`sha256:aacd06f549f11c308081b5a3adb04059e6d28395d2d3e45aadd83c57e237bb51`.
+The browser assets were rebuilt with Node 24.22.3 and Vite 6.4.3.
+
+- The authenticated ordinary Settings path reported GPT-6.2 Sol chat and
+  summaries with native tools unsupported. Both controlled turns sent zero
+  SDK tools, streamed eight Thinking updates across four segments and
+  retained the same approved reply summary across native restart.
+- The cumulative Settings path reported native tools supported for the same
+  model, with connection state shown separately. The Windows browser
+  confirmed all 317 catalogue entries. The intercepted turn loaded skill
+  `sha256:6f0bbb1d8aec221ded24705db97f84b6193e20d6b66cbbdd29a63c8698115f1d`,
+  paused at explicit Prepare and produced candidate
+  `687e16209c09adb4043e8a2b49d26cd0` revision 1. Preview and Try saved and
+  reloaded a fictional Film Practice Log entry. The six Responses requests
+  included four same-turn opaque continuations. The warm ordinary reply
+  shared public history alone. The serving selection did not change.
+- GPT-6.1 Sol showed chat-only Builder guidance and made zero requests.
+  Disabling the connection during a Build stopped before the next provider
+  dispatch and left zero staged candidates. The installed adapter matrix
+  also checks unknown routes and models, disabled connections, alternate
+  endpoints, and missing or different display sources. Both app setup
+  modes match the same accepted catalogue digest.
+- The controlled Coding Plan Thinking fixture observed SDK tool counts
+  `4,4,2,2,0,0` and display updates `0,0,0,0,2,2`. Its two skills-only
+  turns had zero admitted effect tools and neither rendered Thinking. The
+  two tool-free turns displayed the approved stream, including after restart.
+- Six installed composer assertions and eight consent and ordered trace tests
+  passed. The historical live and full lifecycle receipts above keep their
+  original build attribution.
+
+### Installed description and App Map coverage
+
+The Windows proof used the trusted mounted Foundry description and trace
+against the guarded baseline and cumulative candidate. The selected release,
+generation and structure digest agreed with the candidate Foundry briefing.
+The baseline exposed 10 actions, two routes, four partial capabilities and
+zero inspected workflows. The cumulative candidate exposed 19 actions,
+five routes, 31 partial capabilities and 14 partial workflows. Both report
+one opaque host boundary. At occurrence 2 the mounted source for
+`tori.builder.prepare` matched. The trace showed its effect, declared
+workflow, input and result contracts and the bound Tori agent.
+This inspection does not show account grants, provider request transport,
+session policy decisions or executed turn receipts.
+
+The Designer URL-mode viewer could not open the installed description
+through these launchers. `/__governed/description` returned 401 without
+the session and 404 with it on both. The authenticated Tori native
+inspection endpoint returned 200 on the baseline and 404 on the cumulative
+server. The cumulative evidence used the mounted application's read-only
+Foundry SDK through the disposable harness. No inspection endpoints were
+added.
+
+### Reproduce the correction
+
+Use the packaged Node and worker prerequisites described above. All model
+streams below are intercepted. The regular Settings proof uses the
+ordinary guarded owner-local startup and its authenticated Settings route.
+
+```powershell
+& $node scripts/verify-stage02-package-pins.mjs vendor/stage02/manifest.json package-lock.json
+& $node node_modules/vite/bin/vite.js build
+& $node --disable-warning=ExperimentalWarning --test test/host/provider-capabilities.test.mts
+& $node --disable-warning=ExperimentalWarning test/host/stage04-thinking-parity.proof.mts chatgpt var/browser-build
+& $node --disable-warning=ExperimentalWarning test/host/stage04-thinking-parity.proof.mts coding-plan var/browser-build $worker
+& $node --disable-warning=ExperimentalWarning test/host/stage04-chatgpt-builder.proof.mts var/browser-build $worker
+& $node --disable-warning=ExperimentalWarning test/host/stage04-chatgpt-builder.proof.mts var/browser-build $worker --unsupported-model
+& $node --disable-warning=ExperimentalWarning test/host/stage04-chatgpt-builder.proof.mts var/browser-build $worker --disconnect-during-build
+& $node --disable-warning=ExperimentalWarning test/host/stage04-provider-inspection.proof.mts var/browser-build $worker
+```
+
+Upstream source and wire commands are in the
+[compatibility recipe](https://github.com/radz2291/vict-02/blob/18ed281238d33f9114b9255478b9d0ac2ff7a866/packages/mastra/compat/tori-chatgpt-plan/README.md).
+The pinned Foundry skill remains the version identified above. Fresh independent
+review of this replacement and an exact-build live run with eligible app-specific
+authorization remain open. No owner acceptance or generated extension installation
+was recorded.
