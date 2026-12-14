@@ -129,6 +129,7 @@ export async function openWorkspaceExtensions(options:Options){
       if(rows.some(item=>item.id===row.id))throw new Error('TORI_DUPLICATE_WORKSPACE_EXTENSION');
       const entry=await row.definition.open({
         directory:options.directory,ownerActorId:options.ownerActorId,workspaceId:options.workspaceId,now:options.now,
+        readChatToolStatus:options.readChatToolStatus,
         authorizeSession:options.authorizeSession,stopAgentTurn:options.stopAgentTurn,readAgentTurn:options.readAgentTurn,
         readTurnReply:options.readTurnReply,authorizeChatAnswer:options.authorizeChatAnswer,
         recordChatOffer:options.recordChatOffer,commitChatAnswer:options.commitChatAnswer,

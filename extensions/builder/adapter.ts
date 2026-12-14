@@ -75,7 +75,7 @@ type Scope=Readonly<{subject:Parameters<NativeWorkspaceChatTool['invoke']>[0];ac
 const epoch=(a:ExtensionActivation)=>JSON.stringify([a.releaseVersion,a.selectionOccurrence,a.epoch]);
 export function openBuilder(options:Readonly<{
   workerPolicy:Parameters<typeof runStage04Worker>[0]['policy'];authorPolicy:{wallMs:number;messageBytes:number};
-  packageSetDigest:string;allowedRoute:NativeWorkspaceChatTool['modelRouteSupported'];onReceipt?:(receipt:unknown)=>void;
+  packageSetDigest:string;allowedRoute?:NativeWorkspaceChatTool['modelRouteSupported'];onReceipt?:(receipt:unknown)=>void;
   chatModelHint?:string;
   previewForm?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},
     command:PreviewCommand,authorizes:()=>boolean|Promise<boolean>)=>Promise<ExtensionSurfaceResponse>;
@@ -83,6 +83,9 @@ export function openBuilder(options:Readonly<{
   prepareOwnerReview?:(candidate:BuilderCandidate,scope:{actorId:string;workspaceId:string;sessionId:string},signal:AbortSignal)=>
     Promise<Readonly<{id:string;candidateId:string;revision:string;kind:'install'|'rollback'}>|undefined>;
 }>):TrustedWorkspaceExtension {
+  const providerRequirement=options.allowedRoute
+    ?{modelRouteSupported:options.allowedRoute}
+    :{requiredProviderCapabilities:['chat','nativeTools'] as const};
   const instructions=readFileSync(new URL('./runtime-skill/SKILL.md',import.meta.url),'utf8');
   const workflow=readFileSync(new URL('./runtime-skill/references/workflow.md',import.meta.url),'utf8');
   const runtimeSkill=Object.freeze({
@@ -123,7 +126,7 @@ export function openBuilder(options:Readonly<{
       const tool:NativeWorkspaceChatTool={
         actionId,description:'Prepare an extension for a workspace log. Map its title, short description, and date, text, or HTTPS fields. Use roles group-date and next-step when requested. Cannot install it.',
         inputValidationFeedback:builderInputFeedback,
-        input:briefContract,write:{capabilityId,capabilityRevision:revision,permissions:[actionId],output},modelRouteSupported:options.allowedRoute,
+        input:briefContract,write:{capabilityId,capabilityRevision:revision,permissions:[actionId],output},...providerRequirement,
         admissionEpoch(){const a=capture();return a&&epoch(a);},
         async eligible(s){
           const a=capture();
@@ -172,8 +175,9 @@ export function openBuilder(options:Readonly<{
           const candidate=request.query.get('candidate');
           if(candidate!==null&&!validCandidateId(candidate))return {status:404,body:{code:'UNAVAILABLE'}};
           const review=await readPreview(request.sessionId,candidate??undefined);
+          const chatModelHint=review?undefined:(await host.readChatToolStatus?.(request.sessionId,actionId)??options.chatModelHint);
           return candidate&&!review?{status:404,body:{code:'UNAVAILABLE'}}:{status:200,body:{review:review??null,
-            ...(options.chatModelHint?{chatModelHint:options.chatModelHint}:{})}};
+            ...(chatModelHint?{chatModelHint}:{})}};
         }}],
         async artifactReference(sessionId){
           const review=await readPreview(sessionId);
@@ -181,7 +185,7 @@ export function openBuilder(options:Readonly<{
         },
         chatTools:[tool],
         chatSkills:[{
-          id:extensionId+'.guidance',manifestRevision:revision,skill:runtimeSkill,modelRouteSupported:options.allowedRoute,
+          id:extensionId+'.guidance',manifestRevision:revision,skill:runtimeSkill,...providerRequirement,
           admissionEpoch(){const a=capture();return a&&epoch(a);},
           async eligible(s){
             const a=capture();

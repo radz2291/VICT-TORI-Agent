@@ -89,7 +89,7 @@ with sync_playwright() as pw:
     if "providerLabels" in config:
         check_provider_setup(page, config["providerLabels"])
         nav.get_by_role("button", name="Extension Builder", exact=True).press("Enter")
-        expect(page.get_by_text(re.compile("choose glm-5.3-flash from Z.AI or Z.AI Coding Plan"))).to_be_visible()
+        expect(page.get_by_text("Ask Builder to prepare a candidate in this chat.", exact=True)).to_be_visible()
         page.get_by_role("button", name="Back to chat", exact=True).press("Enter")
     brief = "Build a Daily Reset log with a date, what I reset and my next step. Let me try it first."
     send(page, brief)

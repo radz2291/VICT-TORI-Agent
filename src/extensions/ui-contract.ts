@@ -59,6 +59,7 @@ export interface WorkspaceExtensionHost {
   /** Stable host identity within one activation only. Old completion callbacks cannot acquire a new identity. */
   current():WorkspaceExtensionMount|undefined;
   authorizeSession(actorId:string,workspaceId:string,sessionId:string):Promise<Readonly<{id:string;workspaceId:string;threadId:string}>|undefined>;
+  readChatToolStatus?(sessionId:string,actionId:string):Promise<string|undefined>;
   readDocument(id:string,revision:string):Promise<ExtensionUiDocument|undefined>;
   startAgentTurn(sessionId:string,text:string,pin:{
     idempotencyKey:string;applicationReleaseVersion:string;expectedReleaseSelectionRevision:number;requireNoTools:true;

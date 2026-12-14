@@ -41,6 +41,20 @@
 - VICT owns tool admission, schemas and effect approvals; VICT–Mastra exposes the scoped installed skills to Mastra's native discovery, loading and reference reader. Reject by default at trusted host boundaries: undeclared or unauthorized tools cannot be exposed for invocation or executed, and undeclared, disabled, stale or unauthorized skills cannot be discovered, loaded, read or injected. No parallel or fallback mechanism through model output, extensions, alternate adapters or direct runtime calls. A new provider or tool source must go through the declared path before it is usable. Validate the active workspace, agent, extension and revision at the relevant operation. Nothing here authorizes installation or a broader tool search feature.
 - Prove two agents with different effective access, that the settings match actual behavior, that ordinary live chat doesn't load Builder guidance and a suitable Build does, that disable/update revokes old guidance in the same chat without deleting history, and that attempts to use undeclared or unauthorized tools and skills are refused without side effects.
 
+### Shared provider capabilities
+
+The exact connection and model decision comes from VICT–Mastra. It distinguishes
+chat, native tools and user-visible Thinking and reports unknown support as
+unverified. Settings shows that result and the owner-mode Builder consumes the
+same capability through trusted admission. Chat stays available for models
+that support it. The Builder entry explains missing or unverified tool support
+before work is proposed. It keeps the owner's selected model. Prove the
+existing ChatGPT account sign-in model with controlled public Responses tool
+calls, approved summaries, explicit Prepare, Preview and Try save/reload on the
+cumulative Windows build. Keep live provider access and actual owner decisions
+separate. [D16](../architecture/DECISIONS.md#d16--shared-provider-capability-resolution-for-stage-04) ·
+[Qualification](../evidence/04/chatgpt-plan-builder.md)
+
 ### Final gate and deferral
 
 Land work in this order after implementation is authorized: baseline parity and chat/readability, separate governed Tools and Skills, then exact-build verification. On one compiled Windows Stages 0–4 app, rerun earlier-stage regressions, verify the catalog and streaming parity, and use an approved live provider for a fresh ordinary-chat-to-Film-Practice-Log preview and a fictional Try save/reload. Keep that live proof distinct from controlled approval, activation, refusal, recovery and rollback checks. Finish the current Windows Foundry Healer proof (TORIS4-008) and independent exact-build review (TORIS4-010). Report exact source/runtime identities and any remaining gaps. Owner acceptance, extension installation, merge and deployment remain separate.

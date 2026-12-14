@@ -40,3 +40,23 @@ The owner subsequently authorized implementing the upstream adapter, consuming t
 ## D15 · Separate tool and skill governance
 
 Record the owner’s 14 December 2026 review direction. Tools and Skills are not one management surface, catalog or grant. Tori offers separate Settings pages; installed extensions declare contributions separately; the trusted host computes effective access from current workspace and agent policy. Tools use VICT admission, validation and effect approval. Skills use VICT–Mastra’s scoped exposure of native Mastra discovery/load/read. The host fails closed before exposure, invocation or injection as applicable; nothing gains runtime access by going around its governed path. An extension may supply both, but skill availability gives no tool authority. Normal chat shows what the AI called, not VICT administration; exact event details remain available for diagnosis. [Stage 04 gates](../stages/04-film-practice-log.md#cumulative-review-revisions--14-december-2026-myt). This records the requirement, not implementation or acceptance.
+
+## D16 · Shared provider capability resolution for Stage 04
+
+VICT–Mastra resolves exact connection, route and model capabilities for chat,
+native tools and user-displayable Thinking. The app pins the installed evidence
+independently of catalog availability and account permission. Settings and
+trusted admission use the same decision. Builder declares chat and native tools
+as requirements. The host checks the current connection, actor, agent assignment,
+extension revision, selection and approvals before any tool is available.
+Unknown support stays unverified. Native tools and the Thinking display policy
+remain independent. The host does not select another model automatically.
+
+Ordinary ChatGPT plan chat remains an account sign-in route. In the isolated
+cumulative Windows review, GPT-6.2 Sol can use the Builder qualification through
+the public OpenAI Responses SIWC contract. Namespaced functions remain native
+VICT–Mastra tool calls. The adapter handles opaque provider continuation only
+within the same governed turn and keeps display-approved summaries separate.
+This source and controlled qualification do not grant provider access or an
+owner installation decision.
+[Stage 04 proof](../evidence/04/chatgpt-plan-builder.md)

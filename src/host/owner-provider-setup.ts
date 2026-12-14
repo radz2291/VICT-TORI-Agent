@@ -10,8 +10,8 @@ export function createOwnerProviderAdapters(plan:OwnerProviderAdapter){
   return [createCustomProviderAdapter(),...createMastraApiCatalogAdapters(),plan];
 }
 
-export function createOwnerProviderSetup(){
-  const {provider,providerApprovedSummary}=createQualifiedPlanSummaryProvider();
+export function createOwnerProviderSetup(allowPlanBuilder = false){
+  const {provider,providerApprovedSummary}=createQualifiedPlanSummaryProvider(allowPlanBuilder);
   return {provider,providerApprovedSummary,adapters:createOwnerProviderAdapters(provider.adapter),
     nativeThinking:getMastraZaiCodingPlanReasoning()};
 }

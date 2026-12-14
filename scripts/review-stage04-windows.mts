@@ -12,8 +12,32 @@ import {stage03DevelopmentGlm,stage04StandardZai} from '../src/host/stage03-deve
 import {createIntegratedStage04Review} from '../src/stage04/builder/review.ts';
 import {readWindowsWorkerPolicy} from '../src/stage04/worker/windows-helper/policy.mjs';
 
+type ReviewMode='owner'|'coding-plan'|'standard-zai';
+export function createWindowsToriReview(options:Readonly<{
+  mode:ReviewMode;assetsDir:string;workerPolicy:ReturnType<typeof readWindowsWorkerPolicy>;packageSetDigest:string;
+  isClosing:()=>boolean;readOperator:()=>Awaited<ReturnType<typeof startStage02Preview>>['stage04'];
+}>){
+  const ownerCatalog=options.mode==='owner';
+  const toolRoutes=ownerCatalog?[stage03DevelopmentGlm,stage04StandardZai]:
+    [options.mode==='standard-zai'?stage04StandardZai:stage03DevelopmentGlm];
+  const review=createIntegratedStage04Review({
+    assetsDir:options.assetsDir,workerPolicy:options.workerPolicy,packageSetDigest:options.packageSetDigest,
+    historyPageSize:10,authorPolicy:{wallMs:10000,messageBytes:524288},
+    interactivePreviewValidityMs:15*60*1000,reviewValidityMs:15*60*1000,
+    isClosing:options.isClosing,readOperator:options.readOperator,
+    ...(ownerCatalog?{capabilityQualifiedBuilder:true as const}:{}),
+    // Scene Review and installed record writes retain their earlier exact scope.
+    allowedRoute:route=>toolRoutes.some(allowed=>route.routeId===allowed.routeId&&route.providerId===allowed.providerId&&
+      route.modelId===allowed.modelId),
+  },ownerCatalog);
+  return {...review,workspaceExtensions:[
+    sceneReviewExtension({questionLifetimeMs:30*60*1000,chatRoutes:toolRoutes}),
+    review.builder,
+  ]};
+}
+
 export async function launchWindowsTori(workerDirectory:string|undefined,readyPath:string|undefined,
-  mode:'owner'|'coding-plan'|'standard-zai'){
+  mode:ReviewMode){
   if(process.platform!=='win32'||!workerDirectory||!readyPath)
     throw Error('Pass the prepared Windows worker directory and a fresh private ready-file path.');
   const ready=resolve(readyPath),stop=ready+'.stop',restart=ready+'.restart';
@@ -23,30 +47,18 @@ export async function launchWindowsTori(workerDirectory:string|undefined,readyPa
     'scripts/verify-stage02-package-pins.mjs','vendor/stage02/manifest.json','package-lock.json',
   ],{encoding:'utf8'})).packageSetDigest;
   const ownerCatalog=mode==='owner';
-  const toolRoutes=ownerCatalog?[stage03DevelopmentGlm,stage04StandardZai]:
-    [mode==='standard-zai'?stage04StandardZai:stage03DevelopmentGlm];
   const vaultKey=randomBytes(32);
   let app:Pick<Awaited<ReturnType<typeof startStage02Preview>>,'server'|'stage04'>|undefined;
   let closeApp:(()=>Promise<void>)|undefined;
   let closing=false,restarting=false;
   const assetsDir=resolve('var/browser-build');
-  const review=createIntegratedStage04Review({
-    assetsDir,workerPolicy,historyPageSize:10,packageSetDigest,authorPolicy:{wallMs:10000,messageBytes:524288},
-    interactivePreviewValidityMs:15*60*1000,reviewValidityMs:15*60*1000,
-    isClosing:()=>closing,readOperator:()=>app?.stage04,
-    ...(ownerCatalog?{chatModelHint:'To ask Builder to prepare a candidate in chat, choose glm-5.3-flash from Z.AI or Z.AI Coding Plan.'}:{}),
-    allowedRoute:route=>toolRoutes.some(allowed=>route.routeId===allowed.routeId&&route.providerId===allowed.providerId&&
-      route.modelId===allowed.modelId),
-  },ownerCatalog);
-  const {directory}=review;
+  const review=createWindowsToriReview({mode,assetsDir,workerPolicy,packageSetDigest,
+    isClosing:()=>closing,readOperator:()=>app?.stage04});
+  const {directory,workspaceExtensions}=review;
   const end=()=>{closing=true;};
   process.once('SIGINT',end);
   process.once('SIGTERM',end);
   try{
-    const workspaceExtensions=[
-      sceneReviewExtension({questionLifetimeMs:30*60*1000,chatRoutes:toolRoutes}),
-      review.builder,
-    ];
     let first=true;
     const open=(archive?:CumulativeBranchTreeHost)=>startStage02Preview({
       directory,assetsDir,vaultKey:archive?.vaultKey??vaultKey,
