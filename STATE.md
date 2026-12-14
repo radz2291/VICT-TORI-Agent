@@ -34,6 +34,14 @@ acceptance remains open.
 [Guarded Windows evidence](docs/evidence/04/guarded-cumulative-follow-up.md) ·
 [GLM Thinking boundary](docs/evidence/04/coding-plan-tool-thinking-boundary.md)
 
+**Remaining review.** GLM’s installed native tool loop preserves same-turn
+continuation. User-visible Thinking with SDK tools stays held for a
+provider-approved display contract on an eligible exact route. The live
+ChatGPT Builder gate passed. Review TORIS4-006/-007 and reconcile the six
+Foundry instruments, Healer and prior-stage regressions in the independent
+exact-build closeout. Owner acceptance remains open.
+[Qualification and draft order](docs/evidence/04/stage04-review-readiness.md)
+
 ### Earlier cumulative review checkpoint
 
 **Guarded archive and streaming follow-up · 14 December 2026 MYT.** The coalesced projection candidate is `d9e8b60d7a7897d9e46f9dbadeb5037b283b166c`. Controlled Windows timing preserved every streamed publication with half the projection reads. Coding Plan with SDK tools remains outside the approved Thinking display path. The guarded archive composition passed named confirmation and sibling preservation. Native physical erasure remains held. The earlier live result applies to `a22963d`. The fresh exact-build Film Practice Log and owner acceptance remain open. [Archive and Healer evidence](docs/evidence/04/guarded-cumulative-follow-up.md) · [Windows cadence](docs/evidence/04/guarded-cumulative-host-spans.md) · [Thinking boundary](docs/evidence/04/coding-plan-tool-thinking-boundary.md)

@@ -165,3 +165,16 @@ serving release stayed at occurrence 2. No approved Thinking summary surfaced
 on that turn. The separate GLM tool-bearing display qualification and owner
 acceptance remain open.
 [Exact live receipts](../evidence/04/live-chatgpt-plan-film-practice-log.md#corrected-exact-build-live-pass)
+
+### Provider display boundary and closeout
+
+The focused live Builder gate passed through GPT-6.2 Sol on the exact
+corrected Windows build. An installed Windows rerun confirmed that GLM’s
+native tool continuation works with display disabled when SDK tools are
+present. The current provider documentation supports streaming tools and
+continuation but does not establish an exact public display contract for
+Tori’s GLM-5.3-Flash route with tools. The exact cumulative release still
+needs the independent closeout and separate owner acceptance. The project
+can retain the current qualified Thinking behavior while that separate
+provider display item is held.
+[Provider sources, Windows receipts and review order](../evidence/04/stage04-review-readiness.md)
