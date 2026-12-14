@@ -111,6 +111,8 @@ try{
       assert.ok(stopped);
       assert.equal(final.run.phase,'cancelled');
       assert.equal(kept,undefined);
+      const stoppedReply=final.messages.find((message:any)=>message.role==='assistant'&&message.replyToRun===id);
+      assert.ok(!stoppedReply||!final.savedThinking?.some((entry:any)=>entry.replyId===stoppedReply.id));
     }else{
       assert.equal(final.run.phase,'completed');
       assert.ok(kept?.segment?.text.trim(),JSON.stringify({deltas,units,outcome,segmentInterrupted:state?.segment?.interrupted,unavailable:state?.unavailable,running:state?.segment?.running}));
@@ -122,7 +124,11 @@ try{
         assert.equal(deltas,fixtureFrames);
         assert.equal(units,fixtureFrames*fixturePiece.length);
         assert.ok(units>16_384);
-        assert.ok(!JSON.stringify(final).includes(fixturePiece));
+        const {savedThinking,...ordinary}=final;
+        assert.ok(!JSON.stringify(ordinary).includes(fixturePiece));
+        const diagnostic=savedThinking?.find((entry:any)=>entry.replyId===matching[0].id);
+        assert.equal(diagnostic?.displayKind,'reasoning');
+        assert.equal(diagnostic.text,fixturePiece.repeat(fixtureFrames));
       }
     }
     return {deltas,phase:final.run.phase,ended,units,outcome,retained:!!kept};

@@ -20,6 +20,7 @@ import type { AgentMutation, CustomAgent } from '../settings/agent-management.ts
 import { SettingsError } from '../settings/owner-settings.ts';
 import type { ProviderConnectionsPort } from './provider-connections.ts';
 import type { EnvironmentPlanSignIn } from './environment-plan-sign-in.ts';
+import {chatAccessEndpoint,type ChatAccessPort,type ChatAccessChange} from '../browser/chat-access-port.ts';
 import type { NativeInspectionResult } from './native-inspection.ts';
 
 // Local HTTP JSON transport safety; not a character limit on the turn itself.
@@ -214,6 +215,7 @@ export async function startLocalWorkspaceServer(options: {
   transitionGate?:Readonly<{begin():boolean;end():void}>;
   archivedDeletion?:ArchivedDeletePort;
   providerConnections?: ProviderConnectionsPort;
+  chatAccess?:ChatAccessPort;
   providerSignIn?: EnvironmentPlanSignIn;
   // Explicit offline qualification evidence; not mounted by the live plan launcher.
   inspectNative?: () => Promise<NativeInspectionResult>;
@@ -534,6 +536,37 @@ export async function startLocalWorkspaceServer(options: {
         if (error instanceof SettingsError && error.code === 'TORI_SETTINGS_STALE') {
           respond(res, 409, { error: 'SETTINGS_CHANGED' }); return;
         }
+        throw error;
+      }
+      return;
+    }
+
+    if(raw===chatAccessEndpoint){
+      const access=options.chatAccess;
+      if(!access){respond(res,404,{error:'NOT_FOUND'});return;}
+      if(req.method==='GET'){respond(res,200,await access.read());return;}
+      if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
+      if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+        respond(res,415,{error:'JSON_REQUIRED'});return;
+      }
+      const parsed=await readJson(req,4096);
+      if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
+      const value=parsed.kind==='valid'?parsed.value:undefined;
+      if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==5||
+        !('kind'in value)||(value.kind!=='tool'&&value.kind!=='skill')||
+        !('agentId'in value)||typeof value.agentId!=='string'||!('id'in value)||typeof value.id!=='string'||
+        !('revision'in value)||typeof value.revision!=='number'||!Number.isSafeInteger(value.revision)||value.revision<0||
+        !('enabled'in value)||typeof value.enabled!=='boolean'){
+        respond(res,400,{error:'INVALID_SETTINGS'});return;
+      }
+      if(options.chatAccess!==access||closed||session.expires<=Date.now()||![...sessions.values()].includes(session)){
+        respond(res,409,{error:'SETTINGS_CHANGED'});return;
+      }
+      try{respond(res,200,await access.change(value as ChatAccessChange));}
+      catch(error){
+        if(error instanceof Error&&error.message==='TORI_CHAT_ACCESS_DENIED'){respond(res,404,{error:'NOT_FOUND'});return;}
+        if(error instanceof Error&&error.message==='TORI_CHAT_ACCESS_STALE'){respond(res,409,{error:'SETTINGS_CHANGED'});return;}
         throw error;
       }
       return;

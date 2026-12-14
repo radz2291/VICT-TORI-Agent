@@ -17,7 +17,8 @@ assert.ok(extra.length === 0 && (providerFlag === undefined ||
 const ownerCatalog = providerFlag === '--owner-catalog';
 const standardZai = ownerCatalog || providerFlag === '--standard-zai';
 assert.ok(mode === 'one-shot' || mode === 'integrated');
-assert.ok(scenario === 'success' || scenario === 'http-400' || scenario === 'stream-drop' || (mode === 'integrated' && ['build','lifecycle','browser-lifecycle'].includes(scenario)));
+assert.ok(scenario === 'success' || scenario === 'http-400' || scenario === 'stream-drop' || (mode === 'integrated' && ['build','lifecycle','browser-lifecycle','chat-access'].includes(scenario)));
+assert.ok(scenario!=='chat-access'||ownerCatalog);
 assert.ok(assets && worker && process.platform === 'win32');
 const endpoint = standardZai ? 'https://api.z.ai/api/paas/v4/chat/completions' : 'https://api.z.ai/api/coding/paas/v4/chat/completions';
 const routeId = standardZai ? 'mastra-api:zai' : 'mastra-api:zai-coding-plan';
@@ -32,6 +33,17 @@ const chatEntry = {resetDate: '2026-12-14', reset: 'Reviewed a fictional blockin
 const buildsCandidate = ['build','lifecycle','browser-lifecycle'].includes(scenario);
 const builderTool = 'tori_builder_prepare';
 const sceneTool = 'tori_scene-review_card_offer';
+const skillFlow = ownerCatalog && scenario === 'browser-lifecycle';
+const skillName = 'tori-extension-builder';
+const warmPrompt = 'Say hello after the fictional Builder review.';
+const warmReply = 'Hello from the same conversation.';
+const skillInstruction = 'Translate the request into the installed Builder tool';
+const skillReference = 'Begin keys with a lowercase letter';
+const skillCalls = [
+  {name: 'search_skills', args: {query: 'workspace log Daily Reset'}},
+  {name: 'load_skill', args: {skillName}},
+  {name: 'skill_read', args: {skillName, path: 'workflow.md'}},
+];
 const dailyReset = {
   slug: 'daily-reset', title: 'Daily Reset', description: 'Track a fictional daily reset and the next step.',
   fields: [
@@ -40,6 +52,9 @@ const dailyReset = {
     {name: 'nextStep', label: 'Next step', codec: 'text', required: true, role: 'next-step'},
   ],
 };
+const malformedFieldName = 'fictional_should_not_reappear';
+const malformedDailyReset = {...dailyReset, fields: dailyReset.fields.map((field, index) =>
+  index === 0 ? {...field, name: malformedFieldName} : field)};
 const nativeFetch = globalThis.fetch;
 let phase = 'startup';
 const detachedOrigins = new Set<string>();
@@ -47,13 +62,21 @@ let sentAt = 0;
 const calls: Record<string, unknown>[] = [];
 let unmatched = 0;
 
+function builderFixtureWorkspace(root:string){
+  const matches=readdirSync(root,{withFileTypes:true}).filter(entry=>entry.isDirectory()&&
+    /^(tori-integrated-review-|tori-guarded-tree-)/.test(entry.name)&&
+    existsSync(join(root,entry.name,'stage04-worker.sqlite')));
+  assert.equal(matches.length,1,'Expected one Builder workspace inside the disposable fixture');
+  return join(root,matches[0]!.name);
+}
+
 function streamResponse(drop: boolean, toolCall?: {name:string;args:object}, replyModel=model, reply=syntheticReply) {
   const chunk = (delta: object, finish: string | null) => 'data: ' + JSON.stringify({
     id: 'chatcmpl-fictional', object: 'chat.completion.chunk', created: 1, model: replyModel,
     choices: [{index: 0, delta, finish_reason: finish}],
   }) + '\n\n';
   const delta = toolCall ? {
-    role: 'assistant', tool_calls: [{index: 0, id: 'call-fictional-reset', type: 'function',
+    role: 'assistant', tool_calls: [{index: 0, id: 'call-fixture-' + randomUUID(), type: 'function',
       function: {name: toolCall.name, arguments: JSON.stringify(toolCall.args)}}],
   } : {role: 'assistant', content: reply};
   const first = chunk(delta, null);
@@ -103,7 +126,9 @@ globalThis.fetch = async (resource, init) => {
   // Collect protocol metadata only. In particular, never retain the header
   // values, any prompt/message body, model response text or tool arguments.
   const recordTool = body.tools?.find(({function: fn}: any) => /^tori_daily-reset-[a-f0-9]{32}_save$/.test(fn.name));
-  const callPhase = scenario === 'browser-lifecycle' && recordTool ? 'record-chat' : phase;
+  const latestUser = body.messages.findLastIndex((m: any) => m.role === 'user');
+  const isWarm = skillFlow && JSON.stringify(body.messages[latestUser]?.content).includes(warmPrompt);
+  const callPhase = isWarm ? 'warm-chat' : scenario === 'browser-lifecycle' && recordTool ? 'record-chat' : phase;
   calls.push({phase: callPhase, atMs, method: request.method, contentType: request.headers.get('content-type'),
     keys: Object.keys(body).sort(), model: body.model, stream: body.stream === true,
     roles: (body.messages ?? []).map(({role}: {role:string}) => role),
@@ -122,6 +147,41 @@ globalThis.fetch = async (resource, init) => {
     error: {code: 'fixture_invalid_request', message: 'Fictional rejected request', type: 'invalid_request_error'},
   }, {status: 400});
   if (body.stream) {
+    if (skillFlow && callPhase === 'warm-chat') {
+      const payload = JSON.stringify(body.messages);
+      assert.ok(payload.includes(syntheticReply), 'The warm turn must retain the earlier assistant reply');
+      assert.ok(!payload.includes(skillInstruction) && !payload.includes(skillReference), 'Disabled guidance must not leak into the warm turn');
+      const toolNames = (body.tools ?? []).map(({function: fn}: any) => fn.name);
+      assert.ok(!toolNames.includes(builderTool) && skillCalls.every(tool=>!toolNames.includes(tool.name)));
+      return streamResponse(false, undefined, model, warmReply);
+    }
+    if (skillFlow && callPhase === 'chat') {
+      const results = body.messages.slice(latestUser + 1).filter((message: any) => message.role === 'tool');
+      const systemPrompt = JSON.stringify(body.messages.filter((message: any) => message.role === 'system'));
+      assert.equal(systemPrompt.includes(skillInstruction), results.length >= 2);
+      assert.equal(systemPrompt.includes(skillReference), results.length >= 3);
+      if (results.length === 1) assert.ok(JSON.stringify(results[0].content).includes(skillName));
+      if (results.length === 2) assert.match(JSON.stringify(results[1].content), /Loaded approved skill revision sha256:[0-9a-f]{64}/);
+      const builderSchema = body.tools.find(({function: fn}: any) => fn.name === builderTool)?.function.parameters;
+      assert.equal(builderSchema.properties.fields.items.properties.name.pattern, '^[a-z][a-zA-Z0-9]*$');
+      if (results.length === skillCalls.length + 1) {
+        const feedback = JSON.stringify(results.at(-1).content);
+        assert.match(feedback, /VICT_TOOL_INPUT_INVALID/);
+        assert.match(feedback, /practiceDate/);
+        assert.ok(!feedback.includes(malformedFieldName));
+        const workspace = builderFixtureWorkspace(directory);
+        const broker = new DatabaseSync(join(workspace, 'stage04-worker.sqlite'), {readOnly: true});
+        const staging = new DatabaseSync(join(workspace, 'stage04-staging.sqlite'), {readOnly: true});
+        try {
+          assert.equal(broker.prepare("SELECT count(*) AS count FROM tori_worker_commit_v1 WHERE kind='candidate.prepare'").get()?.count, 0);
+          assert.equal(staging.prepare('SELECT count(*) AS count FROM tori_build_staging_v1').get()?.count, 0);
+        } finally {staging.close(); broker.close();}
+      }
+      const proposals = [{name: builderTool, args: malformedDailyReset}, {name: builderTool, args: dailyReset}];
+      const next = [...skillCalls,...proposals][results.length];
+      if (next) assert.ok(body.tools.some(({function: fn}: any)=>fn.name===next.name));
+      return streamResponse(false, next);
+    }
     const call = body.messages.at(-1)?.role === 'user' && buildsCandidate
       ? callPhase === 'record-chat'
         ? {name: recordTool?.function.name, args: chatEntry}
@@ -305,7 +365,78 @@ try {
     await local(connections, {action: 'set-default', revision: ordinarySelected.revision, selection: select(connectionId,model)});
   }
 
-  if (scenario === 'browser-lifecycle') {
+  if (scenario === 'chat-access') {
+    const chromium=process.env.TORI_BUILDER_PROOF_CHROMIUM;
+    assert.ok(chromium&&ready.verificationBootstrap);
+    const settingsBrowser=spawn('python',['test/host/stage04-chat-access.py'],{stdio:['pipe','inherit','inherit']});
+    settingsBrowser.stdin.end(JSON.stringify({bootstrap:ready.verificationBootstrap,chromium}));
+    await new Promise<void>((resolve,reject)=>{
+      settingsBrowser.once('error',reject);
+      settingsBrowser.once('exit',code=>code===0?resolve():reject(Error('Tools and Skills browser walkthrough failed')));
+    });
+    const accessPath='/api/environment/chat-access';
+    const view=await local(accessPath);
+    const reviewer='tori.reviewer';
+    const builder='tori.builder.prepare';
+    const skill='tori.builder.guidance';
+    const selectedItem=(state:any,kind:'tool'|'skill',id:string,agentId='tori')=>
+      state[kind==='tool'?'tools':'skills'][agentId].find((item:any)=>item.id===id);
+    const change=(kind:'tool'|'skill',id:string,enabled:boolean,revision:number,agentId='tori',status=200)=>
+      local(accessPath,{kind,id,agentId,revision,enabled},status);
+    assert.equal(selectedItem(view,'tool',builder)?.approval,true);
+    assert.equal(selectedItem(view,'tool',builder,reviewer)?.assigned,false);
+    assert.equal(selectedItem(view,'skill',skill,reviewer)?.assigned,false);
+    assert.equal(selectedItem(view,'tool',builder)?.origin,'Extension Builder');
+    assert.equal(selectedItem(view,'skill',skill)?.origin,'Extension Builder');
+    await change('tool','tori.fixture.undeclared',true,view.revision,'tori',404);
+    await change('skill','tori.fixture.undeclared',true,view.revision,'tori',404);
+    await change('tool',builder,true,view.revision,reviewer,404);
+    await change('skill',skill,true,view.revision,reviewer,404);
+    assert.equal((await local(accessPath)).revision,view.revision);
+
+    phase='chat';
+    const userPrompt='Give a fictional note about camera blocking.';
+    async function replyTools(){
+      const before=await local(workspace);
+      const p=before.nativeConversation.projection;
+      const count=before.messages.filter(({role}: {role:string})=>role==='assistant').length;
+      const start=calls.length;
+      await local(workspace,{action:'native-conversation',actionId:'tori.conversation.send',
+        release:p.release,sessionId:p.sessionId,projectionRevision:p.revision,requestId:randomUUID(),text:userPrompt});
+      const settled=await until(async()=>{
+        const current=await local(workspace);
+        if(current.run?.phase==='completed'&&current.messages.filter(({role}: {role:string})=>role==='assistant').length>count)
+          return current;
+      },'assigned tool and skill ordinary reply');
+      assert.ok(settled.messages.some(({role,text}:any)=>role==='assistant'&&text===syntheticReply));
+      assert.equal(settled.run.tools.length,0);
+      assert.equal(calls.length,start+1);
+      return {view:settled,names:(calls[start]!.tools as {name:string}[]).map(item=>item.name)};
+    }
+    const initialAccess=(await replyTools()).names;
+    assert.deepEqual(initialAccess,[builderTool,sceneTool,'search_skills','load_skill']);
+    const skillOff=await change('skill',skill,false,view.revision);
+    assert.equal(selectedItem(skillOff,'skill',skill)?.assigned,false);
+    assert.equal(selectedItem(skillOff,'tool',builder)?.assigned,true);
+    await change('tool',builder,false,view.revision,'tori',409);
+    const toolsOnly=(await replyTools()).names;
+    assert.deepEqual(toolsOnly,[builderTool,sceneTool]);
+    const toolOff=await change('tool',builder,false,skillOff.revision);
+    const sceneOff=await change('tool','tori.scene-review.card.offer',false,toolOff.revision);
+    const skillOn=await change('skill',skill,true,sceneOff.revision);
+    assert.equal(selectedItem(skillOn,'tool',builder)?.assigned,false);
+    const skillsOnly=(await replyTools()).names;
+    assert.deepEqual(skillsOnly,['search_skills','load_skill']);
+    const switched=await local(workspace,{action:'select-agent',id:reviewer,sessionId:(await local(workspace)).sessionId,
+      responderRevision:(await local(workspace)).responderRevision});
+    assert.equal(switched.agentId,reviewer);
+    const reviewerReply=await replyTools();
+    assert.deepEqual(reviewerReply.names,[]);
+    assert.equal(reviewerReply.view.messages.filter(({role}:any)=>role==='assistant').length>=4,true);
+    assert.equal(reviewerReply.view.builderPreparations?.length??0,0);
+    assert.equal(unmatched,0);
+    console.log(JSON.stringify({scenario,initialAccess,toolsOnly,skillsOnly,reviewer:reviewerReply.names,historyRetained:true}));
+  } else if (scenario === 'browser-lifecycle') {
     const chromium = process.env.TORI_BUILDER_PROOF_CHROMIUM;
     assert.ok(chromium && ready.verificationBootstrap);
     assert.equal(new URL(ready.verificationBootstrap).origin, ready.origin);
@@ -313,12 +444,14 @@ try {
     sentAt = performance.now();
     const browser = spawn('python', ['test/host/stage04-integrated-lifecycle.py'], {stdio: ['pipe','inherit','inherit']});
     browser.stdin.end(JSON.stringify({bootstrap: ready.verificationBootstrap, chromium,
-      ...(ownerCatalog?{providerLabels:initial.routes.filter((r:any)=>r.authorization!=='sign-in').map((r:any)=>r.label??r.id)}:{})}));
+      ...(ownerCatalog?{providerLabels:initial.routes.filter((r:any)=>r.authorization!=='sign-in').map((r:any)=>r.label??r.id)}:{}),
+      ...(skillFlow?{warmPrompt,warmReply}:{})}));
     await new Promise<void>((resolve, reject) => {
       browser.once('error', reject);
       browser.once('exit', code => code === 0 ? resolve() : reject(Error('Integrated browser lifecycle failed')));
     });
-    assert.deepEqual(calls.map(call => call.phase), ['connection-check',...(ownerCatalog?['ordinary-chat']:[]),'chat','chat','record-chat','record-chat']);
+    assert.deepEqual(calls.map(call => call.phase), ['connection-check',...(ownerCatalog?['ordinary-chat']:[]),
+      ...(skillFlow?[...skillCalls.map(()=> 'chat'),'chat']:[]),'chat','chat','record-chat','record-chat',...(skillFlow?['warm-chat']:[])]);
     assert.equal(unmatched, 0);
   } else {
     const armed = qualification && await qualification.arm({
@@ -460,9 +593,7 @@ try {
         const historical = await local(ownerReview, {id: before.review.id, hash: before.review.hash});
         assert.equal(historical.status, 'historical');
         assert.equal(await installedSurface(), undefined);
-        const roots = readdirSync(directory).filter(name => name.startsWith('tori-integrated-review-'));
-        assert.equal(roots.length, 1);
-        const broker = new DatabaseSync(join(directory, roots[0]!, 'stage04-worker.sqlite'), {readOnly: true});
+        const broker = new DatabaseSync(join(builderFixtureWorkspace(directory), 'stage04-worker.sqlite'), {readOnly: true});
         try {
           const retained = broker.prepare("SELECT count(*) AS count FROM tori_worker_commit_v1 WHERE kind='artifact.append'").get();
           assert.equal(retained?.count, 2, 'Rollback preserves the two records in this disposable workspace');
@@ -490,7 +621,8 @@ try {
     assert.deepEqual(chatCall.options, {tool_choice: 'auto'});
     assert.equal(chatCall.stream, true);
     const exposedNames = (chatCall.tools as {name:string}[]).map(tool => tool.name);
-    assert.deepEqual(exposedNames, mode === 'integrated' ? [builderTool, sceneTool] : [builderTool]);
+    assert.deepEqual(exposedNames, mode === 'integrated'
+      ? [builderTool, sceneTool, ...(ownerCatalog?['search_skills','load_skill']:[])] : [builderTool]);
     const environment = Object.fromEntries([
       'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_USE_ENV_PROXY',
       'NODE_EXTRA_CA_CERTS', 'NODE_OPTIONS',

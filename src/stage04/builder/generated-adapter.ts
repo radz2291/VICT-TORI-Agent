@@ -83,6 +83,7 @@ export function createDeclarativeExtension(options:Readonly<{
       const scopes=new AsyncLocalStorage<Scope>(),capture=()=>host.lifecycle.capture(id);
       const principal={actorId:host.ownerActorId,workspaceId:host.workspaceId};
       const current=(scope:Scope)=>!scope.signal?.aborted&&host.lifecycle.isCurrent(scope.activation)&&
+        (scope.source.kind!=='chat'||scope.source.subject.write?.stillAssigned()===true)&&
         options.hasGrant({...principal,grant:n.action,activation:scope.activation});
       async function authorized(scope:Scope){
         if(!current(scope)||!await host.lifecycle.authorizes(scope.activation))return false;

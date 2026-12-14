@@ -2,6 +2,8 @@
   import { Tabs } from '@victframework/ui-svelte/catalog/tabs';
   import Puzzle from '@lucide/svelte/icons/puzzle';
   import Stage02Extensions from './Stage02Extensions.svelte';
+  import ChatAccessSettings from './ChatAccessSettings.svelte';
+  import type { ChatAccessPort, ChatAccessView } from './chat-access-port';
   import type { Stage02Port } from './stage02-port';
   import Bot from '@lucide/svelte/icons/bot';
   import Plug from '@lucide/svelte/icons/plug';
@@ -24,6 +26,7 @@
     readonly agentInstructions?: (id:string)=>InstructionsPort;
     readonly agentManagement?: AgentManagementPort;
     readonly providerConnections?: ProviderConnectionsPort;
+    readonly chatAccess?:ChatAccessPort;
     readonly stage02?: Stage02Port;
     readonly ownerReviewId?: string;
     readonly onExtensionActivation?: () => void;
@@ -33,7 +36,7 @@
     readonly modelSelection?: ModelSelectionView;
     readonly selectModel?: (id: string, revision: number) => Promise<void>;
   }
-  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions, agentManagement, stage02, ownerReviewId, onExtensionActivation }: Props = $props();
+  let { port:globalPort, modelSelection, selectModel, providerConnections, chatAccess, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions, agentManagement, stage02, ownerReviewId, onExtensionActivation }: Props = $props();
   let selectedProfile=$state<string>();
   let agentsRefresh=$state<symbol>();
   let managedProfile=$state.raw<ManagedAgent>();
@@ -41,6 +44,15 @@
   let legacyDraft=$state('');
   let port=$derived(profile&&agentInstructions?agentInstructions(profile.id):globalPort);
   let section = $state('models');
+  let accessView = $state.raw<ChatAccessView>();
+  $effect(() => {
+    if (!active || !chatAccess) return;
+    let current = true;
+    const requested = section;
+    // Refetch when returning to Settings or switching between access pages.
+    if (requested) void chatAccess.read().then(value => { if (current) accessView = value; }, () => undefined);
+    return () => { current = false; };
+  });
   $effect(()=>{if(ownerReviewId&&stage02)section='extensions';});
   $effect(() => {
     if (!providerConnections && !modelSelection && section === 'models') {
@@ -228,6 +240,10 @@
           <Tabs.Trigger value="instructions"><Bot size={16} aria-hidden="true" /> {agentProfiles?'Agents':'Agent instructions'}</Tabs.Trigger>
         {/if}
         {#if stage02}<Tabs.Trigger value="extensions"><Puzzle size={16} aria-hidden="true" /> Extensions</Tabs.Trigger>{/if}
+        {#if accessView}
+          <Tabs.Trigger value="tools">Tools</Tabs.Trigger>
+          <Tabs.Trigger value="skills">Skills</Tabs.Trigger>
+        {/if}
       </Tabs.List>
       {#if providerConnections || modelSelection}
         <Tabs.Content value="models" forceMount hidden={section !== 'models'} class="settings-panel">
@@ -269,6 +285,14 @@
       {#if stage02}
         <Tabs.Content value="extensions" class="settings-panel">
           <Stage02Extensions port={stage02} {ownerReviewId} active={!!active && section === 'extensions'} onActivation={onExtensionActivation} />
+        </Tabs.Content>
+      {/if}
+      {#if accessView && chatAccess}
+        <Tabs.Content value="tools" class="settings-panel">
+          <ChatAccessSettings kind="tool" view={accessView} port={chatAccess} update={(next) => accessView = next} />
+        </Tabs.Content>
+        <Tabs.Content value="skills" class="settings-panel">
+          <ChatAccessSettings kind="skill" view={accessView} port={chatAccess} update={(next) => accessView = next} />
         </Tabs.Content>
       {/if}
     </Tabs.Root>

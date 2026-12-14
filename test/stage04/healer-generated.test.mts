@@ -21,6 +21,7 @@ import {createDeclarativeExtension} from '../../src/stage04/builder/generated-ad
 import {names} from '../../src/stage04/builder/author.mjs';
 import {builderSurface} from '../../src/stage04/builder/handoff.ts';
 import {digest} from '../../src/stage04/worker/program.mjs';
+import {readWindowsWorkerPolicy} from '../../src/stage04/worker/windows-helper/policy.mjs';
 import {OFFLINE_MODEL_ID,OFFLINE_MODEL_PROVIDER} from '@victframework/mastra';
 import {openBuilder,actionId as builderAction,extensionId as builderId} from '../../extensions/builder/adapter.ts';
 import type {WorkspaceView} from '../../src/browser/port.ts';
@@ -45,7 +46,8 @@ const workerPolicy=()=>({
   cpuSeconds:2,addressBytes:1073741824,openFiles:64,wallMs:6000,heapMiB:64,messageBytes:262144
 });
 async function until<T>(f:()=>T|Promise<T>){
-  for(let i=0;i<340;i++){const value=await f();if(value)return value;await sleep(25);}
+  const deadline=Date.now()+(process.platform==='win32'?40_000:8_500);
+  while(Date.now()<deadline){const value=await f();if(value)return value;await sleep(25);}
   throw Error('Expected native Builder proof was not observed.');
 }
 type Preview=Awaited<ReturnType<typeof startStage02Preview>>;
@@ -92,13 +94,19 @@ async function submit(request:Request,route:string,action:string,note:typeof sav
   return {endpoint,body};
 }
 
-test('generated Film Practice Log heals by exact approved compatible rollback; failed repair retains serving selection and records', {timeout:75_000},async()=>{
+test('generated Film Practice Log heals by exact approved compatible rollback; failed repair retains serving selection and records', {timeout:process.platform==='win32'?180_000:75_000},async()=>{
   const directory=mkdtempSync(join(tmpdir(),'tori-generated-operator-'));
   const previewDirectory=mkdtempSync(join(tmpdir(),'tori-generated-detached-'));
-  const vaultKey=randomBytes(32),previewKey=randomBytes(32),policy=workerPolicy();
-  const workerDependency=join(directory,'healer-probe-bwrap');
-  copyFileSync(policy.bwrap.path,workerDependency);
-  const selectedWorkerPolicy={...policy,bwrap:pin(workerDependency)};
+  const vaultKey=randomBytes(32),previewKey=randomBytes(32);
+  const windows = process.platform==='win32';
+  const workerDirectory=process.env.TORI_STAGE04_WINDOWS_WORKER;
+  assert.ok(!windows||workerDirectory,'Set TORI_STAGE04_WINDOWS_WORKER to the prepared pinned worker directory.');
+  const policy=windows ? readWindowsWorkerPolicy(workerDirectory) : workerPolicy();
+  const dependency=windows ? policy.guest : policy.bwrap;
+  const workerDependency=join(directory,windows?'healer-probe-guest.cwasm':'healer-probe-bwrap');
+  copyFileSync(dependency.path,workerDependency);
+  const dependencyPin={...dependency,path:workerDependency};
+  const selectedWorkerPolicy=windows ? {...policy,guest:dependencyPin} : {...policy,bwrap:dependencyPin};
   const receiptLog=new Map<string,NativeActionReceipt>();
   const executionStores=new Map<string,ReturnType<typeof createSqliteStores>>();
   function observeNativeReceipt(definition:TrustedWorkspaceExtension):TrustedWorkspaceExtension {
@@ -135,6 +143,7 @@ test('generated Film Practice Log heals by exact approved compatible rollback; f
     }};
   let running:Preview|undefined, detached:Preview|undefined;
   let packetFiles:ReturnType<typeof materializeCandidate>|undefined;
+  let failure:unknown;
   try{
     running=await startStage02Preview({...options,bootstrapGeneratedExtensions:[builderId]});
     let request=await client(running);
@@ -157,7 +166,13 @@ test('generated Film Practice Log heals by exact approved compatible rollback; f
       assert.ok(operatorDecision);
       await operatorDecision({approvalId:approval.approvalId,invocationId:approval.invocationId,
         turnId:approval.turnId,argDigest:approval.argDigest,decision:'approved'});
-      await until(async()=>(await stores.invocations.getInvocation(approval.invocationId))?.status==='completed');
+      await until(async()=>{
+        const invocation=await stores.invocations.getInvocation(approval.invocationId);
+        if(invocation?.status==='completed')return true;
+        if(invocation?.status==='failed'||invocation?.status==='outcome_unknown'||invocation?.status==='cancelled'){
+          throw Error('Governed Builder ended before staging: '+invocation.status+' ('+(invocation.errorCode??'no public code')+').');
+        }
+      });
       const sql=new DatabaseSync(join(directory,'stage04-staging.sqlite'),{readOnly:true});
       const row=sql.prepare('SELECT id,revision,workspace,actor FROM tori_build_staging_v1').get();
       sql.close();
@@ -272,7 +287,7 @@ test('generated Film Practice Log heals by exact approved compatible rollback; f
     assert.deepEqual((await history(directory))[0],faultyBase);
     assert.deepEqual(recordRows(directory,envelope.extensionId),records);
     // Only isolated preview can use restored dependency until an owner approves reselection.
-    await running.stage04!.fence.run(()=>{revoked=true;copyFileSync(policy.bwrap.path,workerDependency);});
+    await running.stage04!.fence.run(()=>{revoked=true;copyFileSync(dependency.path,workerDependency);});
     const recoveryProbe={...savedFields,practiced:'Detached healed target check, never stored in serving log.'};
     await submit(q,ids.route,ids.action,recoveryProbe);
     const healedPreviewRows=recordRows(previewDirectory,envelope.extensionId);
@@ -282,7 +297,7 @@ test('generated Film Practice Log heals by exact approved compatible rollback; f
     // Evidence binds the rollback target to exact package, dependency and independent successful attempt.
     evidence.set(rollback.candidateId,digest({target:selectedLog.releaseVersion,check:'exact-prior-generated-module-worker-probe',
       tree:envelope.treeDigest,program:envelope.programDigest,package:packetFiles.snapshot.digest,
-      dependency:selectedWorkerPolicy.bwrap.digest,receipt:healedRow.receipt}));
+      dependency:dependencyPin.digest,receipt:healedRow.receipt}));
     await detached.close();detached=undefined;
     const review=await healer.prepareRepair(diagnosis!,rollback,operator);assert.ok(review);
     assert.equal(review.targetRelease,selectedLog.releaseVersion);
@@ -331,10 +346,22 @@ test('generated Film Practice Log heals by exact approved compatible rollback; f
     console.log(JSON.stringify({failure:diagnosis?.runId,failedRelease:faultyBase.releaseVersion,
       failedOccurrence:faultyBase.selectionRevision,target:review.targetRelease,restoredOccurrence:selected.occurrence,
       changeSet:review.id,newRows:final.length}));
+  }catch(error){
+    failure=error;
+    throw error;
   }finally{
     await detached?.close();await running?.close();packetFiles?.remove();
     await Promise.all([...executionStores.values()].map(s=>s.dispose()));
     vaultKey.fill(0);previewKey.fill(0);
-    rmSync(directory,{recursive:true,force:true});rmSync(previewDirectory,{recursive:true,force:true});
+    // The Windows verification runner cleans its disposable root after native SQLite handles close.
+    if(process.platform!=='win32'||process.env.TORI_HEALER_TEST_ROOT!==tmpdir()){
+      try{
+        rmSync(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});
+        rmSync(previewDirectory,{recursive:true,force:true,maxRetries:8,retryDelay:75});
+      }catch(error){
+        if(!failure)throw error;
+        console.warn('Disposable Healer cleanup also failed:',(error as NodeJS.ErrnoException).code);
+      }
+    }
   }
 });

@@ -101,6 +101,7 @@ export interface TurnSendRequest {
 }
 
 export interface WorkspacePort {
+  readonly chatAccess?:import('./chat-access-port.ts').ChatAccessPort;
   readonly stage02?:import('./stage02-port.ts').Stage02Port;
   inlineVersion?(input:import('./inline-version-port').InlineVersionCommand):Promise<void>;
   decideBuilderPreparation?(input:BuilderPreparationDecision):Promise<boolean>;

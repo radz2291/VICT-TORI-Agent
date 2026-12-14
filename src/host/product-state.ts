@@ -6,6 +6,7 @@ import { createOwnerSettings, type SettingsCatalog } from '../settings/owner-set
 import { createSqliteSettingsRepository } from '../settings/sqlite-settings-repository.ts';
 import { openWorkspaceStore, type ChatMetadataMutation, type WorkspaceActor } from '../workspace/store.ts';
 import { openAgentManagement } from '../settings/agent-management.ts';
+import { openChatAccess } from '../settings/chat-access.ts';
 import { openCredentialVault } from '../secrets/credential-vault.ts';
 
 type SettingsOptions=Parameters<typeof createOwnerSettings>[0];
@@ -22,6 +23,7 @@ export function openToriProductState(options:{
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
   readonly guardedBranchTreeReview?:true;
   readonly retainDisplayDiagnostics?:true;
+  readonly governedChatAccess?:true;
   readonly vaultKey:Uint8Array;
   readonly catalog:SettingsCatalog;
   readonly probe?:SettingsOptions['probe'];
@@ -70,6 +72,7 @@ export function openToriProductState(options:{
       ...(options.probe===undefined?{}:{probe:options.probe}), ...(options.normalizeEndpoint?{normalizeEndpoint:options.normalizeEndpoint}:{}),
       ...(options.onRemove===undefined?{}:{onRemove:options.onRemove}),
     });
+    const chatAccess=options.governedChatAccess?openChatAccess(metadata,personal.id,options.ownerActorId):undefined;
     const profiles=options.sharedConversation?openAgentManagement(metadata,personal.id):undefined;
     const perAgent=new Map<string, ReturnType<typeof createOwnerSettings>>();
     let closed=false;
@@ -79,7 +82,7 @@ export function openToriProductState(options:{
     return Object.freeze({
       forOwner(actor:WorkspaceActor){
         assertOwner(actor);
-        return Object.freeze({workspace:personal,settings,
+        return Object.freeze({workspace:personal,settings,chatAccess,
           profiles:profiles?()=>{assertOwner(actor);return profiles;}:undefined,
           readThinking:(sessionId:string,replies:Parameters<typeof abc.readThinking>[2])=>{
             assertOwner(actor);return abc.readThinking(actor,{workspaceId:personal.id,sessionId},replies);

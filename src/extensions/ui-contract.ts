@@ -1,4 +1,4 @@
-import type {NativeWorkspaceChatTool} from '../host/native-fixture.ts';
+import type {NativeWorkspaceChatSkill,NativeWorkspaceChatTool} from '../host/native-fixture.ts';
 import type {RegisteredChatCard,createChatExtensionCards} from '../host/chat-extension-cards.ts';
 import type {ApplicationPlan,NativeActionRequest,NativeActionResult,NativeActor,NativeAgentActionRegistration} from '@victframework/application';
 import type {AgentTurnStartResult} from '@victframework/control';
@@ -76,6 +76,7 @@ export interface WorkspaceExtensionRuntime {
   readonly contracts?:readonly Contract[];
   readonly chatCards?:readonly RegisteredChatCard[];
   readonly chatTools?:readonly NativeWorkspaceChatTool[];
+  readonly chatSkills?:readonly NativeWorkspaceChatSkill[];
   readonly capabilities?:readonly CapabilityDefinition<any,any>[];
   readonly agentActions?:readonly NativeAgentActionRegistration<unknown>[];
   readonly compilerContracts?:readonly Readonly<{id:string;revision:string;presentationFields?:Readonly<Record<string,string>>}>[];

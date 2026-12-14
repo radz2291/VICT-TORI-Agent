@@ -244,6 +244,10 @@ flowchart TB
     Live -->|"Disable or restore a prior release"| Review
 ```
 
+### Separate tool and skill management
+
+Tools and Skills are different product and runtime surfaces. Give them separate Settings pages, declarations, registries and agent assignments. A tool grants a possible action under VICT admission and approvals; a JIT skill supplies guidance through Mastra's native runtime as exposed by VICT–Mastra. An extension can contribute either or both without one granting the other. Settings must reflect effective permissions from the same trusted source the host enforces. Refuse undeclared, unauthorized or stale contributions on each governing path; no fallback execution or skill injection around these controls. Chat displays the AI's calls in order and actual decision controls, not internal framework statuses. Preserve full diagnostics separately. See [D15](DECISIONS.md#d15--separate-tool-and-skill-governance) and the [Stage 04 cumulative gates](../stages/04-film-practice-log.md#cumulative-review-revisions--14-december-2026-myt).
+
 ### Native just-in-time extension skills
 
 Mastra owns runtime skill discovery, loading and reference reads. Expose its existing native mechanism upstream through VICT–Mastra under VICT's scoped authority; Tori composes it from the selected extension revisions without maintaining a second loader. An extension owns its guidance; the repo-local development skill is a distinct concern. Loading guidance never authorizes a tool, write, install or release decision. The active chat must not retain injected guidance from an extension that is disabled or whose revision changed. Preserve transcript history and records. Review the actual tool contract independently: guidance is not a substitute for an accurate schema or useful validation errors.

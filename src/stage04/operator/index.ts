@@ -20,6 +20,7 @@ export type Stage04OperatorOptions = Readonly<{
   readCandidate(reference:Reference):Promise<Candidate|undefined>;
   readEvidence(reference:Reference):Promise<string|undefined>;
   readAuthority(candidate:Candidate):Promise<Json|undefined>;
+  beforeSelection?():void;
   mount(release:Release,occurrence:number):Promise<void>;
   isOwner(actor:AuthenticatedActorContext):boolean;
 }>;
@@ -165,6 +166,7 @@ export function openStage04Operator(options:Stage04OperatorOptions){
           fail('CHANGED_REVIEW');
         await recheck();
         await published(release);
+        options.beforeSelection?.();
         if(row.status==='draft'){
           const {decision}=await native.decide(actor,{changesetId:review.id,decision:'approved'});
           if(decision.contentHash!==review.hash||decision.approverActorId!==actor.actorId)fail('OWNER_REQUIRED');

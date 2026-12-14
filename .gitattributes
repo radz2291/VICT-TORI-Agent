@@ -1,0 +1,2 @@
+extensions/builder/runtime-skill/** text eol=lf
+src/stage04/worker/windows-helper/WorkerSupervisor.cs text eol=lf

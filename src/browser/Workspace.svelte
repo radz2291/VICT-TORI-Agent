@@ -35,14 +35,21 @@
   let disconnected = $state(false);
   let draft = $state('');
   let decidingBuilderPreparation=$state<string>();
-  async function decideBuilderPreparation(approvalId:string,decision:'approved'|'declined'){
+  let chatResponseStatus:HTMLElement|undefined=$state();
+  async function decideBuilderPreparation(approvalId:string,decision:'approved'|'declined',button:HTMLElement){
     const sessionId=view?.sessionId,turnId=view?.run?.id;
     if(!sessionId||!turnId||!port?.decideBuilderPreparation||decidingBuilderPreparation)return;
+    const fromFocus=document.activeElement===button;
     decidingBuilderPreparation=approvalId;
     try{
       if(!await port.decideBuilderPreparation({sessionId,turnId,approvalId,decision})&&view?.sessionId===sessionId)
-        error='This preparation request is no longer available.';
-    }finally{decidingBuilderPreparation=undefined;}
+        error='This request is no longer available.';
+    }finally{
+      decidingBuilderPreparation=undefined;
+      await tick();
+      if(fromFocus&&!button.isConnected&&view?.sessionId===sessionId&&document.activeElement===document.body)
+        chatResponseStatus?.focus({preventScroll:true});
+    }
   }
   const nativeDrafts = new Map<string, string>();
   function rememberDraft(sessionId: string, text: string) {
@@ -518,7 +525,7 @@
       {:else if view}
         {#if hasSettings && openedEnvironment}
           <div class="settings-page" hidden={!showEnvironment}>
-            <Environment {stage02} {ownerReviewId} active={showEnvironment} onExtensionActivation={() => activationSettled?.()} providerConnections={port.providerConnections} port={port.instructions}
+            <Environment {stage02} {ownerReviewId} active={showEnvironment} onExtensionActivation={() => activationSettled?.()} providerConnections={port.providerConnections} chatAccess={port.chatAccess} port={port.instructions}
               agentProfiles={view.responderRevision===undefined?undefined:view.agents}
               agentInstructions={view.responderRevision===undefined?undefined:port.agentInstructions}
               agentManagement={view.responderRevision===undefined?undefined:port.agentManagement}
@@ -570,22 +577,25 @@
           {#snippet responseTail()}
           {#if view?.builderPreparations?.length}
             {#each view.builderPreparations as preparation (preparation.approvalId)}
-              <section class="response-status" aria-label={preparation.recordTitle ? 'Extension record approval' : 'Extension Builder approval'}>
+              <section class="builder-decision" aria-label={preparation.recordTitle ? 'Extension record approval' : 'Extension Builder approval'}>
                 {#if preparation.recordTitle}
                   <p>Save this chat’s entry to {preparation.recordTitle}?</p>
                 {:else}
-                  <p>Allow Extension Builder to prepare a candidate for this chat? You can inspect the generated fields and requested access in Preview.</p>
+                  <p>Prepare an extension preview?</p>
+                  <p>Installation requires a separate approval in Settings.</p>
                 {/if}
-                <Button.Root type="button" disabled={!!decidingBuilderPreparation}
-                  onclick={() => decideBuilderPreparation(preparation.approvalId,'approved')}>{preparation.recordTitle ? 'Save entry' : 'Prepare candidate'}</Button.Root>
-                <Button.Root type="button" disabled={!!decidingBuilderPreparation}
-                  onclick={() => decideBuilderPreparation(preparation.approvalId,'declined')}>Decline</Button.Root>
+                <div class="builder-decision-actions">
+                  <Button.Root type="button" class="builder-decision-confirm" aria-disabled={!!decidingBuilderPreparation}
+                    onclick={event => decideBuilderPreparation(preparation.approvalId,'approved',event.currentTarget)}>{preparation.recordTitle ? 'Save entry' : 'Prepare candidate'}</Button.Root>
+                  <Button.Root type="button" class="builder-decision-decline" variant="outline" aria-disabled={!!decidingBuilderPreparation}
+                    onclick={event => decideBuilderPreparation(preparation.approvalId,'declined',event.currentTarget)}>Decline</Button.Root>
+                </div>
               </section>
             {/each}
           {/if}
           {#if view?.run}
             {@const phase = view.run.phase}
-            <div class="response-status" aria-label="Latest response">
+            <div class="response-status" aria-label="Latest response" tabindex="-1" bind:this={chatResponseStatus}>
               <p class:quiet-complete={phase==='completed'} role="status">{({running:'Responding',completed:'Response complete',cancelled:'Response stopped',failed:'Response failed',interrupted:'Response interrupted'})[phase]}</p>
               {#if running && !view.liveTrace && reasoning?.turnId === view.run.id}
                 {#if reasoning.unavailable}<p role="status">Earlier reasoning isn't replayed after reconnecting.</p>{/if}
@@ -730,7 +740,7 @@
   .archived-footer{display:flex;justify-content:flex-end}
   @media(max-width:700px){.mobile-chat-management{display:block}.quick-controls{gap:.2rem}.topbar{padding-inline:.55rem}}
   :global([hidden]){display:none!important}
-  .tori-shell{--rule:var(--tori-border);--ink:var(--tori-ink);--muted:var(--tori-muted-ink);--paper:var(--tori-surface);display:grid;grid-template-columns:minmax(12rem,16rem) minmax(0,1fr);min-height:100dvh}
+  .tori-shell{--rule:var(--tori-border);--ink:var(--tori-ink);--paper:var(--tori-surface);display:grid;grid-template-columns:minmax(12rem,16rem) minmax(0,1fr);min-height:100dvh}
   .sidebar{box-sizing:border-box;display:flex;flex-direction:column;gap:2.2rem;background:var(--tori-sidebar);border-right:1px solid var(--rule);padding:1.25rem 1rem;position:sticky;top:0;height:100dvh;overflow:auto}
   .brand,.heading{display:flex;align-items:center;gap:.65rem;min-width:0}
   .brand{font:600 1.125rem/1.2 var(--tori-font-body);letter-spacing:-.02em;padding:.125rem .4rem}
@@ -741,14 +751,14 @@
   .conversation-nav .eyebrow{margin-top:1rem}
   .native-responder-unavailable{padding-inline:.6rem}
   .chat-preview-label{font-size:.72rem;font-weight:500;color:var(--tori-muted-ink);margin-inline-start:.55rem;white-space:nowrap;}
-  .eyebrow{margin:0 .55rem .55rem;color:var(--muted);font-size:.72rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase}
+  .eyebrow{margin:0 .55rem .55rem;color:var(--tori-muted-ink);font-size:.72rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase}
   .conversation-nav{display:grid;gap:.25rem}
   .sidebar :global(.conversation-link),.sidebar :global(.settings-link){display:flex;justify-content:flex-start;min-width:0;width:100%;min-height:2.55rem;padding:.45rem .55rem;background:transparent;border:1px solid transparent;border-radius:var(--tori-radius);color:var(--ink);font-size:.875rem;box-shadow:none;text-align:left}
   .sidebar :global(.conversation-link span){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .sidebar :global(.conversation-link:hover),.sidebar :global(.settings-link:hover){background:var(--tori-muted)}
   .sidebar :global([aria-current="page"]),.sidebar :global([aria-pressed="true"]){background:var(--tori-selected);border-color:var(--tori-border);font-weight:600}
   .sidebar-bottom{margin-top:auto;display:grid;gap:.55rem}
-  .sidebar-bottom small{padding-inline:.55rem;color:var(--muted);font-size:.75rem}
+  .sidebar-bottom small{padding-inline:.55rem;color:var(--tori-muted-ink);font-size:.75rem}
   .surface{box-sizing:border-box;display:flex;flex-direction:column;min-width:0;min-height:100dvh}
   .topbar{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:.7rem;min-height:3.85rem;padding:.65rem clamp(.85rem,3vw,2rem);border-bottom:1px solid var(--rule);background:var(--tori-canvas)}
   h1{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 1.075rem/1.25 var(--tori-font-heading);letter-spacing:-.014em}
@@ -798,18 +808,31 @@
   .first-use{display:grid;justify-items:center;align-content:center;gap:.6rem;text-align:center;padding:.7rem}
   .first-use h2{margin:0;font-size:clamp(1.25rem,4vw,1.6rem);font-weight:600;letter-spacing:-.025em}
   .first-use p,.response-status p{margin:0}
-  .first-use p{max-width:28rem;color:var(--muted);font-size:.88rem}
+  .first-use p{max-width:28rem;color:var(--tori-muted-ink);font-size:.88rem}
   .first-use :global(.first-use-action){margin-top:.28rem;background:var(--tori-primary);border-color:var(--tori-primary);color:var(--tori-on-primary)}
   .setup-required .thread :global(.vict-ai-empty),
   .chat-empty .thread :global(button[aria-label="Scroll to latest message"]){display:none}
-  .response-status{flex:none;color:var(--muted);font-size:.8rem;padding-inline:.75rem;overflow-wrap:anywhere}
+  .response-status{flex:none;color:var(--tori-muted-ink);font-size:.8rem;padding-inline:.75rem;overflow-wrap:anywhere}
+  .builder-decision{display:grid;gap:.35rem;flex:none;padding:.75rem;border:1px solid var(--tori-border);border-radius:var(--tori-radius);background:var(--tori-surface);color:var(--tori-ink);font-size:.875rem;overflow-wrap:anywhere}
+  .builder-decision p{margin:0}
+  .builder-decision p:first-child{font-weight:650}
+  .builder-decision p+p{color:var(--tori-muted-ink)}
+  .builder-decision-actions{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.25rem}
+  .builder-decision-actions :global(button){min-block-size:var(--vict-control-height);padding:.4rem .7rem;border-radius:var(--tori-radius);font-weight:650}
+  .builder-decision-actions :global(.builder-decision-confirm){background:var(--tori-primary);border:1px solid var(--tori-primary);color:var(--tori-on-primary)}
+  .builder-decision-actions :global(.builder-decision-confirm:hover:not([aria-disabled="true"])){background:var(--tori-selected-ink)}
+  .builder-decision-actions :global(.builder-decision-decline){background:var(--tori-surface);border:1px solid var(--tori-field-border);color:var(--tori-ink)}
+  .builder-decision-actions :global(.builder-decision-decline:hover:not([aria-disabled="true"])){background:var(--tori-muted)}
+  .builder-decision-actions :global(button[aria-disabled="true"]){cursor:wait}
+  .builder-decision-actions :global(button:focus-visible){outline:2px solid var(--tori-focus);outline-offset:2px}
+  @media(max-width:700px){.builder-decision-actions :global(button){min-block-size:2.75rem}}
   .thread :global(.vict-ai-messages){width:min(100%,52rem);margin-inline:auto;box-sizing:border-box;padding-inline:clamp(.75rem,3vw,1.5rem)}
   .thread :global(.vict-ai-conversation > :is(.vict-ai-composer,:has(.vict-ai-composer))){width:min(calc(100% - 2rem),49rem);margin-inline:auto;box-sizing:border-box}
   .thread :global([data-event-id$=':thinking'] .tool-evidence){max-height:none;overflow:visible;overscroll-behavior:auto}
   .response-details summary{color:var(--tori-muted-ink);cursor:pointer;padding:.25rem 0;font-size:.8rem}
   .quiet-complete{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .settings-page{box-sizing:border-box;width:min(100%,52rem);margin-inline:auto;padding:clamp(.8rem,3vw,1.75rem)}
-  .preview-note,.workspace-message,.workspace-error{color:var(--muted);font-size:.88rem}
+  .preview-note,.workspace-message,.workspace-error{color:var(--tori-muted-ink);font-size:.88rem}
   .workspace-message,.workspace-error{margin:1rem 1.5rem}
   .tori-shell :global(:focus-visible){outline:2px solid var(--tori-focus);outline-offset:2px}
   /* A wrapped mobile header can be taller than its minimum. Let the actual

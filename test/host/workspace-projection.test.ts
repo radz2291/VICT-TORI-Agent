@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { createWorkspacePorts, type WorkspaceRuntime } from '../../src/host/workspace-projection.ts';
-import type { NativeConversationDocument, NativeConversationRequest } from '../../src/browser/port.ts';
+import { createOrderedTurnTrace } from '../../src/host/ordered-turn-trace.ts';
+import type { NativeConversationDocument, NativeConversationRequest, WorkspaceView } from '../../src/browser/port.ts';
 import type { AgentStreamEvent } from '@victframework/contracts';
 import type { AgentTurnRecord } from '@victframework/runtime';
 
@@ -99,4 +100,79 @@ for(const native of [false,true]) test((native?'native':'legacy')+' projection k
   assert.equal(settled.run?.phase,'completed');
   assert.deepEqual(settled.messages.map(m=>m.text),[questionA,answerA]);
   assert.equal(delivered.size,0);
+});
+
+test('paired native and trace updates project one view with the current Builder decision',async()=>{
+  const turn={turnId:'turn',streamId:'stream',threadId:'thread',actorId:'owner',status:'running'} as AgentTurnRecord;
+  const approval={approvalId:'fixture-approval',expiresAt:Date.now()+30_000};
+  const orderedTrace=createOrderedTurnTrace();
+  let deliver:(event:AgentStreamEvent)=>unknown;
+  let settle:(result:AgentTurnRecord)=>void;
+  let projectionReads=0;
+  let decisions=0;
+  let pending=true;
+  const runtime:WorkspaceRuntime={
+    agents:[{id:'tori',title:'Tori'}],
+    sessions:()=>[{id:'chat',profileId:'tori',title:'Fictional conversation'}],
+    hub:{
+      async subscribe(_stream:string,subscriber:{deliver:typeof deliver}){deliver=subscriber.deliver;},
+      unsubscribe(){},
+    } as WorkspaceRuntime['hub'],
+    orderedTrace,
+    async history(){return [];},
+    async start(){
+      orderedTrace.begin(turn);
+      return {turn,outcomePromise:new Promise(resolve=>{settle=resolve;})};
+    },
+    async stop(){settle({...turn,status:'cancelled'});},
+    builderPreparation:{
+      async read(sessionId,turnId){
+        assert.deepEqual([sessionId,turnId],['chat',turn.turnId]);
+        return pending?[approval]:[];
+      },
+      async decide(input,isCurrent){
+        assert.equal(input.approvalId,approval.approvalId);
+        assert.ok(isCurrent());
+        pending=false;
+        decisions++;
+        return true;
+      },
+    },
+  };
+  const port=createWorkspacePorts(runtime,{
+    async extensionUi(){
+      projectionReads++;
+      return {extensionSurfaces:[],extensionReferences:[]};
+    },
+  })('browser-test');
+  const views:WorkspaceView[]=[];
+  const unsubscribe=port.subscribe(view=>views.push(view));
+  try {
+    await port.send('Prepare a fictional entry.');
+    await tick();
+    const before=projectionReads;
+    const awaiting={...turn,kind:'tool.awaiting_approval',toolCallId:'fixture-tool',
+      toolName:'tori.builder.prepare'} as AgentStreamEvent;
+    const settleTrace=orderedTrace.reserve(awaiting)!;
+    deliver!(awaiting);
+    await Promise.resolve();
+    settleTrace(true);
+    await tick();
+    assert.equal(projectionReads,before+1);
+    assert.deepEqual(views.at(-1)?.builderPreparations,[approval]);
+    const decision={sessionId:'chat',turnId:turn.turnId,approvalId:approval.approvalId,decision:'approved' as const};
+    assert.equal(await port.decideBuilderPreparation!({...decision,sessionId:'unrelated'}),false);
+    assert.equal(await port.decideBuilderPreparation!(decision),true);
+    assert.equal(decisions,1);
+    await tick();
+    assert.deepEqual(views.at(-1)?.builderPreparations,[]);
+    const beforeClose=projectionReads;
+    deliver!({...turn,kind:'text.delta',delta:'Fictional response.'} as AgentStreamEvent);
+    unsubscribe();
+    await tick();
+    assert.equal(projectionReads,beforeClose);
+  } finally {
+    unsubscribe();
+    settle!({...turn,status:'cancelled'});
+  }
 });

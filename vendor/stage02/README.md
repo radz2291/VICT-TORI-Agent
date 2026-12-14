@@ -39,3 +39,7 @@ The browser script requires Python Playwright and Chromium. The preview is
 explicitly generated/no-network. Network installation may fetch the exact
 public dependencies listed in the npm lock. No live provider use, production
 release, or migration of the guarded Stage 01 datastore is authorized.
+
+### Guarded Windows SQLite compaction
+
+The cumulative Stage 04 Windows archive candidate uses the [guarded store overlay receipt](../stage04/windows-guarded-store-receipt.json). It extends the [governed Skills receipt](../stage04/governed-skills-receipt.json) without changing the Skills files or dependencies. The VICT overlay configures Mastra LibSQL's public `localPragmas.mmapSize` to zero for the guarded tree mode on Windows. Other store modes keep their original settings. The VICT Foundry source remains CF03. [Reproduction and installed proof](../../docs/evidence/04/guarded-cumulative-follow-up.md)

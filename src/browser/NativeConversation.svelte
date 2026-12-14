@@ -3,7 +3,9 @@
   import { Button } from '@victframework/ui-svelte/catalog/button';
   import * as Textarea from '@victframework/ui-ai-svelte/components/textarea';
   import * as Bubble from '@victframework/ui-ai-svelte/components/bubble';
+  import * as Trace from '@victframework/ui-ai-svelte/components/trace';
   import Pencil from '@lucide/svelte/icons/pencil';
+  import Wrench from '@lucide/svelte/icons/wrench';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { InlineVersionCommand } from './inline-version-port';
@@ -226,7 +228,7 @@
   const available=$derived(projection?.inlineVersions);
   function editActive(id:string){return editing?.id===id&&editing.sessionId===projection?.sessionId;}
   setContext('vict.ai.transcript.activity-renderer@1',{get render(){return activityBody;},
-    accept:(activity:ConversationActivity)=>cardById.has(activity.id)||/:trace:\d+:thinking$/.test(activity.id)});
+    accept:(activity:ConversationActivity)=>cardById.has(activity.id)||/:trace:\d+:(?:thinking|tool-call|diagnostics)$/.test(activity.id)});
   setContext('vict.ai.transcript.feed-tail@1',{get content(){return feedTail;}});
   setContext('vict.ai.transcript.user-message@1',{isEditing:editActive, get editor(){return userEditor;},get actions(){return userActions;}});
   async function changeVersion(messageId:string,operation:'save'|'previous'|'next'){
@@ -252,6 +254,13 @@
     {#key card.id}
       <ChatExtensionCard {card} answer={onChatExtensionAnswer ? (answer)=>onChatExtensionAnswer!({sessionId,answer}) : undefined}/>
     {/key}
+  {:else if activity.id.endsWith(':tool-call')}
+    <p class="chat-tool-call"><Wrench size={14} aria-hidden="true" /> <span>{activity.title}</span></p>
+  {:else if activity.id.endsWith(':diagnostics')}
+    <Trace.Collapsible class="chat-response-details">
+      <Trace.CollapsibleTrigger>{activity.title}</Trace.CollapsibleTrigger>
+      <Trace.CollapsibleContent><pre>{activity.detail}</pre></Trace.CollapsibleContent>
+    </Trace.Collapsible>
   {:else}
     <TurnTraceThinking {activity} active={!!projection?.activeRunId && activity.id.startsWith(projection.activeRunId+':')}/>
   {/if}
@@ -329,6 +338,10 @@
   {/if}
 {/snippet}
 <style>
+  .chat-tool-call{display:flex;align-items:center;gap:.45rem;color:var(--tori-muted-ink);font-size:.8125rem;overflow-wrap:anywhere}
+  .chat-tool-call :global(svg){flex:none}
+  :global(.chat-response-details){color:var(--tori-muted-ink);font-size:.8125rem;max-inline-size:100%}
+  :global(.chat-response-details) pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:.55rem .7rem;border-radius:var(--tori-radius);background:var(--tori-muted);color:var(--tori-ink)}
   .tori-edit-message{display:flex;flex-direction:column;box-sizing:border-box;inline-size:100%;min-inline-size:0}
   .tori-edit-message :global(.tori-edit-bubble-content:focus-within){border-color:var(--tori-focus)}
   .tori-edit-bubble-text{position:relative;min-inline-size:0;white-space:normal}
