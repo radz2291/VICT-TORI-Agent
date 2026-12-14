@@ -27,3 +27,8 @@ Both correction attempts held the pending fence and refused cold readiness. The 
 
 
 The Windows file API rejected the verified tail resize at `ftruncateSync` with Node `UNKNOWN` (`-4094`). The writer lock, header and PRAGMA image, file identity and empty-sidecar conditions had passed. This result locates the refusal before fsync. The fixture was cleaned after process exit. A fresh-process guarded recovery with the same pending fence remains unqualified.
+
+### Fresh process discriminator
+
+A fresh Windows Node process opened the exact sealed fictional workspace after the failed launcher fully exited. The production dedicated cold entry refused again before opening HTTP routes. Before and after, the fence stayed `deleting`, the sibling row and marker survived, and the original prompt marker remained beyond the committed image. File size stayed at 659,456 bytes for 157 committed pages of 4,096 bytes. The bundled Builder selection was in use. The cold archive gate after a generated release selection remains open.
+
