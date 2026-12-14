@@ -25,4 +25,4 @@ Run the compiled verification from the isolated checkout with the approved Windo
 & $toriReviewNode test/host/stage04-provider-route-parity.proof.mts integrated browser-lifecycle var/browser-build $toriReviewWorker --owner-catalog
 ```
 
-Launch `scripts/launch-tori-windows.mts` with the pinned Node, matching Windows worker and a fresh private ready-file path. Use the one-use address in Codex on MyTingkap. Ctrl+C or a file at that ready path followed by `.stop` closes that isolated process. This branch is ready for owner review with a separately approved live connection. The live D14 walkthrough and owner acceptance are open.
+Launch `scripts/launch-tori-windows.mts` with the pinned Node, matching Windows worker and a fresh private ready-file path. Use the one-use address in Codex on MyTingkap. Ctrl+C or a file at that ready path followed by `.stop` closes that isolated process. The subsequent [live D14 walkthrough](native-builder-skill-live.md) passed on the same executable. Owner acceptance remains open.
