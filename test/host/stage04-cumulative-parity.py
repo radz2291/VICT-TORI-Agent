@@ -66,7 +66,8 @@ def observe(page, fixture, total, measure):
         """({fixture,total})=>{
           const first = Array(total).fill(null);
           const second = Array(total).fill(null);
-          const sample = {sent:0,fragments:first,second};
+          const frameProxy = Array(total).fill(null);
+          const sample = {sent:0,fragments:first,second,frameProxy};
           window.parityObserver?.disconnect();
           const inspect = () => {
             if (!sample.sent) return;
@@ -76,8 +77,10 @@ def observe(page, fixture, total, measure):
             const now = Date.now();
             for (const [step, result] of [[1,first],[2,second]]) {
               for(let index=0;index<total;index++){
-                if (result[index]===null && content.includes('Beat '+fixture+'-'+step+'-'+(index+1)+'.'))
+                if (result[index]===null && content.includes('Beat '+fixture+'-'+step+'-'+(index+1)+'.')) {
                   result[index]=now;
+                  if(step===1) requestAnimationFrame(()=>requestAnimationFrame(()=>frameProxy[index]=Date.now()));
+                }
               }
             }
           };
@@ -126,9 +129,11 @@ def observe(page, fixture, total, measure):
         print(json.dumps({"fixture": fixture, "visible": visible}), file=sys.stderr)
         raise
     expect(page.get_by_text("Response complete", exact=True)).to_be_visible(timeout=20_000)
-    sample = page.evaluate("""() => {
+    sample = page.evaluate("""async () => {
       window.parityObserver.disconnect();
-      return {...window.paritySample,completed:Date.now()};
+      const completed = Date.now();
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      return {...window.paritySample,completed};
     }""")
     if fixture.startswith("builder-"):
         preview = page.get_by_role("button", name="Preview Parity Log " + fixture[-1], exact=True)
@@ -186,10 +191,10 @@ def run(browser, config):
         if config["variant"] != "baseline-scene":
             new_chat(page)
             measured.append(observe(page, "ordinary-" + str(run), config["fragmentCount"], True))
-        if config["variant"] != "baseline":
+        if config["variant"] != "baseline" and not config["ordinaryOnly"]:
             new_chat(page)
             measured.append(observe(page, "scene-" + str(run), config["fragmentCount"], True))
-        if config["variant"] == "cumulative":
+        if config["variant"] == "cumulative" and not config["ordinaryOnly"]:
             new_chat(page)
             measured.append(observe(page, "builder-" + str(run), config["fragmentCount"], True))
     archive_delete = (

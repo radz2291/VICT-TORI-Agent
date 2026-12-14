@@ -10,7 +10,10 @@ import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
 import {pathToFileURL, fileURLToPath} from 'node:url';
 
-const [variant, browserAssets, worker, ...extra] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const ordinaryOnly = args.at(-1) === '--ordinary-only';
+if (ordinaryOnly) args.pop();
+const [variant, browserAssets, worker, ...extra] = args;
 assert.ok(['baseline','baseline-scene','cumulative'].includes(variant ?? '') && browserAssets && !extra.length);
 assert.ok(process.platform === 'win32' && (variant !== 'cumulative' || worker));
 const sceneBaseline = variant === 'baseline-scene';
@@ -31,6 +34,7 @@ const sceneTool = 'tori_scene-review_card_offer';
 const protocol: Array<{fixture: string; model: string; step: number; requested: number; emitted: number[];
   tool: string | null}> = [];
 const nativeFetch = globalThis.fetch;
+const hostSpanProbe = globalThis[Symbol.for('tori.cadence.host-spans')];
 const nativeWrite = ServerResponse.prototype.write;
 const published = new Map<string, number>();
 const awaitingApproval = new Map<string, number>();
@@ -241,9 +245,9 @@ try {
   browser.stdin.end(JSON.stringify({
     bootstrap:ready.verificationBootstrap,chromium,
     catalog:routes.map((r: any)=>({id:r.id,label:r.label??r.id,authorization:r.authorization})),
-    examinedModelRoutes:chosenRoutes,variant,fragmentCount,
+    examinedModelRoutes:chosenRoutes,variant,fragmentCount,ordinaryOnly,
   }));
-  const observed = await new Promise<{samples: Array<{fixture:string;sent:number;fragments:number[];
+  const observed = await new Promise<{samples: Array<{fixture:string;sent:number;fragments:number[];frameProxy:(number|null)[];
     second?:number[]; action?:number; clicked?:number; completed:number; previewVisible?:boolean}>;
     models: object; archiveDelete: boolean}>((resolve,reject) => {
       browser.once('error',reject);
@@ -260,9 +264,11 @@ try {
   assert.equal((await settings()).defaultSelection.modelId,providers[0].model);
   let prepared: number | undefined;
   if (variant === 'cumulative') {
-    const roots = readdirSync(isolated).filter(name=>name.startsWith('tori-integrated-review-'));
+    const roots = readdirSync(isolated,{withFileTypes:true}).filter(entry=>entry.isDirectory()&&
+      /^(tori-integrated-review-|tori-guarded-tree-)/.test(entry.name)&&
+      existsSync(join(isolated,entry.name,'stage04-worker.sqlite')));
     assert.equal(roots.length,1);
-    const broker = new DatabaseSync(join(isolated,roots[0]!,'stage04-worker.sqlite'),{readOnly:true});
+    const broker = new DatabaseSync(join(isolated,roots[0]!.name,'stage04-worker.sqlite'),{readOnly:true});
     try {
       prepared = Number(broker.prepare("SELECT count(*) AS total FROM tori_worker_commit_v1 WHERE kind='candidate.prepare'").get()?.total);
     } finally {
@@ -289,6 +295,7 @@ try {
       paintLag:sample.fragments.map((ms,i)=>rounded(ms-first.emitted[i]!)),
       hostLag:host.map((ms,i)=>rounded(ms!-first.emitted[i]!)),
       browserLag:sample.fragments.map((ms,i)=>rounded(ms-host[i]!)),
+      frameProxyLag:sample.frameProxy.map((ms,i)=>ms===null?null:rounded(ms-sample.fragments[i]!)),
       providerGaps:diffs(first.emitted).map(rounded), visibleGaps:diffs(sample.fragments).map(rounded),
       hostUpdates:new Set(host).size,
       distinctUpdates:new Set(sample.fragments).size, total:rounded(sample.completed-sample.sent),
@@ -298,6 +305,9 @@ try {
         secondDistinctUpdates:new Set(sample.second).size}:{}),
       ...(sample.action?{actionVisibleAfterSend:rounded(sample.action-sample.sent)}:{}),
       ...(sample.previewVisible===undefined?{}:{previewVisible:sample.previewVisible}),
+      ...(hostSpanProbe&&sample.fixture.startsWith('ordinary-')?{hostSpans:hostSpanProbe.summarize({
+        fixture:sample.fixture,sent:sample.sent,providerAt:first.requested,emitted:first.emitted,published:host,
+      })}:{}),
       ...(pendingAt&&sample.clicked?{approvalWait:rounded(sample.clicked-pendingAt)}:{}),
       ...(sample.action&&sample.clicked?{visibleApprovalToClick:rounded(sample.clicked-sample.action)}:{}),
     };
@@ -305,9 +315,10 @@ try {
   console.log(JSON.stringify({variant,node:process.version,providerCatalog:{routes:routes.length,
     digest:createHash('sha256').update(JSON.stringify(routes)).digest('hex'),models:observed.models,
     chatDefault:providers[0].model,...(!sceneBaseline?{override:providers[1].model}:{})},
-    archiveDelete:observed.archiveDelete,unexpectedNetworkRefusals:unmatched,prepared,samples:summarized}));
+    archiveDelete:observed.archiveDelete,unexpectedNetworkRefusals:unmatched,prepared,
+    ...(hostSpanProbe?{hostSpanProvenance:hostSpanProbe.provenance()}:{}),samples:summarized}));
   assert.equal(unmatched,0);
-  if (variant === 'cumulative') assert.equal(prepared,3,'Three durable prepares expected');
+  if (variant === 'cumulative') assert.equal(prepared,ordinaryOnly?0:3,'Unexpected number of durable prepares');
   assert.ok(observed.samples.every(sample=>sample.previewVisible!==false),'Prepared candidate Preview was absent');
 } finally {
   try { await close(); }

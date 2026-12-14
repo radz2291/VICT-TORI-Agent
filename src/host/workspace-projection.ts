@@ -355,24 +355,35 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       }}:{}),
       subscribe(onView){
         let active=true, queued=false, publishing=false;
+        let scheduled:ReturnType<typeof setImmediate>|undefined;
         const publish=()=>{
           queued=true;
-          if(publishing)return;
-          publishing=true;
-          void (async()=>{
-            try{
-              while(active&&queued){
-                queued=false;
-                const view=await read();
-                if(active&&!queued)onView(view);
-              }
-            }catch{/* An unavailable view is retried by the next read/change. */}
-            finally{publishing=false;if(active&&queued)publish();}
-          })();
+          if(publishing||scheduled!==undefined)return;
+          // Native delivery and its ordered-trace settlement both invalidate
+          // the view. Let those continuations finish before reading a snapshot.
+          scheduled=setImmediate(()=>{
+            scheduled=undefined;
+            if(!active)return;
+            publishing=true;
+            void (async()=>{
+              try{
+                while(active&&queued){
+                  queued=false;
+                  const view=await read();
+                  if(active&&!queued)onView(view);
+                }
+              }catch{/* An unavailable view is retried by the next read/change. */}
+              finally{publishing=false;if(active&&queued)publish();}
+            })();
+          });
         };
         listeners.add(publish);
         publish();
-        return ()=>{active=false;listeners.delete(publish);};
+        return ()=>{
+          active=false;
+          if(scheduled!==undefined)clearImmediate(scheduled);
+          listeners.delete(publish);
+        };
       },
       ...(runtime.chatMetadata&&opts.installedConversation?.manageChat?{async manageConversation(command:ChatMetadataMutation){
         const id=command.sessionId;
