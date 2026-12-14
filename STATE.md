@@ -22,7 +22,10 @@ The mounted Foundry source map, briefing and trace matched the selected release.
 The exact live GPT-6.2 Sol turn reached the installed Builder skill and
 displayed a Thinking summary. Both Prepare attempts rejected null optional
 roles before approval. No candidate was staged and selection stayed at
-occurrence 2. Exact-build live completion and owner acceptance remain open.
+occurrence 2. The upstream transport repair passed the controlled native
+Windows Prepare, Preview and Try save/reload flow with the same null roles.
+The corrected launch requires its own app-specific consent before live
+qualification. Owner acceptance remains open.
 Direct Coding Plan live testing remains held.
 [Live evidence](docs/evidence/04/live-chatgpt-plan-film-practice-log.md) ·
 [Controlled Stage 04 evidence](docs/evidence/04/chatgpt-plan-builder.md)
