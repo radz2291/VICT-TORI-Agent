@@ -1,3 +1,7 @@
+# Historical Stage 02 overlay (archive-only)
+
+The exact pre-R0 Stage 01 Core archive is retired from the active tree. These records remain for provenance only. The old Stage 02 preparation and package verification scripts intentionally refuse to run without that archive and are not part of active R0 qualification. Use `npm run verify:r0-packages` for the active checkout.
+
 # Stage 02 protected candidate package pins
 
 This local candidate updates the existing release set with exact SDK,

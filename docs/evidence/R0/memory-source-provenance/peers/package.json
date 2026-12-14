@@ -1,0 +1,10 @@
+{
+  "name": "r0-libsql-official-build-peers",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@libsql/client": "0.18.0",
+    "@mastra/core": "1.88.0-alpha.10",
+    "npm": "11.19.1"
+  }
+}

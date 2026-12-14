@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, unlinkSync, rmdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, unlinkSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
@@ -36,4 +36,31 @@ test('app-owned sessions, settings and encrypted credentials reopen together',as
     for(const f of readdirSync(directory)) unlinkSync(join(directory,f));
     rmdirSync(directory);
   }
+});
+test('encrypted owner diagnostic is accessible only by its exact reply after reopening',()=>{
+ const directory=mkdtempSync(join(tmpdir(),'tori-r04-scoped-thinking-'));
+ const key=randomBytes(32);
+ const options={directory,ownerActorId:'owner',vaultKey:key,
+   sharedConversation:true,retainDisplayDiagnostics:true as const,catalog:{routes:[],modes:[{id:'normal',capabilities:[]}]}};
+ const token='SYNTHETIC-APPROVED-THINKING-ONLY-ON-REPLY';
+ let state:ReturnType<typeof openToriProductState>|undefined;
+ try{
+   state=openToriProductState(options);
+   const owner=state.forOwner({actorId:'owner'});
+   const a=owner.createSession('tori','A');
+   const b=owner.createSession('tori','B');
+   const reply={id:'answer-a',turnId:'turn-a'};
+   owner.saveThinking(a.id,reply,{displayKind:'summary',text:token});
+   assert.equal(owner.readThinking(b.id,[reply]).length,0);
+   assert.equal(owner.readThinking(a.id,[{...reply,turnId:'old-turn'}]).length,0);
+   assert.equal(owner.readThinking(a.id,[{...reply,id:'forged-reply'}]).length,0);
+   assert.throws(()=>state!.forOwner({actorId:'different-owner'}),/TORI_STATE_SCOPE_DENIED/);
+   state.close();
+   const hasRaw=readdirSync(directory,{withFileTypes:true}).filter(x=>x.isFile()).some(f=>readFileSync(join(directory,f.name)).includes(Buffer.from(token)));
+   assert.equal(hasRaw,false);
+   state=openToriProductState(options);
+   const fresh=state.forOwner({actorId:'owner'});
+   assert.deepEqual(fresh.readThinking(a.id,[reply]),[{replyId:reply.id,displayKind:'summary',text:token}]);
+   assert.equal(fresh.readThinking(b.id,[reply]).length,0);
+ }finally{state?.close();key.fill(0);}
 });

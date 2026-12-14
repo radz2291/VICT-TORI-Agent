@@ -15,6 +15,7 @@ type Input =
   | {kind:'end';segmentId:string;outcome:'completed'|'cancelled'|'interrupted'}
   | {kind:'tool';toolCallId:string;title:string;step:ToolStep};
 type Slot={event:Input;accepted:boolean};
+type Segment={parts:string[];outcome?:Extract<Input,{kind:'end'}>['outcome']};
 const scopeEqual=(a:Scope,b:Scope)=>a.actorId===b.actorId&&a.threadId===b.threadId&&a.turnId===b.turnId&&a.streamId===b.streamId;
 
 /** Observation at source, never inferred from snapshot arrival or prose. */
@@ -25,7 +26,7 @@ export function createOrderedTurnTrace(){
   const scoped=(scope:Scope)=>{const trace=active.get(scope.streamId);return trace&&scopeEqual(scope,trace.scope)?trace:undefined;};
   function project(scope:Scope,slots:readonly Slot[],includeApprovedText:boolean){
     const parts:TracePart[]=[];
-    const segments=new Map<string,{index:number;active:boolean;hasText?:boolean}>();
+    const segments=new Map<string,Segment>();
     const id=(i:number)=>scope.turnId+':trace:'+i;
     for(const [seq,slot] of slots.entries()){
       // Never show an event later than an unresolved publication.
@@ -42,24 +43,24 @@ export function createOrderedTurnTrace(){
         const previous=last?.kind==='thinking'&&last.displayKind===x.displayKind?last:undefined;
         if(previous)parts[parts.length-1]={...previous,state:'running',segmentIds:[...previous.segmentIds,x.segmentId]};
         else parts.push({id:id(seq),kind:'thinking',state:'running',displayKind:x.displayKind,segmentIds:[x.segmentId],text:''});
-        segments.set(x.segmentId,{index:parts.length-1,active:true});
+        segments.set(x.segmentId,{parts:[]});
       }else{
         const entry=segments.get(x.segmentId);
-        const block=entry&&parts[entry.index];
-        if(!entry?.active||block?.kind!=='thinking')continue;
-        if(x.kind==='delta'&&includeApprovedText){
-          const hasPrevious=block.segmentIds.indexOf(x.segmentId)>0;
-          const priorText=entry.hasText;
-          parts[entry.index]={...block,text:block.text+(hasPrevious&&!priorText&&block.text?'\n\n':'')+x.delta};
-          entry.hasText=true;
-        }else if(x.kind==='end'){
-          entry.active=false;
-          if(block.segmentIds.every(key=>!segments.get(key)?.active))
-            parts[entry.index]={...block,state:x.outcome==='completed'?'completed':'failed'};
-        }
+        if(!entry||entry.outcome)continue;
+        if(x.kind==='end')entry.outcome=x.outcome;
+        else if(includeApprovedText)entry.parts.push(x.delta);
       }
     }
-    return parts;
+    return parts.map(part=>{
+      if(part.kind!=='thinking')return part;
+      const grouped=part.segmentIds.map(id=>segments.get(id)!);
+      const completed=grouped.filter(segment=>segment.outcome==='completed');
+      // Follow provider segment order even if deltas are interleaved. An
+      // interrupted segment cannot be saved by another segment's completion.
+      const text=includeApprovedText?completed.map(segment=>segment.parts.join('')).filter(text=>text.trim()).join('\n\n'):'';
+      const state=!includeApprovedText&&grouped.some(segment=>!segment.outcome)?'running':completed.length?'completed':'failed';
+      return {...part,text,state};
+    });
   }
   return {
     subscribe(callback:()=>void){listeners.add(callback);return ()=>listeners.delete(callback);},

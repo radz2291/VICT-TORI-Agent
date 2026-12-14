@@ -1,0 +1,9 @@
+{
+  "name": "@types/json-schema",
+  "version": "7.0.15",
+  "integrity": "sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==",
+  "sha256SourceLock": "50a3d1f9dce76a1838399985432bbc5aa2eb53c7f00173034c7d7302cd1aed70",
+  "scope": "dependencies",
+  "runtimeBodyChange": false,
+  "reason": "Provide reviewed JSONSchema7 declaration dependency to isolated users of embedded v4 compatibility types."
+}

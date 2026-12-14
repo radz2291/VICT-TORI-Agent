@@ -1,4 +1,5 @@
 
+import type { MastraProviderCapabilityDecision } from '@victframework/mastra';
 import {SettingsError,type createOwnerSettings} from '../settings/owner-settings.ts';
 
 type Settings=Pick<ReturnType<typeof createOwnerSettings>,
@@ -19,6 +20,7 @@ const invalid=()=>new SettingsError('TORI_SETTINGS_INVALID');
 
 export function createProviderConnectionsPort(settings:Settings, options:Readonly<{
   consentRouteIds?:readonly string[];
+  resolveCapabilities?:(connection:Awaited<ReturnType<Settings['view']>>['connections'][number],modelId:string)=>MastraProviderCapabilityDecision;
 }>={}){
   const consentRoutes=new Set(options.consentRouteIds);
   if([...consentRoutes].some(id=>!settings.catalog().routes.some(route=>route.id===id)))throw invalid();
@@ -33,7 +35,12 @@ export function createProviderConnectionsPort(settings:Settings, options:Readonl
       routes:routes.map(({id,models,label,probesWithModel,customEndpoint})=>({id,...(label?{label}:{}),...(probesWithModel?{probesWithModel}:{}),...(customEndpoint?{customEndpoint}:{}),models:models.map(({id,thinking})=>({id,thinking})),
         ...(consentRoutes.has(id)?{authorization:'sign-in' as const}:{})})),
       modes:modes.map(({id,capabilities})=>({id,capabilities:capabilities.map(({capabilityId,capabilityRevision})=>({capabilityId,capabilityRevision}))})),
-      connections:state.connections.map(({id,revision,label,routeId,enabled,modelIds,endpoint})=>({id,revision,label,routeId,enabled,modelIds,...(endpoint?{endpoint}:{})})),
+      connections:state.connections.map(connection=>{
+        const {id,revision,label,routeId,enabled,modelIds,endpoint}=connection;
+        const capabilities=options.resolveCapabilities&&Object.fromEntries(
+          modelIds.map(modelId=>[modelId,options.resolveCapabilities!(connection,modelId)]));
+        return {id,revision,label,routeId,enabled,modelIds,...(endpoint?{endpoint}:{}),...(capabilities?{capabilities}:{})};
+      }),
       ...(state.defaultSelection?{defaultSelection:{
         connectionId:state.defaultSelection.connectionId,modelId:state.defaultSelection.modelId,
         modeId:state.defaultSelection.modeId,thinking:state.defaultSelection.thinking,

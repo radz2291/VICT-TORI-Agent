@@ -19,7 +19,7 @@ test('one sequence carries public tool milestones and Thinking between text bloc
  assert.equal(draft[4]?.kind,'thinking');
  assert.ok(!JSON.stringify(draft).includes('Approved summary.'));
  const shown=traceEvents(draft,ids=>ids.includes('thought')?'Approved summary.':'');
- assert.equal(shown[4]?.kind,'activity');
+ assert.deepEqual(shown.map(x=>x.kind),['text','activity','activity']);
  reason({kind:'reasoning.ended',segmentId:'thought',outcome:'completed'});
  pub({kind:'text.delta',delta:'After.'})(true);
  const done=trace.take(scope,true)!;
@@ -29,7 +29,9 @@ test('one sequence carries public tool milestones and Thinking between text bloc
  const events=traceEvents(done);
  const ui=presentTrace(JSON.stringify({version:1,messages:[{id:'reply',role:'assistant',text:'Before. After.'}]}),new Map([['reply',events]]));
  assert.match(ui,/Approved summary/);
- assert.ok(ui.indexOf('lookup · returned')<ui.indexOf('Approved summary.'));
+ assert.ok(ui.indexOf('Lookup')<ui.indexOf('Approved summary.'));
+ assert.doesNotMatch(ui,/requested|started|returned|waiting|Raw request|call1/);
+ assert.equal((ui.match(/Lookup/g)??[]).length,1);
  assert.ok(ui.indexOf('Approved summary.')<ui.lastIndexOf('After.'));
  assert.equal(trace.live(scope),undefined);
 });
@@ -40,4 +42,35 @@ test('cancellation and mismatched owner cannot take or retain an observed trace'
  assert.deepEqual(trace.live(scope),[]);
  assert.equal(trace.take(scope,false),undefined);
  assert.equal(trace.live(scope),undefined);
+});
+test('one displayed invocation by call ID; framework-only milestones cannot invent a call or fragment the answer',()=>{
+ const trace=createOrderedTurnTrace();trace.begin(scope);
+ const tool=(kind:string,toolName:string,toolCallId:string,accepted=true)=>trace.reserve({...scope,kind,toolName,toolCallId} as any)?.(accepted);
+ const text=(delta:string)=>trace.reserve({...scope,kind:'text.delta',delta} as any)?.(true);
+ tool('tool.started','invisible_worker','unrequested');
+ text('Before. ');
+ tool('tool.requested','search_skills','one');
+ tool('tool.started','search_skills','one');
+ tool('tool.requested','search_skills','one');
+ text('After ');
+ tool('tool.awaiting_approval','search_skills','one');
+ tool('tool.completed','search_skills','one');
+ text('the call.');
+ tool('tool.requested','discard_me','refused',false);
+ const events=traceEvents(trace.take(scope,true)!);
+ assert.deepEqual(events.map(x=>x.kind==='activity'?x.activity.title:(x.kind==='text'?x.text:'')),['Before. ','Find skills','After the call.']);
+ assert.doesNotMatch(JSON.stringify(events),/invisible_worker|discard_me|awaiting_approval|requested/);
+});
+
+test('grouped completion cannot retain interrupted or not-ended sideband canaries',()=>{
+ const trace=createOrderedTurnTrace();trace.begin(scope);
+ const event=(x:any)=>trace.reason({...scope,workspaceId:'workspace',seq:1,...x});
+ for(const id of ['partial','done','pending'])event({kind:'reasoning.started',segmentId:id,displayKind:'summary'});
+ for(const [id,delta] of [['partial','interrupted-canary'],['done','approved-only'],['pending','unfinished-canary']])event({kind:'reasoning.delta',segmentId:id,delta});
+ event({kind:'reasoning.ended',segmentId:'partial',outcome:'interrupted'});
+ event({kind:'reasoning.ended',segmentId:'done',outcome:'completed'});
+ assert.doesNotMatch(JSON.stringify(trace.live(scope)),/approved-only|canary/);
+ const finalized=trace.take(scope,true)!;
+ assert.match(JSON.stringify(finalized),/approved-only/);
+ assert.doesNotMatch(JSON.stringify(finalized),/canary/);
 });

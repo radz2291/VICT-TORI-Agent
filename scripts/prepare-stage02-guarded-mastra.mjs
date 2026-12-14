@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,existsSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
+// Historical archive-only diagnostic, not an active R0 qualification path.
+assert.ok(existsSync(resolve(root,'vendor/stage01/mastra-core-1.88.0-alpha.10.tgz')),
+  'Historical Stage01/02 archive-only diagnostic refused: the retired non-registry Core archive is absent. Do not restore or substitute it; use npm run verify:r0-packages for the active checkout.');
 const pinName='@victframework/mastra';
 const sourceCommit='1ec3127287d139f6d1448a6c89d1bb0790e6bd5d';
 const sourceBaseline='74147c3cd4a771ea4b1c102ba6a82d97b1092d8b';

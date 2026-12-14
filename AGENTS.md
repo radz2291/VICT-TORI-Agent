@@ -4,7 +4,14 @@
 2. Reconstruct the latest decision and evidence from this repository. Follow current owner instructions and record decisions that change product scope, authority or acceptance. Use [DECISIONS.md](docs/architecture/DECISIONS.md) for architectural changes.
 3. Own the authorized stage through implementation, evidence, correction and handoff. Give the owner a working way to inspect the result. Stop at that stage's review boundary.
 
+During R0, use the exact active package receipt in vendor/r0/manifest.json. Keep older archives as historical evidence. The ordinary app must not expose the archived internal Builder or its routes, actions, permissions, or automatic skill guidance. External authoring remains supported through Foundry and the Tori extension-builder skill.
+
 Before writing feature code, record the [Foundry stage brief and first native proof](docs/architecture/FOUNDRY-STAGE-GATE.md). The same gate governs future stages and revisions, with independent verification before closure.
+
+## Current recovery direction · R0
+
+- Read [R0 — Foundation Consolidation](docs/stages/R0-foundation-consolidation.md) before any new feature or upstream integration work. Preserve Stages 00–03 and experimental Stage 04 evidence. The first task is read-only R01 reconciliation; owner review precedes source recovery and merging. The in-app self-development Builder is deferred from the standard product. External extension development still uses the repo-local Tori skill and VICT Foundry.
+- Follow the R0 source-before-packages, upstream-first, one coordinated release, cumulative verification and closure-before-progression rules. No permanent Tori-side VICT dist patches, missing-source package pins, blind merges, force pushes or stage advancement with an unresolved required upstream dependency. Do not change the owner workspace or deploy from this recovery plan.
 
 ## Architecture rules
 

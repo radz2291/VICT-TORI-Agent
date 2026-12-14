@@ -1,6 +1,7 @@
+import {OFFICIAL_CORE,verifyR0RegistryShape,verifyInstalledCore} from './r0-registry-core-provenance.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -10,6 +11,19 @@ const lockPath = process.argv[3] ?? 'package-lock.json';
 const readJson = path => JSON.parse(readFileSync(resolve(root,path),'utf8'));
 const manifest = readJson(manifestPath);
 const lock = readJson(lockPath);
+const activeR0 = manifest.format === 3;
+if (!activeR0) assert.ok(existsSync(resolve(root,'vendor/stage01/mastra-core-1.88.0-alpha.10.tgz')),
+  'Historical Stage01/02 archive-only diagnostic refused: the retired non-registry Core archive is absent. Do not restore or substitute it; use npm run verify:r0-packages for the active checkout.');
+const historical = process.argv.slice(4).includes('--historical-local-diagnostic');
+if (activeR0) {
+  assert.equal(resolve(root,manifestPath),resolve(root,'vendor/r0/manifest.json'));
+  assert.equal(resolve(root,lockPath),resolve(root,'package-lock.json'));
+  assert.ok(!historical,'Historical-only mode cannot select an active profile');
+  verifyR0RegistryShape(manifest,lock,readJson('package.json'));
+} else if (resolve(root,manifestPath)===resolve(root,'vendor/r0/manifest.json') || manifest.format===2 || manifest.registryPackages!==undefined || manifest.packages?.some(p=>p.archive?.startsWith('vendor/r0/'))) {
+  assert.ok(historical&&manifest.format===2&&manifest.registryPackages===undefined,'Historical R0 format cannot be selected; use --historical-local-diagnostic for validation only');
+}
+assert.ok(process.argv.slice(4).every(x=>x==='--historical-local-diagnostic'),'Unknown pin verifier flag');
 assert.ok(Array.isArray(manifest.packages) && manifest.packages.length, 'Manifest must name a nonempty package set');
 const readPin = ({name, version, archive, integrity}) => {
   assert.match(name, /^(?:@[a-z0-9-]+\/)?[a-z0-9-]+$/);
@@ -34,5 +48,12 @@ for (const entry of Object.values(lock.packages)) {
     assert.ok(archivePins.has(entry.resolved.slice('file:'.length)), 'Vendored lock entry absent in manifest: '+entry.resolved);
   }
 }
-const packageSetDigest = 'sha256:'+createHash('sha256').update(JSON.stringify(pins)).digest('hex');
-console.log(JSON.stringify({packages:pins.length,packageSetDigest}));
+// Launch-time validation takes no dependency on npm cache or network; bind the
+// physical install to the independently derived official member fingerprint.
+const physicalRegistryCore=activeR0?verifyInstalledCore(root,lock):undefined;
+const packageSetDigest='sha256:'+createHash('sha256').update(JSON.stringify(
+  activeR0 ? {format:3,packages:pins,registryPackages:[OFFICIAL_CORE]} : pins
+)).digest('hex');
+console.log(JSON.stringify(activeR0
+  ? {packages:19,localArchives:18,registryPackages:1,registryCore:OFFICIAL_CORE,physicalRegistryCore,packageSetDigest}
+  : {packages:pins.length,packageSetDigest}));

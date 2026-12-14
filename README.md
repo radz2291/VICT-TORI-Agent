@@ -9,6 +9,7 @@ Mastra executes agents. VICT composes the application and governs admission, per
 | If you want to know | Read |
 | --- | --- |
 | Where the project stands and what work is authorized | [Project state](STATE.md) |
+| How to consolidate the existing framework and application before new features | [R0 — Foundation Consolidation](docs/stages/R0-foundation-consolidation.md) |
 | How the application should work and grow | [Master specification](docs/architecture/MASTER-SPEC.md) |
 | Why the architecture is shaped this way | [Decisions](docs/architecture/DECISIONS.md) and [Mastra–VICT investigation](docs/architecture/MASTRA-VICT-INVESTIGATION.md) |
 | What is being submitted for review | [Stage 00 closure candidate](docs/stages/00-architecture.md) |

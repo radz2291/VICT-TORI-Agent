@@ -3,7 +3,7 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {rm} from 'node:fs/promises';
-import {mkdtempSync,readFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createInMemoryStores,createRuntime,readDescriptionActivation,readDescriptionDefault,authenticatedActorContext,type ActorScope} from '@victframework/runtime';
@@ -45,7 +45,9 @@ type GuardedComposition=Readonly<{
   prepare(extensions:NativeWorkspaceExtensions):Promise<void>;
   freeze():Promise<void>;
 }>;
-type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarded?:GuardedComposition;
+type StandardLocal = Pick<Parameters<typeof openOwnerConfiguredNativeConversation>[0],
+  'adapters'|'providerApprovedSummary'|'nativeThinking'>;
+type CoordinatorInput={standardLocal?:StandardLocal;directory:string;vaultKey:Uint8Array;now?:()=>Date;guarded?:GuardedComposition;
   workspaceExtensions?:readonly TrustedWorkspaceExtension[];
   generatedChatCard?:Readonly<{actionId:string;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>;
   generatedExtensionModel?:Readonly<{text:string;beforeStream?:(signal:AbortSignal|undefined)=>Promise<void>}>;
@@ -56,6 +58,23 @@ type CoordinatorInput={directory:string;vaultKey:Uint8Array;now?:()=>Date;guarde
 export async function openStage02Coordinator(input:CoordinatorInput){
   if(input.guarded&&input.workspaceExtensions?.length)throw new Error('TORI_EXTENSION_PREVIEW_LANE_REQUIRED');
   const live=input.isolatedDevelopmentGlm===true;
+  const standard=input.standardLocal;
+  if(standard&&(live||input.guarded||input.generatedExtensionModel||input.generatedChatCard||input.bootstrapGeneratedExtensions?.length))
+    throw Error('TORI_STANDARD_LOCAL_FIXTURE_FORBIDDEN');
+  const privateManifest='vendor/r0/manifest.json';
+  const manifestPath=standard||existsSync(privateManifest)?privateManifest:'vendor/stage02/manifest.json';
+  const kit=JSON.parse(execFileSync(process.execPath,['scripts/verify-stage02-package-pins.mjs',manifestPath,'package-lock.json'],
+    {encoding:'utf8'})) as {packageSetDigest:string};
+  const activeKit=manifestPath===privateManifest?JSON.parse(readFileSync(privateManifest,'utf8')) as {
+    frameworkReleaseVersion?:unknown;packages:Array<{name:string;version:string}>;
+  }:undefined;
+  const installedFramework=activeKit?activeKit.frameworkReleaseVersion:'0.4.0-rc.1';
+  if(typeof installedFramework!=='string'||!/^0\.4\.0-(?:rc\.1|r0\.alpha\.[a-f0-9]{8})$/.test(installedFramework)||
+     (activeKit&&(installedFramework==='0.4.0-rc.1'||
+        !['@victframework/application','@victframework/ui-svelte'].every(name=>
+          activeKit.packages.some(pin=>pin.name===name&&pin.version===installedFramework))||
+        activeKit.packages.some(pin=>pin.name.startsWith('@victframework/')&&pin.version!==installedFramework))))
+    throw Error('TORI_INSTALLED_FRAMEWORK_UNAVAILABLE');
   if(live&&(input.guarded||input.generatedExtensionModel||input.generatedChatCard||input.bootstrapGeneratedExtensions?.length||!input.workspaceExtensions?.length))
     throw Error('TORI_LIVE_ISOLATED_EXTENSION_REVIEW_REQUIRED');
   const now=input.now??(()=>new Date());
@@ -76,8 +95,6 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   const operator=new ControlPlaneService({stores:durable,catalog,clock:()=>now().getTime(),
     ids:{changesetId:ids,changesetApprovalId:ids,auditId:ids,controlRunId:ids},
     simulator:createControlPlaneSandboxSimulator({stores:durable,catalog})});
-  const kit=JSON.parse(execFileSync(process.execPath,['scripts/verify-stage02-package-pins.mjs','vendor/stage02/manifest.json','package-lock.json'],
-    {encoding:'utf8'})) as {packageSetDigest:string};
   const builtinPackages=[
     {id:DAILY_BRIEF.id,dir:'extensions/daily-brief',effect:DAILY_BRIEF.actionId,adapter:'daily-brief.ts',
       title:'Daily Brief',description:'Summarizes approved workspace activity.',scheduleLabel:'08:30 MYT daily'},
@@ -164,6 +181,13 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     async activity(scope,window,signal){
       signal?.throwIfAborted();
       if(scope!==workspaceId)throw new Stage02Error('DENIED');
+      if(standard){
+        const rows=(await environment.read()).activity;
+        return rows.filter(row=>row.at>=window.since&&row.at<=window.through&&row.status!=='uncertain').map(row=>({
+          workspaceId,kind:'run' as const,label:row.title,occurredAt:row.at,
+          status:row.status==='paused'?'waiting' as const:row.status as 'completed'|'missed'|'failed',
+        }));
+      }
       // This is explicitly a generated fixture; never draw from chat transcripts.
       const sample=new Date(Date.parse(window.through)-60000).toISOString();
       return [{workspaceId,kind:'task',label:'Generated rehearsal note',status:'waiting',occurredAt:sample}];
@@ -192,12 +216,19 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     },
   });
 
-  const offlineAdapter=generatedStage02ModelAdapter(undefined,undefined,undefined,input.generatedExtensionModel?{
+  const offlineAdapter=standard?undefined:generatedStage02ModelAdapter(undefined,undefined,undefined,input.generatedExtensionModel?{
     isActive:extensionTurnActive,...input.generatedExtensionModel,
   }:undefined,input.generatedChatCard);
-  const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,
-    experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
-    modeId,adapters:[live?stage03DevelopmentProvider():offlineAdapter]};
+  const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,modeId,
+    ...(standard?{...standard,standardOwnerLocal:true as const}:{
+      experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
+      adapters:[live?stage03DevelopmentProvider():offlineAdapter!],
+    })};
+  const supportsBrief:(route:Parameters<NonNullable<NativeWorkspaceExtensions['briefModelRouteSupported']>>[0])=>boolean=
+    route=>standard?route.providerId!==OFFLINE_MODEL_PROVIDER&&standard.adapters.some(adapter=>
+      adapter.routeId===route.routeId&&adapter.providerId===route.providerId&&
+      (adapter.normalizeEndpoint!==undefined||adapter.models.some(model=>model.id===route.modelId))):
+      route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID;
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
     scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants}));
   const refs=(items:readonly {id:string;revision:string}[])=>items.map(({id,revision})=>({id,revision}));
@@ -217,7 +248,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       }));
     });
     const set=resolveExtensionCandidate({packages:snapshots.map(p=>({snapshot:p.snapshot})),
-      compatibility:{packageSetDigest:kit.packageSetDigest,extensionApi:'1.0.0',vict:'0.4.0-rc.1',renderer:'0.4.0-rc.1'},
+      compatibility:{packageSetDigest:kit.packageSetDigest,extensionApi:'1.0.0',vict:installedFramework,renderer:installedFramework},
       expected:{release:current?.releaseVersion??null,occurrence:current?.occurrence??0},
       registry:{contributions:registry,grants:snapshots.flatMap(p=>p.snapshot.manifest.grants)}});
     const allContracts=[dailyBriefInput,dailyBriefOutput,scheduledJobCheckInput,scheduledJobCheckOutput] as const;
@@ -235,10 +266,10 @@ export async function openStage02Coordinator(input:CoordinatorInput){
         within:<T>(run:()=>T)=>run()}}:{}),
       contributionSetDigest:set.lockDigest,
       chatTools:workspaceUi.chatTools,
-      briefModelRouteSupported:route=>route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID,
+      briefModelRouteSupported:supportsBrief,
       ...(enabled.some(x=>x.id===DAILY_BRIEF.id)?{chatTool:{
         actionId:DAILY_BRIEF.actionId,description:'Run Daily Brief for the authorized workspace.',
-        modelRouteSupported:route=>route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID,
+        modelRouteSupported:route=>!standard&&supportsBrief(route),
         async eligible(subject){
           const current=await readRelease();
           return !!current&&subject.actorId===ownerId&&subject.workspaceId===workspaceId&&subject.profileId==='tori'&&
@@ -319,7 +350,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     const next=await openOwnerConfiguredNativeConversation({...baseOptions,
       ...(selection?{extensions:await assemble(enabled,selection)}:{})});
     try{
-      if(!live)await chooseFixtureProvider(next);
+      if(!live&&!standard)await chooseFixtureProvider(next);
       const schedules=next.extensionNative?.host.current()?.assembly?.schedules??[];
       const at=now().toISOString();
       for(const prior of priorSchedules){
@@ -334,7 +365,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       }
       workspace=next;activeSelection=selection;installed=enabled;
       await extensionUi.reconcile();
-      await portSwitch.switchTo(createWorkspacePorts(next,{qualificationMode:live?'development-glm':'synthetic',installedConversation:next.installedConversation,
+      await portSwitch.switchTo(createWorkspacePorts(next,{...(standard?{}:{qualificationMode:live?'development-glm' as const:'synthetic' as const}),installedConversation:next.installedConversation,
         ...(input.workspaceExtensions?.length?{extensionUi:extensionUi.project}:{}),
         ...(chatCards?{chatCards:{
           read:(sessionId,history)=>chatCards!.read(ownerId,workspaceId,sessionId,history),
@@ -372,7 +403,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
         return {release:{applicationId:saved.applicationId,applicationVersion:saved.applicationVersion,
           releaseVersion:saved.releaseVersion,activationBinding:saved.compositionVersion,
           rendererIdentity:manifest.renderer.id+'@'+manifest.renderer.revision,
-          dataAdapterIdentity:manifest.dataAdapter.id+'@'+manifest.dataAdapter.revision,componentRegistryIdentity:'tori.preview.registry@1'},
+          dataAdapterIdentity:manifest.dataAdapter.id+'@'+manifest.dataAdapter.revision,componentRegistryIdentity:standard?'tori.local.registry@1':'tori.preview.registry@1'},
           lockDigest:(await assemble(enabled)).contributionSetDigest};
       }finally{key.fill(0);await rm(sandbox,{recursive:true,force:true,maxRetries:8,retryDelay:75});}
     },

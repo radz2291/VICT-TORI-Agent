@@ -1,0 +1,13 @@
+{
+  "status": "Private qualification candidate, not approved for external distribution.",
+  "source": "b9b60659af4e5cef82aeef23595d02e299299b2d",
+  "appliesPatch": "memory-recovered-source.patch only included packages/memory/**; Core is not patched or repacked",
+  "patchSHA256": "db2b83e5c8589f8b81cb9bf4861ca1d8f2388467c22798caecefc173474e3b42",
+  "manifestReceiptSHA256": "76bfb83be72feb28df3555539c1f201242912c3543bc5669ac513e7cd4f19b54",
+  "typeDependencyReceiptSHA256": "5ea57f905249d8005bbcd9efa1899a3435dccd28246d0080300667367beab4e2",
+  "officialCore": {
+    "version": "1.88.0-alpha.10",
+    "sri": "sha512-HKPV/Aa/lMP74o8F0xRYpfilF/CtPibtYPJXy5lXlA7pE8hiD9CU/XeJs7WTKvtKgYyTWOLir7XlRAf2/FpXXA=="
+  },
+  "build": "Node 24.24.0, upstream tsdown config, tsdown 0.23.1 and rolldown 1.2.19"
+}

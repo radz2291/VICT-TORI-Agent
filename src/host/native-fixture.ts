@@ -37,12 +37,15 @@ import { compileExtensionComposition, type ResolvedExtensionModule } from './ext
 import type {ExtensionDocumentSource} from '../extensions/ui-contract.ts';
 import { openToriProductState } from './product-state.ts';
 import { createProviderConnectionsPort } from './provider-connections.ts';
+import { createProviderCapabilityProjection, type InstalledModelCapabilities } from './provider-capabilities.ts';
+import { PLAN_SIGN_IN_ROUTE } from './chatgpt-plan-provider.ts';
 import { CHAT_RESOURCE, chatAuthoringContracts, chatContracts, CHAT_PERMISSION, createChatManagementAdapter } from './chat-management.ts';
 import { conversationCompilerCatalog, conversationContracts, prepareInstalledConversation } from './installed-conversation.ts';
 import { parse, stringify } from 'yaml';
 import { createPlanModelSelection, type PlanSelectionScope } from './plan-model-selection.ts';
 import type { WorkspaceModelSelection } from './workspace-projection.ts';
 import {createOrderedTurnTrace} from './ordered-turn-trace.ts';
+import {settleReplyScopedThinking} from './reply-bound-thinking.ts';
 import { createPlanSummaryPort } from './plan-summary-port.ts';
 import type { UiLocalStateDecl } from '@victframework/ui';
 import type { AgentMutation } from '../settings/agent-management.ts';
@@ -585,8 +588,9 @@ type OwnerProviderAdapter = Readonly<{
   normalizeEndpoint?:(input:string)=>string;
   authorization?:'sign-in';
   models:SettingsCatalog['routes'][number]['models'];
+  describeModel?(modelId:string):InstalledModelCapabilities|undefined;
   probe(modelId:string,secret:string,endpoint?:string):Promise<CredentialCheck>;
-  prepare(modelId:string,secret:string,pin:ModelPin,endpoint?:string):ReturnType<NativeModelFactory>|Promise<ReturnType<NativeModelFactory>>;
+  prepare(modelId:string,secret:string,pin:ModelPin,endpoint?:string,authorizes?:()=>Promise<boolean>):ReturnType<NativeModelFactory>|Promise<ReturnType<NativeModelFactory>>;
 }>;
 
 /** Host-only registered adapters. A UI request selects IDs, not executable
@@ -597,6 +601,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
   providerApprovedSummary?:PlanSummary;
   nativeThinking?:PlanSummary;
   sharedConversation?:boolean;
+  standardOwnerLocal?:true;
   experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings';
 }){
   const seen=new Set<string>();
@@ -610,7 +615,7 @@ export function openOwnerConfiguredNativeConversation(options:RuntimeOptions & {
     provider:OFFLINE_MODEL_PROVIDER,modelId:OFFLINE_MODEL_ID,connectionId:'fixture.offline',
   },{ownerConfig:{adapters:Object.freeze(options.adapters.map(adapter=>Object.freeze({...adapter,
     models:Object.freeze(adapter.models.map(model=>Object.freeze({id:model.id}))),
-  }))),modeId:options.modeId,sharedConversation:options.sharedConversation,experimentalInlineVersionReview:options.experimentalInlineVersionReview}},true,undefined,options.providerApprovedSummary,false,options.nativeThinking);
+  }))),modeId:options.modeId,sharedConversation:options.sharedConversation,standardOwnerLocal:options.standardOwnerLocal,experimentalInlineVersionReview:options.experimentalInlineVersionReview}},true,undefined,options.providerApprovedSummary,false,options.nativeThinking);
 }
 
 /** No provider network access; exercises the same host registry as the ordinary route. */
@@ -628,7 +633,7 @@ export function openNativeProviderConfigurationQualification(options:RuntimeOpti
 }
 
 async function openQualificationRuntime(options:RuntimeOptions,route:Route,switchProof?:{
-  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings'}>;
+  readonly ownerConfig?:Readonly<{adapters:readonly OwnerProviderAdapter[];modeId:string;sharedConversation?:boolean;standardOwnerLocal?:true;experimentalInlineVersionReview?:true|'approved-development-glm'|'guarded-synthetic-fresh'|'guarded-synthetic-reopen'|'guarded-owner-local-settings'}>;
   readonly observeDispatch?: (modelId:string)=>void;
 },nativeConversation=false,liveSelection?:PlanSelection,summary?:PlanSummary,toolQualification=false,nativeThinking?:PlanSummary){
   const plan=route.createModel!==undefined;
@@ -641,15 +646,21 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
   const database=plan?'plan-control.sqlite':switchProof?'switch-control.sqlite':'fixture-control.sqlite';
   const ownerConfig=switchProof?.ownerConfig;
   const shared=ownerConfig?.sharedConversation===true;
-  const inlineReview=ownerConfig?.experimentalInlineVersionReview!==undefined;
+  const standardOwnerLocal=ownerConfig?.standardOwnerLocal===true;
+  if(standardOwnerLocal&&(!shared||ownerConfig?.experimentalInlineVersionReview!==undefined||
+     options.beforeStream||options.guardedTreeDelete||options.dedicatedDeletionStartup||
+     ownerConfig.adapters.some(adapter=>adapter.providerId===OFFLINE_MODEL_PROVIDER)))
+    throw Error('TORI_STANDARD_LOCAL_AUTHORITY_REQUIRED');
+  const inlineReview=standardOwnerLocal||ownerConfig?.experimentalInlineVersionReview!==undefined;
   const glmReview=ownerConfig?.experimentalInlineVersionReview==='approved-development-glm';
   const ownerLocal=ownerConfig?.experimentalInlineVersionReview==='guarded-owner-local-settings';
+  const retainOwnerDisplay=standardOwnerLocal||ownerLocal||glmReview;
   if(ownerLocal!==(options.guardedTreeDelete?.ownerLocalSettings===true))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
   const guardedInline=ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-fresh'?'initialize-fresh':
     ownerConfig?.experimentalInlineVersionReview==='guarded-synthetic-reopen'?'reopen-existing':undefined;
   if(options.guardedTreeDelete&&(!inlineReview||glmReview!==(options.guardedTreeDelete.developmentGlm===true)||guardedInline||!options.dedicatedDeletionStartup||
      !verifyDedicatedBranchTreeReview(options.directory,options.dedicatedDeletionStartup)))throw Error('TORI_GUARDED_NATIVE_ARCHIVE_UNAVAILABLE');
-  if(inlineReview&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>ownerLocal?adapter.providerId===OFFLINE_MODEL_PROVIDER:glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
+  if(inlineReview&&!standardOwnerLocal&&(!shared||!ownerConfig?.adapters.length||ownerConfig.adapters.some(adapter=>ownerLocal?adapter.providerId===OFFLINE_MODEL_PROVIDER:glmReview?(adapter.routeId!=='mastra-api:zai-coding-plan'||adapter.models.length!==1||adapter.models[0]?.id!=='glm-5.3-flash'):adapter.providerId!==OFFLINE_MODEL_PROVIDER)))
     throw new Error('TORI_INLINE_REVIEW_OFFLINE_ONLY');
   const guardedMode=options.guardedTreeDelete?.mode??guardedInline;
   const adapters=new Map(ownerConfig?.adapters.map(adapter=>[adapter.routeId,adapter] as const));
@@ -660,7 +671,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       : planInstructions
     : offlineInstructions;
   const product:ReturnType<typeof openToriProductState>=openToriProductState({directory:options.directory,vaultKey:options.vaultKey,
-    ownerActorId:ownerId,sharedConversation:shared,...(ownerLocal||glmReview?{retainDisplayDiagnostics:true as const}:{}),dedicatedDeletionStartup:options.dedicatedDeletionStartup,...(options.guardedTreeDelete?{guardedBranchTreeReview:true as const}:{}),catalog:switchProof?{
+    ownerActorId:ownerId,sharedConversation:shared,...(retainOwnerDisplay?{retainDisplayDiagnostics:true as const}:{}),dedicatedDeletionStartup:options.dedicatedDeletionStartup,...(options.guardedTreeDelete?{guardedBranchTreeReview:true as const}:{}),catalog:switchProof?{
       routes:ownerConfig?ownerConfig.adapters.map(({routeId,models,label,probesWithModel,normalizeEndpoint})=>({id:routeId,models,label,probesWithModel,customEndpoint:!!normalizeEndpoint})):
         [{id:switchRouteId,models:switchModels.map(id=>({id}))}],
       modes:[{id:modeId,capabilities:[]},...(toolQualification?[{id:toolMode,capabilities:toolGrant}]:[])],
@@ -700,7 +711,7 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       return {actor:actor.actorId,permissions:[...actor.scopes,...(shared?[CHAT_PERMISSION]:[]),...(inline?[VERSION_PERMISSION]:[])]};
     }}):undefined;
     const native=await prepareMount({
-      appId,alias:plan?'tori-local-plan-qualification':'tori-local-native-fixture',
+      appId,alias:standardOwnerLocal?'tori-local':plan?'tori-local-plan-qualification':'tori-local-native-fixture',
       agents,route,build,installed,toolQualification,extensions:options.extensions,chatRefs:generated?.chatRefs,isOpen:()=>!closed,registerWorkflowCleanup:dispose=>{workflowCleanup=dispose;},sharedConversation:shared,versionAdapter:inline?.adapter,ownerDelete:options.guardedTreeDelete?.binding,instructions:plan?planInstructions:activeInstructions,
       ...(generated?.draftState?{draftAdapter:makeNativeDraftAdapter({ownerActorId:ownerId,async write(input){
         if(!writeDraft)throw new Error('TORI_NATIVE_DRAFT_UNAVAILABLE');return writeDraft(input);
@@ -823,24 +834,47 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       }
       return messages;
     }
-    const resolveThinkingWorkspace:Parameters<typeof createPlanSummaryPort>[0]['resolveWorkspaceId']=(turn)=>{
+    type ThinkingTurn=Parameters<Parameters<typeof createPlanSummaryPort>[0]['resolveWorkspaceId']>[0];
+    const resolveThinkingAuthority=(turn:ThinkingTurn)=>{
       if(turn.actorId!==actor.actorId)return;
       try{
         const pathId=conversationIdForThreadId(turn.threadId);
         const id=pathId&&paths?paths.sessionFor(pathId):undefined;
         const session=paths?(id?sessionById.get(id):undefined):owner.resolveThread(turn.threadId);
-        if(session&&sessionById.has(session.id)&&visibleSession(session.id)&&(!shared||!owner.readChatMetadata(session.id).archived))
-          return session.workspaceId;
+        if(!session||!sessionById.has(session.id)||!visibleSession(session.id))return;
+        // Selection means this owner's active version of this session, not browser focus.
+        // An authorized reply in another open chat remains an independent run.
+        if(paths&&paths.active(session.id)!==pathId)return;
+        const metadata=shared?owner.readChatMetadata(session.id):undefined;
+        if(metadata?.archived)return;
+        const responder=shared?owner.readResponder(session.id):undefined;
+        const selection=owner.readSession(session.id).defaultSelectionId;
+        return {workspaceId:session.workspaceId,sessionId:session.id,
+          revision:JSON.stringify([session.id,pathId??session.threadId,metadata?.revision??0,responder?.profileId,responder?.revision??0,selection])};
       }catch{/* No foreign thread details are surfaced. */}
     };
-    const orderedTrace=(ownerLocal||glmReview)&&versions?createOrderedTurnTrace():undefined;
+    const resolveThinkingWorkspace=(turn:ThinkingTurn)=>resolveThinkingAuthority(turn)?.workspaceId;
+    // A committed Settings write can replace the effective authorization
+    // without changing a chat's selected connection/model identity.
+    const resolveScopeRevision=(turn:ThinkingTurn)=>{
+      const scope=resolveThinkingAuthority(turn);
+      return scope&&(ownerConfig?JSON.stringify([scope.revision,owner.readSettingsRevision()]):scope.revision);
+    };
+    const displaySettingsCurrent=(admission?:{settingsRevision:string})=>{
+      try{return !ownerConfig||String(owner.readSettingsRevision())===admission?.settingsRevision;}catch{return false;}
+    };
+    const orderedTrace=(retainOwnerDisplay)&&versions?createOrderedTurnTrace():undefined;
     const planSummary=(liveSelection||ownerConfig)&&summary?
-      createPlanSummaryPort({...summary,resolveWorkspaceId:resolveThinkingWorkspace,observeReasoning:orderedTrace?.reason,...(ownerLocal||glmReview?{diagnosticKind:'summary' as const}:{})}):undefined;
+      createPlanSummaryPort({...summary,resolveWorkspaceId:resolveThinkingWorkspace,resolveScopeRevision,observeReasoning:orderedTrace?.reason,...(retainOwnerDisplay?{diagnosticKind:'summary' as const}:{})}):undefined;
     const nativeThinkingPort=ownerConfig&&nativeThinking?
-      createPlanSummaryPort({...nativeThinking,resolveWorkspaceId:resolveThinkingWorkspace,observeReasoning:orderedTrace?.reason,...(ownerLocal||glmReview?{diagnosticKind:'reasoning' as const}:{})}):undefined;
+      createPlanSummaryPort({...nativeThinking,resolveWorkspaceId:resolveThinkingWorkspace,resolveScopeRevision,displayKind:'reasoning',observeReasoning:orderedTrace?.reason,...(retainOwnerDisplay?{diagnosticKind:'reasoning' as const}:{})}):undefined;
     const portFor=(binding:{readonly providerId:string;readonly modelId:string;readonly allowedTools:readonly unknown[]})=>
-      [planSummary,...(binding.allowedTools.length?[]:[nativeThinkingPort])].find(port=>
+      [planSummary,nativeThinkingPort].find(port=>
         port?.binding.route.provider===binding.providerId&&port.binding.route.model===binding.modelId);
+    const resolveProviderCapabilities=createProviderCapabilityProjection(adapters,(provider,model,format)=>{
+      const port=format==='summary'?planSummary:nativeThinkingPort;
+      return port?.binding.route.provider===provider&&port.binding.route.model===model?port.binding.source:undefined;
+    });
     const denyTool=async()=>{throw new Error('TORI_FIXTURE_TOOLS_DENIED');};
     const extensionChatTools=registeredChatTools(options.extensions).map(tool=>{
       const ref=generated?.chatRefs.find(candidate=>candidate.id===tool.actionId);
@@ -1189,26 +1223,46 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
             const modelPin=derived.profile.profile.modelProfile;
             if(modelPin.provider!==binding.providerId||modelPin.routerModel!==binding.providerId+'/'+binding.modelId||
               modelPin.providerCredentialVar!==undefined)return;
+            const connectionCurrent=async()=>{
+              const latest=await ownerRoute(Number(binding.settingsRevision),binding.selectionId);
+              return !!latest&&latest.effective.endpoint===configured.effective.endpoint&&
+                latest.route.credentialRef===configured.route.credentialRef&&latest.route.routeId===configured.route.routeId&&
+                latest.route.connectionRevision===configured.route.connectionRevision&&latest.route.modelId===configured.route.modelId&&
+                latest.route.providerId===configured.route.providerId&&latest.route.providerConnectionId===configured.route.providerConnectionId;
+            };
+            const authorizesPlanRequest=async()=>{
+              if(closed||!await native.stillAuthorized()||!await connectionCurrent())return false;
+              const active=authorizedSession(actor,session.threadId);
+              return !!active&&active.id===session.id&&active.workspaceId===session.workspaceId&&
+                active.profileId===session.profileId&&active.responderRevision===session.responderRevision&&
+                active.activationRootId===session.activationRootId&&visibleSession(active.id)&&
+                (!shared||!owner.readChatMetadata(active.id).archived)&&!closed;
+            };
             let model:unknown;
-            try{model=await adapter.prepare(binding.modelId,credential,modelPin,configured.effective.endpoint);}
+            try{model=await adapter.prepare(binding.modelId,credential,modelPin,configured.effective.endpoint,
+              adapter.authorization==='sign-in'?authorizesPlanRequest:undefined);}
             catch{return; /* Do not expose a provider credential or upstream error. */}
             if(!model||typeof model!=='object'||!('provider' in model)||model.provider!==binding.providerId||
-              !('modelId' in model)||model.modelId!==binding.modelId)return;
-            const latest=await ownerRoute(Number(binding.settingsRevision),binding.selectionId);
-            if(!latest||latest.effective.endpoint!==configured.effective.endpoint||latest.route.credentialRef!==configured.route.credentialRef||
-              latest.route.connectionRevision!==configured.route.connectionRevision||
-              latest.route.modelId!==configured.route.modelId||
-              latest.route.providerConnectionId!==configured.route.providerConnectionId)return;
+              !('modelId' in model)||model.modelId!==binding.modelId||!await connectionCurrent())return;
             const custom=management?.read(session.profileId);
             if(session.activationRootId&&(custom?.status!=='active'||!profileUses.has(session.profileId)))return;
             const displayPort=portFor(binding);
-            // The native adapter independently verifies the resolved, registered Mastra
-            // endpoint. A custom endpoint or non-catalog adapter cannot opt in.
-            const displayBinding=displayPort===nativeThinkingPort&&
-              (configured.effective.endpoint!==undefined||adapter.routeId!=='mastra-api:'+binding.providerId)
-              ?undefined:displayPort?.binding;
+            const display=resolveProviderCapabilities(configured.route.routeId,binding.modelId,'enabled',configured.effective.endpoint).thinkingDisplay;
+            const expectedPort=display?.format==='summary'?planSummary:nativeThinkingPort;
+            const backed=!!display&&displayPort===expectedPort&&!(display.availability==='tool-free'&&binding.allowedTools.length);
+            // Preserve only the already-qualified isolated historical routes; this does
+            // not turn a same-name model or a custom endpoint into an admitted source.
+            const legacySummary=!adapter.describeModel&&adapter.authorization==='sign-in'&&
+              adapter.routeId===PLAN_SIGN_IN_ROUTE&&displayPort===planSummary;
+            const legacyDevelopment=glmReview&&adapter.routeId==='mastra-api:zai-coding-plan'&&
+              binding.providerId==='zai-coding-plan'&&binding.modelId==='glm-5.3-flash'&&
+              displayPort===nativeThinkingPort&&!binding.allowedTools.length;
+            const displayBinding=configured.effective.endpoint===undefined&&
+              (backed||legacySummary||legacyDevelopment)?displayPort?.binding:undefined;
             return observeExecution(prepareMastraTurnExecutor({stores,activation:derived,hub,capabilityBridge,allowedTools:binding.allowedTools,
-              ...(displayBinding?{providerSummary:displayBinding}:{}),
+              ...(displayBinding?{providerSummary:{...displayBinding,hub:{
+                register:scope=>displaySettingsCurrent(binding)?displayBinding.hub.register(scope):undefined,
+              }}}:{}),
               agentConfig:{store:dedicated.store,threadCoordinator,tracing:{sampling:{type:'never'}},
                 ...(shared?{sharedConversation:{
                   participantId:session.profileId,
@@ -1419,6 +1473,8 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       ...(switchProof?.ownerConfig?{
         providerConnections:createProviderConnectionsPort(owner.settings,{
           consentRouteIds:ownerConfig!.adapters.filter(adapter=>adapter.authorization==='sign-in').map(adapter=>adapter.routeId),
+          resolveCapabilities:(connection,modelId)=>resolveProviderCapabilities(
+            connection.routeId,modelId,connection.enabled?'enabled':'disabled',connection.endpoint),
         }),
         async oneMessageModels(){
           const state=await owner.settings.view();
@@ -1438,22 +1494,19 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
       ...((planSummary||nativeThinkingPort)?{subscribeReasoning(turn:import('@victframework/runtime').AgentTurnRecord,signal:AbortSignal){
         return turn.admission?portFor(turn.admission)?.subscribe(turn,signal):undefined;
       }}:{}),
-      ...((ownerLocal||glmReview)&&versions?{
-        orderedTrace,
+      ...((retainOwnerDisplay)&&versions?{
+        orderedTrace:orderedTrace&&{...orderedTrace,
+          live:(turn:Parameters<typeof orderedTrace.live>[0]&{admission?:{settingsRevision:string}})=>
+            displaySettingsCurrent(turn.admission)?orderedTrace.live(turn):undefined},
         settleThinking(sessionId:string,turn:import('@victframework/runtime').AgentTurnRecord){
-          return track((async()=>{
-            const value=turn.admission?portFor(turn.admission)?.takeSettled(turn):undefined;
-            const captured=orderedTrace?.take(turn,turn.status==='completed');
-            if(!value&&!captured?.length)return;
-            const physicalPath=conversationIdForThreadId(turn.threadId);
-            if(!physicalPath||paths?.sessionFor(physicalPath)!==sessionId||turn.actorId!==actor.actorId)return;
-            const replies=(await settledTranscript(sessionId,physicalPath)).filter(row=>row.role==='assistant'&&row.replyToRun===turn.turnId);
-            if(replies.length!==1)return;
-            const row=replies[0]!;
-            const observedText=captured?.filter(x=>x.kind==='text').map(x=>x.text).join('');
-            const ordered=captured?.some(x=>x.kind!=='text')&&observedText===row.text?captured:undefined;
-            if(value||ordered)owner.saveThinking(sessionId,{id:row.id,turnId:turn.turnId},{...(value??{displayKind:'trace' as const,text:''}),...(ordered?{ordered}:{})});
-          })());
+          const physicalPath=conversationIdForThreadId(turn.threadId);
+          const retained=turn.admission?portFor(turn.admission)?.takeSettled(turn):undefined;
+          const captured=orderedTrace?.take(turn,turn.status==='completed');
+          if(!physicalPath)return Promise.resolve();
+          return track(settleReplyScopedThinking({sessionId,turnId:turn.turnId,completed:turn.status==='completed',
+            readAuthority:()=>displaySettingsCurrent(turn.admission)?resolveThinkingAuthority(turn):undefined,...(retained?{retained}:{}),...(captured?{captured}:{}),
+            readReplies:()=>settledTranscript(sessionId,physicalPath),
+            save:(reply,value)=>owner.saveThinking(sessionId,reply,value)}));
         },
         readThinking(sessionId:string,history:readonly FixtureMessage[]){
           requireSession(sessionId);

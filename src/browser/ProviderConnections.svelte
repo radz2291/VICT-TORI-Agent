@@ -77,6 +77,7 @@
   const manualRoutes=$derived(view?.routes.filter(route=>route.authorization!=='sign-in')??[]);
   const addRoute = $derived(manualRoutes.find(route => route.id === addRouteId));
   const connection = $derived(view?.connections.find(item => item.id === selectedId));
+  const selectedCapabilities = $derived(connection?.capabilities?.[testModel || defaultModel]);
   const connectionRoute = $derived(view?.routes.find(route => route.id === connection?.routeId));
   const mode = $derived(view?.modes.find(item => item.id === modeId));
   const defaultModelSpec = $derived(connectionRoute?.customEndpoint&&connection?.modelIds.includes(defaultModel) ? {id:defaultModel,thinking:undefined} : connectionRoute?.models.find(model => model.id === defaultModel));
@@ -448,6 +449,23 @@
             </div>
           </section>
         {/if}
+          {#if selectedCapabilities}
+            <section class="setting-row" aria-label="Model capabilities">
+              <div>
+                <h3>Model capabilities</h3>
+                <p>{selectedCapabilities.chat==='supported' ? 'This model supports chat on this route.' : 'Chat support is unverified.'}</p>
+                <p>{selectedCapabilities.nativeTools==='supported' ? 'This model supports native tools.'
+                  : selectedCapabilities.nativeTools==='unsupported' ? 'This model supports chat only in Tori.'
+                  : 'Native tool support is unverified for this model.'}</p>
+                <p>{selectedCapabilities.thinkingDisplay?.availability==='tool-free' ? 'Thinking is available on tool-free turns.'
+                  : selectedCapabilities.thinkingDisplay?.format==='summary' ? 'This model supports Thinking summaries.'
+                  : selectedCapabilities.thinkingDisplay?.format==='reasoning' ? 'Thinking display is supported on this qualified route.'
+                  : selectedCapabilities.thinking==='unsupported' ? 'Thinking display is unavailable on this route.'
+                  : 'Thinking display is unverified for this model.'}</p>
+                {#if selectedCapabilities.connection==='disabled'}<p>Enable this connection before using it.</p>{/if}
+              </div>
+            </section>
+          {/if}
           <section class="setting-row" aria-labelledby="connection-test-title">
             <div><h3 id="connection-test-title">Connection check</h3><p>{simulated ? 'Checks the selected model in this preview. No request is sent to a live provider.' : connectionRoute?.probesWithModel ? 'Sends a short test request to the provider. Provider charges may apply.' : 'Checks access to the selected model without sending a chat message.'}</p></div>
             <div class="setting-input">

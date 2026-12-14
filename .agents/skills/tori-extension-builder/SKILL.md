@@ -12,6 +12,27 @@ Start at this repo's [AGENTS.md](../../../AGENTS.md), [STATE.md](../../../STATE.
 3. **Wire through the trusted host.** Load immutable package bytes using `loadExtensionPackage`. Resolve with `resolveExtensionCandidate`, exact kit and explicitly registered typed bindings. Use the public composite compiler and bind the checked candidate to its release/occurrence. Inspect installed description and App Map against that exact selection. A request or manifest does not grant permission. The browser sends typed intents and reads scoped projections. Handle enable/disable through Settings → Extensions and the shared host, not package-local toggle state. A disabled extension cannot run or expose interactive UI; retain authorized data and normal chat. Show a recoverable failure without pretending the toggle succeeded. Never treat re-enable as approval to replay old work.
 4. **Verify a clean installed path and a refusal.** Start from the commands below. Adapt the actual browser walkthrough to the new user journey. Check applicable install, upgrade, removal, enable/disable, permission, stale/retry and restart paths, preserving saved work and draft/focus where applicable. Capture receipts and sanitized evidence with exact revisions; label fixtures, real browser checks and real provider proof separately. No live test on owner data or with unapproved credentials. Submit for independent Foundry review, not unilateral activation.
 
+## Register an outside-authored package for normal Tori
+
+- For the ordinary local host, use the installed framework release and package hashes
+  in vendor/r0/manifest.json and package-lock.json. The earlier Stage 02 overlay
+  receipt below is reference evidence, not the ordinary installation pin.
+- Author, typecheck and prove the package outside the running app. In a reviewed
+  application source candidate, register its trusted typed definition with a static
+  import in extensions/workspace-registry.ts. Write only the necessary stock VICT
+  bindings. For a specialist renderer leaf, separately review the matching declaration
+  and typed browser registration in extensions/browser-registry.ts.
+- Build and run the ordinary host with separate fictional data first. Registration
+  makes a version available; it does not activate it or grant privileges. In Settings
+  → Extensions, use the normal prepare and approval of that exact release, then
+  exercise its declared action or read surface. Use the ordinary disable, re-enable,
+  and versioned remove commands; repeat across a cold restart. Refuse the previous
+  activation or stale action, and verify that regular chat still opens. Verify the
+  selected declaration through the existing authenticated read-only inspection.
+- Do not add a runtime module path, dynamic user uploads, generated in-chat code, or
+  an internal Builder. Nothing in the workspace settings or an extension manifest
+  can add a trusted import. Preserve the owner workspace until separately authorized.
+
 ## Runnable references
 
 - [Daily Brief package](../../../extensions/daily-brief/README.md) shows Settings and chat dispatch, native schedule, workflow and immutable upgrade; [installed browser and guarded proof](../../../docs/evidence/02/installed-stage02-candidate.md) exercises those paths through Tori.

@@ -1,0 +1,12 @@
+import fs from 'node:fs';import path from 'node:path';import {createRequire} from 'node:module';import crypto from 'node:crypto';import assert from 'node:assert/strict';
+const root=path.resolve(process.argv[2]??'.'),src=path.join(root,'src'),lockPath=path.join(src,'pnpm-lock.yaml');
+const req=createRequire(lockPath),raw=fs.readFileSync(lockPath),s=crypto.createHash('sha256').update(raw).digest('hex');
+assert.equal(s,'50a3d1f9dce76a1838399985432bbc5aa2eb53c7f00173034c7d7302cd1aed70');
+const lock=req('yaml').parse(raw.toString('utf8')),name='@types/json-schema',version=lock.importers['packages/memory'].devDependencies[name].version;
+assert.equal(version,'7.0.15');const integrity=lock.packages[name+'@'+version].resolution.integrity;
+assert.equal(integrity,'sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==');
+const manifest=path.join(src,'packages/memory/package.json'), j=JSON.parse(fs.readFileSync(manifest));
+assert.equal(j.version,'1.43.0-alpha.7.r0.3');
+j.version='1.43.0-alpha.7.r0.4';j.dependencies={...j.dependencies,[name]:version};
+fs.writeFileSync(manifest,JSON.stringify(j,null,2)+'\n');
+fs.writeFileSync(path.join(root,'r0.4/type-dependency-receipt.json'),JSON.stringify({name,version,integrity,sha256SourceLock:s,scope:'dependencies',runtimeBodyChange:false,reason:'Provide reviewed JSONSchema7 declaration dependency to isolated users of embedded v4 compatibility types.'},null,2)+'\n');

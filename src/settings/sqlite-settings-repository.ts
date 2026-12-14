@@ -3,10 +3,11 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { SettingsRecord, SettingsRepository } from './owner-settings.ts';
 
 /** Tori-only operator metadata. The host owns database location, keys, lifecycle, and workspace checks. */
-export function createSqliteSettingsRepository(db: DatabaseSync, workspaceId: string): SettingsRepository {
+export function createSqliteSettingsRepository(db: DatabaseSync, workspaceId: string): SettingsRepository & {readRevision():number} {
   if (!/^[A-Za-z0-9][A-Za-z0-9./:_-]{0,127}$/.test(workspaceId)) throw new Error('TORI_SETTINGS_SCOPE_INVALID');
   db.exec('CREATE TABLE IF NOT EXISTS tori_owner_settings (workspace_id TEXT PRIMARY KEY, revision INTEGER NOT NULL CHECK (revision > 0), settings_json TEXT NOT NULL)');
   const fetch = db.prepare('SELECT revision, settings_json FROM tori_owner_settings WHERE workspace_id = ?');
+  const fetchRevision = db.prepare('SELECT revision FROM tori_owner_settings WHERE workspace_id = ?');
   const insert = db.prepare('INSERT INTO tori_owner_settings (workspace_id, revision, settings_json) VALUES (?, ?, ?) ON CONFLICT(workspace_id) DO NOTHING');
   const update = db.prepare('UPDATE tori_owner_settings SET revision = ?, settings_json = ? WHERE workspace_id = ? AND revision = ?');
   db.exec('CREATE TABLE IF NOT EXISTS tori_applied_agent_instructions (workspace_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK (revision > 0), instructions TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (workspace_id, revision))');
@@ -20,6 +21,13 @@ export function createSqliteSettingsRepository(db: DatabaseSync, workspaceId: st
     return { revision, text: row.instructions };
   };
   return {
+    readRevision(){
+      const row=fetchRevision.get(workspaceId);
+      if(!row)return 0;
+      const revision=row.revision;
+      if(typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<1)throw Error('TORI_SETTINGS_CORRUPT');
+      return revision;
+    },
     async load() {
       const row = fetch.get(workspaceId);
       if (!row) return undefined;

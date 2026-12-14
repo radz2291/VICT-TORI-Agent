@@ -3,8 +3,8 @@ id: tori.daily-brief
 version: 1.1.0
 requires:
   extensionApi: ^1.0
-  vict: 0.4.0-rc.1
-  renderer: 0.4.0-rc.1
+  vict: 0.4.0-r0.alpha.3ab4301a
+  renderer: 0.4.0-r0.alpha.3ab4301a
   extensions: {}
 configSchema: config.schema.json
 modules:

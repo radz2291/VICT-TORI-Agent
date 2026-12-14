@@ -1,0 +1,68 @@
+[
+  {
+    "name": "jsondiffpatch",
+    "version": "0.7.7",
+    "integrity": "sha512-C3375q+xluwQYS6Je613YqXpZhW9uSi2YFRR+8QTJVYhdk0GZiDr7HD9bXNrdV9PJCpmwsCgJM9ZXXESSZPCzA==",
+    "sha256": "727d7b27625e3831780111911fb194200d286fbe8d02803628ba48cd2cb7d3ca",
+    "registry": "https://registry.npmjs.org/jsondiffpatch/-/jsondiffpatch-0.7.7.tgz",
+    "source": "https://github.com/benjamine/jsondiffpatch/tree/ce76b39942891bbbeb60bf6a2ab3b7cbdb758923",
+    "revisionBasis": "official npm version gitHead",
+    "license": "MIT",
+    "rootNpmAttributionFiles": [],
+    "nestedNpmAttributionFiles": []
+  },
+  {
+    "name": "@dmsnell/diff-match-patch",
+    "version": "1.1.0",
+    "integrity": "sha512-yejLPmM5pjsGvxS9gXablUSbInW7H976c/FJ4iQxWIm7/38xBySRemTPDe34lhg1gVLbJntX0+sH0jYfU+PN9A==",
+    "sha256": "284109c6e905e10f12712e28d3b7b300d35e7a8025e354f6751791bab77931b0",
+    "registry": "https://registry.npmjs.org/@dmsnell/diff-match-patch/-/diff-match-patch-1.1.0.tgz",
+    "source": "https://github.com/dmsnell/diff-match-patch/tree/c03ac60c9bb1f9d21e0622028406678593b4b074",
+    "revisionBasis": "official npm version gitHead",
+    "license": "Apache-2.0",
+    "rootNpmAttributionFiles": [],
+    "nestedNpmAttributionFiles": []
+  },
+  {
+    "name": "@ai-sdk/provider-utils",
+    "version": "4.0.66",
+    "integrity": "sha512-tITCIYBJlxD4PmDIAI2VXb67yEbWRepvJBJrv2pIY5vMRUta51AFRxLlxm0IexRGdIBGuQ10+ClClZMXtawkbA==",
+    "sha256": "c0a8a057a1cdd12ba865f4a789200b6d009cd2fa016d6609a73fdb06f2f8bc80",
+    "registry": "https://registry.npmjs.org/@ai-sdk/provider-utils/-/provider-utils-4.0.66.tgz",
+    "source": "https://github.com/vercel/ai/tree/a917e151b77594a52055e4342aa0ce08ca61b728",
+    "revisionBasis": "exact upstream package tag, raw source version.ts also matches packed bytes",
+    "license": "Apache-2.0",
+    "rootNpmAttributionFiles": [],
+    "nestedNpmAttributionFiles": [
+      "package/src/to-json-schema/zod3-to-json-schema/LICENSE"
+    ]
+  },
+  {
+    "name": "@ai-sdk/provider-utils",
+    "version": "4.0.67",
+    "integrity": "sha512-0WV1upni0SUAKdsMTOADbPFU0CBji/XjNPcG0J+LWb5DZFtTWRrflj/oY7qi3zbJswvE1aWv/d+h/A8BEWnAWA==",
+    "sha256": "0f6f3b467596d321e544a4149b1d330de7bfbd50cb8bd84241e5f3d13f8f8b38",
+    "registry": "https://registry.npmjs.org/@ai-sdk/provider-utils/-/provider-utils-4.0.67.tgz",
+    "source": "https://github.com/vercel/ai/tree/8441d47ecb4b8c1b662ed2cfd193787633e14995",
+    "revisionBasis": "exact upstream package tag, raw source version.ts also matches packed bytes",
+    "license": "Apache-2.0",
+    "rootNpmAttributionFiles": [],
+    "nestedNpmAttributionFiles": [
+      "package/src/to-json-schema/zod3-to-json-schema/LICENSE"
+    ]
+  },
+  {
+    "name": "@ai-sdk/provider-utils",
+    "version": "5.0.81",
+    "integrity": "sha512-pfvvdQ3d1WxdBuug/mnGEP6E48cPokwD8dMBnsFeeAUp0/rb/H2aj0f3mwOiY62gu/Cu5GO44e+SE5nDHyBWMA==",
+    "sha256": "a1f54443ddad89a0b00b5446d66c3a708864d06f0bc4936d552e3414d19c537f",
+    "registry": "https://registry.npmjs.org/@ai-sdk/provider-utils/-/provider-utils-5.0.81.tgz",
+    "source": "https://github.com/vercel/ai/tree/8bc7652cdb13fc84722666eb93f45acd0d131eee",
+    "revisionBasis": "exact upstream package tag, raw source version.ts also matches packed bytes",
+    "license": "Apache-2.0",
+    "rootNpmAttributionFiles": [],
+    "nestedNpmAttributionFiles": [
+      "package/src/to-json-schema/zod3-to-json-schema/LICENSE"
+    ]
+  }
+]

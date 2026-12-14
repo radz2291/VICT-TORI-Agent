@@ -1,0 +1,367 @@
+diff --git a/packages/memory/src/branching/core-compat.ts b/packages/memory/src/branching/core-compat.ts
+index b0bd94b7..95791842 100644
+--- a/packages/memory/src/branching/core-compat.ts
++++ b/packages/memory/src/branching/core-compat.ts
+@@ -40,8 +40,10 @@ export type ThreadBranchErrorCode =
+   | 'BRANCH_MUTATION_CONFLICT';
+ 
+ export type BranchThreadInput = {
++  idempotentThreadId?: string;
+   threadId: string;
+   branchPointMessageId: string;
++  includeBranchPoint?: false;
+   title?: string;
+   metadata?: Record<string, unknown>;
+ };
+@@ -49,6 +51,7 @@ export type BranchThreadInput = {
+ export type PublicThreadBranchMetadata = {
+   parentThreadId: string;
+   branchPointMessageId: string;
++  includeBranchPoint?: false;
+   branchPointCreatedAt: Date;
+   branchCreatedAt: Date;
+ };
+diff --git a/packages/memory/src/branching/lineage.ts b/packages/memory/src/branching/lineage.ts
+index d3e8c905..f5e2a80c 100644
+--- a/packages/memory/src/branching/lineage.ts
++++ b/packages/memory/src/branching/lineage.ts
+@@ -16,6 +16,13 @@ export type MessageTuple = {
+   id: string;
+ };
+ 
++export type BranchUpperBound = MessageTuple & { exclusive?: boolean };
++
++export function reachesBranchUpperBound(message: MessageTuple, upper: BranchUpperBound): boolean {
++  const comparison = compareMessageTuples(message, upper);
++  return comparison < 0 || (comparison === 0 && !upper.exclusive);
++}
++
+ export type ResolvedThreadLineageEntry = {
+   thread: StorageThreadType;
+   branch: InternalThreadBranchMetadata | null;
+@@ -70,6 +77,7 @@ export function parseThreadBranchMetadata(thread: StorageThreadType): InternalTh
+   const allowedKeys = new Set([
+     'parentThreadId',
+     'branchPointMessageId',
++    'includeBranchPoint',
+     'branchPointCreatedAt',
+     'branchCreatedAt',
+     'observationalMemoryThreadId',
+@@ -86,6 +94,7 @@ export function parseThreadBranchMetadata(thread: StorageThreadType): InternalTh
+     raw.parentThreadId.length === 0 ||
+     typeof raw.branchPointMessageId !== 'string' ||
+     raw.branchPointMessageId.length === 0 ||
++    (raw.includeBranchPoint !== undefined && raw.includeBranchPoint !== false) ||
+     typeof raw.observationalMemoryThreadId !== 'string' ||
+     raw.observationalMemoryThreadId.length === 0 ||
+     (raw.state !== 'pending' && raw.state !== 'ready') ||
+@@ -101,6 +110,7 @@ export function parseThreadBranchMetadata(thread: StorageThreadType): InternalTh
+   return {
+     parentThreadId: raw.parentThreadId,
+     branchPointMessageId: raw.branchPointMessageId,
++    ...(raw.includeBranchPoint === false ? { includeBranchPoint: false as const } : {}),
+     branchPointCreatedAt: parseDate(raw.branchPointCreatedAt, 'branchPointCreatedAt'),
+     branchCreatedAt: parseDate(raw.branchCreatedAt, 'branchCreatedAt'),
+     observationalMemoryThreadId: raw.observationalMemoryThreadId,
+@@ -112,6 +122,7 @@ export function serializeThreadBranchMetadata(branch: InternalThreadBranchMetada
+   return {
+     parentThreadId: branch.parentThreadId,
+     branchPointMessageId: branch.branchPointMessageId,
++    ...(branch.includeBranchPoint === false ? { includeBranchPoint: false as const } : {}),
+     branchPointCreatedAt: branch.branchPointCreatedAt.toISOString(),
+     branchCreatedAt: branch.branchCreatedAt.toISOString(),
+     observationalMemoryThreadId: branch.observationalMemoryThreadId,
+@@ -135,6 +146,7 @@ export function toPublicThreadBranchMetadata(branch: InternalThreadBranchMetadat
+   return {
+     parentThreadId: branch.parentThreadId,
+     branchPointMessageId: branch.branchPointMessageId,
++    ...(branch.includeBranchPoint === false ? { includeBranchPoint: false as const } : {}),
+     branchPointCreatedAt: new Date(branch.branchPointCreatedAt),
+     branchCreatedAt: new Date(branch.branchCreatedAt),
+   };
+@@ -290,10 +302,11 @@ export async function validateThreadLineage(
+       entries.slice(ownerIndex + 1, index).every(between => {
+         const bound = between.branch!;
+         return (
+-          compareMessageTuples(branchPoint, {
++          reachesBranchUpperBound(branchPoint, {
+             createdAt: bound.branchPointCreatedAt,
+             id: bound.branchPointMessageId,
+-          }) <= 0
++              exclusive: bound.includeBranchPoint === false,
++            })
+         );
+       });
+     if (!reachable) {
+@@ -337,7 +350,7 @@ export async function resolveThreadLineage(
+     }
+ 
+     reachableMessages = reachableMessages
+-      .filter(message => compareMessageTuples(message, cutoff) <= 0)
++      .filter(message => reachesBranchUpperBound(message, { ...cutoff, exclusive: entry.branch!.includeBranchPoint === false }))
+       .concat(physicalMessages)
+       .sort(compareMessageTuples);
+   }
+diff --git a/packages/memory/src/branching/query.ts b/packages/memory/src/branching/query.ts
+index c23acebe..288439a0 100644
+--- a/packages/memory/src/branching/query.ts
++++ b/packages/memory/src/branching/query.ts
+@@ -3,12 +3,13 @@ import type { MemoryStorage, StorageListMessagesInput, StorageListMessagesOutput
+ import { createThreadBranchError } from './core-compat';
+ import {
+   compareMessageTuples,
++  reachesBranchUpperBound,
+   hasChildThread,
+   resourceHasBranch,
+   parseThreadBranchMetadata,
+   resolveThreadLineageEntries,
+ } from './lineage';
+-import type { MessageTuple, ResolvedThreadLineageEntry } from './lineage';
++import type { BranchUpperBound, MessageTuple, ResolvedThreadLineageEntry } from './lineage';
+ 
+ const BRANCH_QUERY_PAGE_SIZE = 100;
+ 
+@@ -17,15 +18,17 @@ type DateRange = NonNullable<NonNullable<StorageListMessagesInput['filter']>['da
+ export type ThreadBranchSegment = {
+   thread: StorageThreadType;
+   lower?: MessageTuple;
+-  upper?: MessageTuple;
++  upper?: BranchUpperBound;
+ };
+ 
+-function minTuple(current: MessageTuple | undefined, candidate: MessageTuple): MessageTuple {
+-  return !current || compareMessageTuples(candidate, current) < 0 ? candidate : current;
++function minTuple(current: BranchUpperBound | undefined, candidate: BranchUpperBound): BranchUpperBound {
++  if (!current) return candidate;
++  const comparison = compareMessageTuples(candidate, current);
++  return comparison < 0 || (comparison === 0 && candidate.exclusive) ? candidate : current;
+ }
+ 
+ export function buildThreadBranchSegments(entries: ResolvedThreadLineageEntry[]): ThreadBranchSegment[] {
+-  let upper: MessageTuple | undefined;
++  let upper: BranchUpperBound | undefined;
+   const reversed: ThreadBranchSegment[] = [];
+ 
+   for (let index = entries.length - 1; index >= 0; index -= 1) {
+@@ -41,6 +44,7 @@ export function buildThreadBranchSegments(entries: ResolvedThreadLineageEntry[])
+       upper = minTuple(upper, {
+         createdAt: entry.branch.branchPointCreatedAt,
+         id: entry.branch.branchPointMessageId,
++        exclusive: entry.branch.includeBranchPoint === false,
+       });
+     }
+   }
+@@ -51,7 +55,7 @@ export function buildThreadBranchSegments(entries: ResolvedThreadLineageEntry[])
+ export function messageIsReachableInSegment(message: MastraDBMessage, segment: ThreadBranchSegment): boolean {
+   if (message.threadId !== segment.thread.id || message.resourceId !== segment.thread.resourceId) return false;
+   if (segment.lower && compareMessageTuples(message, segment.lower) <= 0) return false;
+-  if (segment.upper && compareMessageTuples(message, segment.upper) > 0) return false;
++  if (segment.upper && !reachesBranchUpperBound(message, segment.upper)) return false;
+   return true;
+ }
+ 
+diff --git a/packages/memory/src/index.ts b/packages/memory/src/index.ts
+index a9df3c10..3bd7299b 100644
+--- a/packages/memory/src/index.ts
++++ b/packages/memory/src/index.ts
+@@ -197,6 +197,7 @@ type MemoryOptions = Omit<MemoryConfigInternal, 'observationalMemory'> & {
+ };
+ 
+ type MemoryConstructorConfig = Omit<SharedMemoryConfig, 'options'> & {
++  dedicatedConversationTree?: boolean;
+   options?: MemoryOptions;
+   /** @deprecated Memory no longer selects a Knowledge; attach `Knowledge` to the agent instead. Setting it throws. */
+   knowledge?: unknown;
+@@ -627,6 +628,32 @@ export class Memory extends MastraMemory {
+     return new TokenCounter();
+   }
+ 
++  private readonly dedicatedConversationTree: boolean;
++
++  get supportsGuardedConversationTreeWriter(): boolean {
++    return this.dedicatedConversationTree;
++  }
++
++  get supportsExclusiveResumableThreadBranching(): boolean {
++    return this.supportsThreadBranching;
++  }
++
++  private guardedTreeWriter(memoryStore: Awaited<ReturnType<Memory['getMemoryStore']>>) {
++    if (!this.dedicatedConversationTree) return;
++    const guardedStore = memoryStore as typeof memoryStore & {
++      dedicatedConversationTreeLifecycle?: (input: { verifyArchivedFence: () => false }) => {
++        revision(): Promise<bigint>;
++        createRoot(input: { thread: StorageThreadType; expectedRevision: bigint }): Promise<StorageThreadType>;
++        publishBranch(input: { thread: StorageThreadType; expectedRevision: bigint }): Promise<StorageThreadType>;
++      };
++    };
++    const writer = guardedStore.dedicatedConversationTreeLifecycle?.({ verifyArchivedFence: () => false });
++    if (!writer || typeof writer.revision !== 'function' || typeof writer.createRoot !== 'function' || typeof writer.publishBranch !== 'function') {
++      throw createThreadBranchError('BRANCHING_UNSUPPORTED', 'The dedicated guarded conversation tree writer is unavailable.');
++    }
++    return writer;
++  }
++
+   override get supportsThreadBranching(): boolean {
+     return true;
+   }
+@@ -774,7 +801,7 @@ export class Memory extends MastraMemory {
+     ) {
+       throw new Error(SUBCONSCIOUS_REMOVED_MESSAGE);
+     }
+-    const { knowledge: _knowledge, ...sharedConfig } = config;
++    const { knowledge: _knowledge, dedicatedConversationTree, ...sharedConfig } = config;
+     super({ name: 'Memory', ...sharedConfig } as { name: string } & SharedMemoryConfig);
+ 
+     const mergedConfig = this.getMergedThreadConfig({
+@@ -789,6 +816,12 @@ export class Memory extends MastraMemory {
+     });
+     this.assertWorkingMemoryStateSignalsCompatibility(mergedConfig);
+     this.threadConfig = mergedConfig;
++    this.dedicatedConversationTree = dedicatedConversationTree === true;
++    if (this.dedicatedConversationTree &&
++        (mergedConfig.workingMemory?.enabled || mergedConfig.semanticRecall ||
++         normalizeObservationalMemoryConfig(mergedConfig.observationalMemory))) {
++      throw createThreadBranchError('BRANCHING_UNSUPPORTED', 'A dedicated guarded conversation tree requires derived memory to be disabled.');
++    }
+ 
+     // Fail at construction rather than on the first save.
+     resolveMaxChunkChars({ maxChunkChars: this.configuredMaxChunkChars });
+@@ -1521,6 +1554,9 @@ export class Memory extends MastraMemory {
+       }
+ 
+       if (!shouldCreateThread || !threadToCreate) return operation(validatedMessages, existingById);
++      if (this.dedicatedConversationTree) {
++        throw createThreadBranchError('BRANCH_INVALID_REQUEST', 'Register the guarded root before appending transcript messages.');
++      }
+       const workingMemoryValue = threadToCreate.metadata?.workingMemory;
+       const workingMemoryConfig = this.getMergedThreadConfig({}).workingMemory;
+       const initializesResourceWorkingMemory =
+@@ -1750,6 +1786,8 @@ export class Memory extends MastraMemory {
+     return this.withBranchMutationLocks(
+       await this.getBranchMutationThreadLockKeys(memoryStore, [thread.id]),
+       async () => {
++        const writer = this.guardedTreeWriter(memoryStore);
++        const expectedRevision = await writer?.revision();
+         const existing = await memoryStore.getThreadById({ threadId: thread.id });
+         assertNoReservedThreadBranchMetadata(thread.metadata, existing?.metadata);
+         const existingBranch = existing ? parseThreadBranchMetadata(existing) : null;
+@@ -1770,6 +1808,18 @@ export class Memory extends MastraMemory {
+               },
+             }
+           : thread;
++        if (writer && expectedRevision !== undefined) {
++          if (memoryConfig?.workingMemory?.enabled || memoryConfig?.semanticRecall ||
++              normalizeObservationalMemoryConfig(memoryConfig?.observationalMemory) ||
++              Object.prototype.hasOwnProperty.call(thread.metadata ?? {}, 'workingMemory')) {
++            throw createThreadBranchError('BRANCHING_UNSUPPORTED', 'A guarded thread cannot write derived memory.');
++          }
++          if (!existing) return sanitizeThread(await writer.createRoot({ thread, expectedRevision }));
++          if (existing.resourceId !== thread.resourceId || existing.createdAt.getTime() !== thread.createdAt.getTime()) {
++            throw createThreadBranchError('BRANCH_MUTATION_CONFLICT', 'A guarded thread cannot change identity.');
++          }
++          return sanitizeThread(await memoryStore.patchThread({ id: thread.id, title: thread.title, metadata: persistedThread.metadata }));
++        }
+         const previousResource =
+           typeof thread.metadata?.workingMemory === 'string' && thread.resourceId
+             ? await memoryStore.getResourceById({ resourceId: thread.resourceId })
+@@ -2004,11 +2054,15 @@ export class Memory extends MastraMemory {
+     return this.branchThreadInternal({ ...input, newThreadId: input.generatedThreadId });
+   }
+ 
+-  private async branchThreadInternal(input: BranchThreadInput & { newThreadId?: string }): Promise<BranchThreadOutput> {
++  private async branchThreadInternal(input: BranchThreadInput & { newThreadId?: string; idempotentThreadId?: string; includeBranchPoint?: false }): Promise<BranchThreadOutput> {
+     if (
+       !input ||
+       typeof input.threadId !== 'string' ||
+       input.threadId.length === 0 ||
++      (input.includeBranchPoint !== undefined && input.includeBranchPoint !== false) ||
++      (input.idempotentThreadId !== undefined &&
++        (typeof input.idempotentThreadId !== 'string' || input.idempotentThreadId.length === 0 ||
++          (input.newThreadId !== undefined && input.newThreadId !== input.idempotentThreadId))) ||
+       typeof input.branchPointMessageId !== 'string' ||
+       input.branchPointMessageId.length === 0 ||
+       (input.newThreadId !== undefined && (typeof input.newThreadId !== 'string' || input.newThreadId.length === 0)) ||
+@@ -2027,6 +2081,11 @@ export class Memory extends MastraMemory {
+     }
+ 
+     const memoryStore = await this.getMemoryStore();
++    const writer = this.guardedTreeWriter(memoryStore);
++    if (writer && !input.idempotentThreadId) {
++      throw createThreadBranchError('BRANCH_INVALID_REQUEST', 'A guarded branch requires an explicit resumable destination.');
++    }
++    const expectedRevision = await writer?.revision();
+     const initialLineage = await resolveThreadLineage(memoryStore, input.threadId);
+     const initialSource = initialLineage.entries.at(-1)!;
+     const initialFork = initialLineage.messages.find(message => message.id === input.branchPointMessageId);
+@@ -2043,17 +2102,39 @@ export class Memory extends MastraMemory {
+       `message:${input.branchPointMessageId}`,
+     ];
+ 
+-    const maxAttempts = input.newThreadId ? 1 : Memory.BRANCH_ID_COLLISION_RETRIES;
++    const deterministic = input.idempotentThreadId;
++    const destination = deterministic ?? input.newThreadId;
++    const initialConfig = this.getMergedThreadConfig();
++    if ((deterministic || input.includeBranchPoint === false) &&
++        (initialConfig.workingMemory?.enabled || initialConfig.semanticRecall || normalizeObservationalMemoryConfig(initialConfig.observationalMemory))) {
++      throw createThreadBranchError('BRANCHING_UNSUPPORTED', 'Exclusive or resumable branching requires derived memory to be disabled.');
++    }
++    const maxAttempts = destination ? 1 : Memory.BRANCH_ID_COLLISION_RETRIES;
+     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+       const childThreadId =
+-        input.newThreadId ??
++        destination ??
+         this.generateId({
+           idType: 'thread',
+           source: 'memory',
+           resourceId: initialSource.thread.resourceId,
+         });
+       const result = await this.withBranchMutationLocks([...lockKeys, `thread:${childThreadId}`], async () => {
+-        if (await memoryStore.getThreadById({ threadId: childThreadId })) return null;
++        const existing = await memoryStore.getThreadById({ threadId: childThreadId });
++        if (existing) {
++          if (!deterministic) return null;
++          const prior = parseThreadBranchMetadata(existing);
++          if (existing.resourceId !== initialSource.thread.resourceId || !prior || prior.state !== 'ready' ||
++              prior.parentThreadId !== input.threadId || prior.branchPointMessageId !== input.branchPointMessageId ||
++              prior.branchPointCreatedAt.getTime() !== initialFork.createdAt.getTime() || prior.includeBranchPoint !== input.includeBranchPoint) {
++            throw createThreadBranchError('BRANCH_MUTATION_CONFLICT', 'The branch destination already exists for a different request.');
++          }
++          await validateThreadLineage(memoryStore, childThreadId);
++          return {
++            thread: sanitizeThread(writer && expectedRevision !== undefined
++              ? await writer.publishBranch({ thread: existing, expectedRevision }) : existing),
++            branch: toPublicThreadBranchMetadata(prior),
++          };
++        }
+ 
+         const currentLineage = await resolveThreadLineage(memoryStore, input.threadId);
+         const currentSource = currentLineage.entries.at(-1)!;
+@@ -2081,10 +2162,11 @@ export class Memory extends MastraMemory {
+         const branch: InternalThreadBranchMetadata = {
+           parentThreadId: input.threadId,
+           branchPointMessageId: currentFork.id,
++          ...(input.includeBranchPoint === false ? { includeBranchPoint: false as const } : {}),
+           branchPointCreatedAt: new Date(currentFork.createdAt),
+           branchCreatedAt,
+           observationalMemoryThreadId: childThreadId,
+-          state: 'pending',
++          state: deterministic ? 'ready' : 'pending',
+         };
+         const config = this.getMergedThreadConfig();
+         const observationalMemoryConfig = normalizeObservationalMemoryConfig(config.observationalMemory);
+@@ -2114,6 +2196,14 @@ export class Memory extends MastraMemory {
+           updatedAt: branchCreatedAt,
+         };
+ 
++        if (deterministic) {
++          return {
++            thread: sanitizeThread(writer && expectedRevision !== undefined
++              ? await writer.publishBranch({ thread: child, expectedRevision })
++              : await memoryStore.saveThread({ thread: child })),
++            branch: toPublicThreadBranchMetadata(branch),
++          };
++        }
+         let childCreated = false;
+         try {
+           await memoryStore.saveThread({ thread: child });

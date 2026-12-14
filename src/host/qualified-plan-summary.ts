@@ -1,5 +1,5 @@
 import {
-  createMastraChatGPTPlanTextModel,
+  createMastraChatGPTPlanModelAdapter,
   createMastraProviderSummarySource,
   MASTRA_ADAPTER_REVISION,
   type MastraProviderSummaryPart,
@@ -9,7 +9,7 @@ import { PLAN_MODEL_PREFERENCE, PLAN_PROVIDER_ID } from './plan-model-selection.
 
 /** Only the Stage 01 qualified ChatGPT route supplies this display source.
  * The installed provider verifies summary provenance; no Tori event decoder. */
-export function createQualifiedPlanSummaryProvider() {
+export function createQualifiedPlanSummaryProvider(options:Readonly<{requireTurnAuthorization?:boolean}> = {}) {
   const route = Object.freeze({
     provider: PLAN_PROVIDER_ID,
     model: PLAN_MODEL_PREFERENCE[0],
@@ -23,9 +23,9 @@ export function createQualifiedPlanSummaryProvider() {
     decode: part => part as MastraProviderSummaryPart,
   });
   const provider = createChatGptPlanProvider({
-    createModel: options => createMastraChatGPTPlanTextModel({
-      ...options,
-      ...(options.modelId === route.model ? { summarySource: source } : {}),
+    requireTurnAuthorization: options.requireTurnAuthorization,
+    modelAdapter: createMastraChatGPTPlanModelAdapter({
+      summary: {modelId:route.model,source},
     }),
   });
   return { provider, providerApprovedSummary: Object.freeze({ route, source }) };

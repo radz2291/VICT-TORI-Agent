@@ -1,0 +1,128 @@
+{
+  "format": 3,
+  "scope": "R0 Tori alpha coordinated input; no published release or owner activation",
+  "frameworkSource": "3ab4301a25fce578337e6ebce9edd02d0fcca590",
+  "frameworkBuildCommit": "efb28f27f6553b95346e11a9abb0eb4f3f41a673",
+  "frameworkBuildTree": "48d293e4d1d649e0bcc769b380da22e6e8739d0e",
+  "frameworkLockSha256": "a75955e40c7590cf5e48e137cce422b0ea6722bb381318a23a817582bc85fa3c",
+  "frameworkSetDigest": "f363702b6ada1d0a9870d599e1032e9f27878fb4327d7ce17426cf4e5e2d92f0",
+  "frameworkReleaseVersion": "0.4.0-r0.alpha.3ab4301a",
+  "packages": [
+    {
+      "name": "@mastra/libsql",
+      "version": "1.34.0-alpha.5.r0.2",
+      "archive": "vendor/r0/mastra-libsql-1.34.0-alpha.5.r0.2.tgz",
+      "integrity": "sha512-2xyowAyf0IwWvR/aJt0LUu0ZenjnsahruJ0Ne1XNnzqGk+8ZMQ47xOr2pOSVoCmC86dgkt2Lu6E8v1+lSm2LOg=="
+    },
+    {
+      "name": "@mastra/memory",
+      "version": "1.43.0-alpha.7.r0.4",
+      "archive": "vendor/r0/mastra-memory-1.43.0-alpha.7.r0.4.tgz",
+      "integrity": "sha512-HM5CRV6PYjKIvea3AoLgFdpbxm8bX0BZZov9r5bjjBH+pUeLPvqgSRyZ6LFIsPaIjBvLnRV41JRNdZudyTx2/A=="
+    },
+    {
+      "name": "@mastra/schema-compat",
+      "version": "1.4.3-alpha.0",
+      "archive": "vendor/r0/mastra-schema-compat-1.4.3-alpha.0.tgz",
+      "integrity": "sha512-2JVRGO/rIwbim0v7Cxxo6rkMp84QKpdxPhU9sxxejSLi/79kR3JX7h7qd4fY5YZfW6RhW+rT6oEk081VCu9pfQ=="
+    },
+    {
+      "name": "@victframework/appdata-sqlite",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-appdata-sqlite-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-RUjcz3Wdgoc2TgeJCCjxmCxMW/SRkh1sN5fwwopdeFozgu7RAFQ//a49Ez64BJwcboJQM4splaf0olvW/lwGLA=="
+    },
+    {
+      "name": "@victframework/application",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-application-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-/Zw8l3Cbb84yfc52o+lkrmYX920j3Izs7mM0oXaa6EXvRaQBbEtsjwKrXq9JvTekoiMVoKqJR6Oa7ezbrPYmzA=="
+    },
+    {
+      "name": "@victframework/contracts",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-contracts-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-WkSXQEggJyVvPmY3/z5+7tXlEJR036BykF456Snns/+iZ0Nz4CYYUoWJE0MBUooNVMr2tNE8F/0NiFvbJg0glQ=="
+    },
+    {
+      "name": "@victframework/control",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-control-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-2eo8I0uiM5ijQDToUX90EViLu4Ah/dGcHfr1LXVVTRbjfh33ONAZytjwutq5vKwrVa5r37ZXGWC74JEoR0QAaA=="
+    },
+    {
+      "name": "@victframework/kernel",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-kernel-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-Dwnw1ERIKOhNAkPJ0khTlNVlpjf9A0fGzlI5tC+CIfRuM4lP+DU0on74iddlbxsQ0mIZjtnY3zNFZ+3YdplkjA=="
+    },
+    {
+      "name": "@victframework/mastra",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-mastra-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-8S+rL7jSgvC/ILD7BfHIIlNWM6rVxoISrJjsfKdnIqbJ8oxcBmT4Sl+WoeL/aL/jYBFLd/DTTcduei84jTG65A=="
+    },
+    {
+      "name": "@victframework/runtime",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-runtime-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-cJkmdljRQ3Of2pphtkBkEBcRy5S8RX2wABxZYyfo+9tOLZsg/s90wn5waMs/wB/AEAV0N7yaDNwNezdiu5c/yA=="
+    },
+    {
+      "name": "@victframework/scaffolder",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-scaffolder-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-n6igqLdHAbCF4WhNIjxgQ0U3tcBGfYSVZVME5tqfhgKBq8b0/N6UGJPJbg/NEUu44ywuZyyJ6Jzh4Ju6PJciPg=="
+    },
+    {
+      "name": "@victframework/sdk",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-sdk-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-UFtu4GqopLTPowyn14Pe5vB8BSRS9fT6ZM1EqOuEt8f47Hc7uTJhsFjOOQ4WFo541Z/4wMHyBOgnzmDf6ihOvg=="
+    },
+    {
+      "name": "@victframework/server",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-server-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-+3a5OzgkgKzChLPV8CW9+OrMp+w08RgiW6eKxARpRqPvzjxVXcpYCbnnksQWgMIDcBigb5D3NhZW4210At8D4w=="
+    },
+    {
+      "name": "@victframework/store-sqlite",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-store-sqlite-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-pHB+gwcwGe9vleXo9IqWeD2bmqMmnsdagpjUGzJi1+L02IHoFFyyefPmt3vXleUu7cPhXh2RlKt5AoS/VcQ5Iw=="
+    },
+    {
+      "name": "@victframework/ui",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-ui-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-uelpLyPdE+bI9sGVlyecULxSazDwXAVTdIAGhEHElig4Qjlrc6iVqE1lPfQFUf2XmVUcH5kJlQX8RJY1mH/U7w=="
+    },
+    {
+      "name": "@victframework/ui-ai-svelte",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-ui-ai-svelte-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-BqZ00BNg0P9aVp2mof7ITE7H7dydM+eJhU4tC+ypatIoZ8hk8QdiBzWBgaVRRAWFPks00YeKkl9X4l2d6E6Ghg=="
+    },
+    {
+      "name": "@victframework/ui-svelte",
+      "version": "0.4.0-r0.alpha.3ab4301a",
+      "archive": "vendor/r0/victframework-ui-svelte-0.4.0-r0.alpha.3ab4301a.tgz",
+      "integrity": "sha512-rafu/9Wlw+q3Zw8MC9oetfOW2RHedSNh0eJzzxdtp5oXkFBIC0S3BDGIQPPDJmip9PB36/JORkNvxJyhhdC4xA=="
+    },
+    {
+      "name": "runed",
+      "version": "0.37.1-r0.1",
+      "archive": "vendor/r0/runed-0.37.1-r0.1.tgz",
+      "integrity": "sha512-FAXD0G36wtMiBTEZbYK9TXgpAukZMMuFtDx9u9OHtInsPLhFD+V+zrVxnVom9eC6T+Qins2rDdAIHK+S9aXKSg=="
+    }
+  ],
+  "registryPackages": [
+    {
+      "name": "@mastra/core",
+      "version": "1.88.0-alpha.10",
+      "url": "https://registry.npmjs.org/@mastra/core/-/core-1.88.0-alpha.10.tgz",
+      "integrity": "sha512-HKPV/Aa/lMP74o8F0xRYpfilF/CtPibtYPJXy5lXlA7pE8hiD9CU/XeJs7WTKvtKgYyTWOLir7XlRAf2/FpXXA=="
+    }
+  ]
+}

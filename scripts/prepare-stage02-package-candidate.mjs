@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {copyFileSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
+import {copyFileSync,mkdirSync,existsSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {basename,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
+// Historical archive-only diagnostic, not an active R0 qualification path.
+assert.ok(existsSync(resolve(root,'vendor/stage01/mastra-core-1.88.0-alpha.10.tgz')),
+  'Historical Stage01/02 archive-only diagnostic refused: the retired non-registry Core archive is absent. Do not restore or substitute it; use npm run verify:r0-packages for the active checkout.');
 const [overlayArg]=process.argv.slice(2);
 assert.ok(overlayArg,'Usage: node scripts/prepare-stage02-package-candidate.mjs <built VICT overlay directory>');
 const overlay=realpathSync(overlayArg), target=realpathSync(root);

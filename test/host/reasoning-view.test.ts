@@ -119,7 +119,8 @@ test('an interrupted native segment remains visibly partial only if the answer c
   assert.equal(completed?.segment?.text,'Already shown');
   const data=JSON.stringify({version:1,messages:[{id:'reply',role:'assistant',text:'Answer'}]});
   const visible=JSON.parse(presentReplyThinking(data,new Map([['reply',completed!.segment!]])));
-  assert.equal(visible.messages[0].events[0].activity.title,'Thinking · partial');
+  assert.equal(visible.messages[0].events,undefined,'interrupted diagnostic may not be rebound as a reply');
+  assert.equal(replyThinkingOf(completed),undefined);
   for(const phase of ['failed','interrupted','cancelled'])
     assert.equal(reconcileReasoning(state,true,{id:base.turnId,phase}),undefined);
 });

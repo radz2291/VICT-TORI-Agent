@@ -1,0 +1,127 @@
+{
+  "package": "@mastra/memory",
+  "version": "1.43.0-alpha.7.r0.3",
+  "replacesPrivatePrototype": "1.43.0-alpha.7",
+  "reason": "Published manifest protocol materialization with the official registry Core dependency pin.",
+  "officialManifestTarSha256": "ca828a8f2a006de1525e821cc46c88c78356b882d748af2d71533ce38d0479b1",
+  "publicLockSha256": "50a3d1f9dce76a1838399985432bbc5aa2eb53c7f00173034c7d7302cd1aed70",
+  "zod": {
+    "publishedRange": "^4.6.7",
+    "lockExact": "4.6.7",
+    "sri": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="
+  },
+  "manifestSha256": "299591abd4498309eaa9b6ba7231a54db97c35de1735aab2ee8242312c4fe8d2",
+  "checkedSections": [
+    "dependencies",
+    "peerDependencies",
+    "optionalDependencies",
+    "devDependencies"
+  ],
+  "changes": [
+    {
+      "section": "dependencies",
+      "name": "zod",
+      "source": "catalog:",
+      "published": "^4.6.7",
+      "emits": "^4.6.7"
+    },
+    {
+      "section": "dependencies",
+      "name": "@mastra/schema-compat",
+      "source": "workspace:*",
+      "published": "1.4.3-alpha.0",
+      "emits": "1.4.3-alpha.0"
+    },
+    {
+      "section": "peerDependencies",
+      "name": "@mastra/core",
+      "source": ">=1.86.0-0 <2.0.0-0",
+      "published": ">=1.86.0-0 <2.0.0-0",
+      "emits": "1.88.0-alpha.10"
+    },
+    {
+      "section": "devDependencies",
+      "name": "@vitest/coverage-v8",
+      "source": "catalog:",
+      "published": "5.1.0",
+      "emits": "5.1.0"
+    },
+    {
+      "section": "devDependencies",
+      "name": "@vitest/ui",
+      "source": "catalog:",
+      "published": "5.1.0",
+      "emits": "5.1.0"
+    },
+    {
+      "section": "devDependencies",
+      "name": "tsx",
+      "source": "catalog:",
+      "published": "^4.23.15",
+      "emits": "^4.23.15"
+    },
+    {
+      "section": "devDependencies",
+      "name": "typescript",
+      "source": "catalog:ts6",
+      "published": "^6.0.3",
+      "emits": "^6.0.3"
+    },
+    {
+      "section": "devDependencies",
+      "name": "vitest",
+      "source": "catalog:",
+      "published": "5.1.0",
+      "emits": "5.1.0"
+    },
+    {
+      "section": "devDependencies",
+      "name": "@internal/ai-sdk-v4",
+      "source": "workspace:*",
+      "published": "0.0.100",
+      "emits": "0.0.100"
+    },
+    {
+      "section": "devDependencies",
+      "name": "@internal/ai-sdk-v5",
+      "source": "workspace:*",
+      "published": "0.0.100",
+      "emits": "0.0.100"
+    },
+    {
+      "section": "devDependencies",
+      "name": "@internal/ai-v6",
+      "source": "workspace:*",
+      "published": "0.0.100",
+      "emits": "0.0.100"
+    },
+    {
+      "section": "devDependencies",
+      "name": "@internal/ai-v7",
+      "source": "workspace:*",
+      "published": "0.0.100",
+      "emits": "0.0.100"
+    },
+    {
+      "section": "devDependencies",
+      "name": "@internal/lint",
+      "source": "workspace:*",
+      "published": "0.0.153",
+      "emits": "0.0.153"
+    },
+    {
+      "section": "devDependencies",
+      "name": "@internal/types-builder",
+      "source": "workspace:*",
+      "published": "0.0.128",
+      "emits": "0.0.128"
+    },
+    {
+      "section": "devDependencies",
+      "name": "@mastra/core",
+      "source": "workspace:*",
+      "published": "1.88.0-alpha.10",
+      "emits": "1.88.0-alpha.10"
+    }
+  ]
+}

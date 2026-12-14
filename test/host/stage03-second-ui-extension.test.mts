@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdirSync,mkdtempSync,writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
 import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -108,6 +108,42 @@ test('generic host refuses a surface that does not match its package declaration
       }}],
     }),/TORI_EXTENSION_UI_REGISTRATION_MISMATCH/);
   }finally{
+    await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});
+  }
+});
+
+test('the historical VICT RC fixture keeps failing closed when offered to the R0 host',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'tori-stage03-historical-kit-'));
+  const assetsDir=join(directory,'assets'),oldRoot=join(directory,'historic-package');
+  mkdirSync(assetsDir);mkdirSync(join(oldRoot,'declarations'),{recursive:true});
+  writeFileSync(join(assetsDir,'index.html'),'<title>Fictional R0 compatibility proof</title>');
+  const manifest=readFileSync(join(uiProofExtension.directory,'extension.yaml'),'utf8');
+  assert.equal(manifest.match(/0\.4\.0-r0\.alpha\.3ab4301a/gu)?.length,2);
+  writeFileSync(join(oldRoot,'extension.yaml'),manifest.replaceAll('0.4.0-r0.alpha.3ab4301a','0.4.0-rc.1'));
+  writeFileSync(join(oldRoot,'declarations','panel.yaml'),readFileSync(join(uiProofExtension.directory,'declarations','panel.yaml')));
+  const app=await startStage02Preview({directory,assetsDir,vaultKey:new Uint8Array(32).fill(19),
+    workspaceExtensions:[{...uiProofExtension,directory:oldRoot}]});
+  try{
+    const origin=app.server.origin;
+    const bootstrap=await fetch(app.server.bootstrapUrl,{redirect:'manual'});
+    assert.equal(bootstrap.status,303);
+    const cookie=bootstrap.headers.getSetCookie()[0]!.split(';')[0]!;
+    const settings='/api/environment/extensions',extensionId='tori.ui-proof';
+    async function request(path:string,body?:object){
+      return fetch(origin+path,{headers:{origin,cookie,'content-type':'application/json'},
+        ...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+    }
+    const before=await (await request(settings)).json() as Stage02View;
+    const proposedResponse=await request(settings,{kind:'prepare',action:'enable',extensionId,expectedRevision:before.revision});
+    assert.equal(proposedResponse.status,503);
+    const after=await (await request(settings)).json() as Stage02View;
+    assert.equal(after.candidate,undefined);
+    assert.notEqual(after.entries.find(entry=>entry.id===extensionId)?.state,'enabled');
+    const view=await (await request('/api/workspace')).json() as WorkspaceView;
+    assert.equal(view.extensionSurfaces?.some(surface=>surface.id===uiProofSurfaceId)??false,false);
+    assert.ok(view.nativeConversation);
+  }finally{
+    await app.close();
     await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:75});
   }
 });

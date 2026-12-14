@@ -26,10 +26,10 @@ export function thinkingText(view:ReasoningView|undefined,ids?:readonly string[]
 }
 
 export function replyThinkingOf(view:ReasoningView|undefined):ReplyThinking|undefined {
-  const text=thinkingText(view);
-  if(!view?.segment||view.unavailable||!text)return;
-  return {displayKind:view.segment.displayKind,text,
-    ...(ordered(view).some(part=>part.interrupted)?{interrupted:true as const}:{})};
+  if(!view?.segment||view.unavailable)return;
+  const completed=ordered(view).filter(part=>!part.running&&!part.interrupted&&part.text.trim());
+  const last=completed.at(-1);
+  if(last)return {displayKind:last.displayKind,text:completed.map(part=>part.text).join('\n\n')};
 }
 
 export function acceptReasoning(current:ReasoningView|undefined, turnId:string, frame:BrowserReasoningFrame):ReasoningView|undefined {
@@ -87,7 +87,7 @@ export function reconcileReasoning(
     const visible=ordered(current)
       .filter(part=>part.text.trim()&&(!part.interrupted||part.displayKind==='reasoning'))
       .map(part=>({...part,running:false,
-        ...(part.displayKind==='reasoning'&&part.running?{interrupted:true as const}:{})}));
+        ...(part.running?{interrupted:true as const}:{})}));
     if(visible.length)return withSegments(run.id,false,visible);
   }
 }
@@ -101,7 +101,7 @@ export function presentReplyThinking(data:string, approved:ReadonlyMap<string,Re
     let changed=false;
     const messages=value.messages.map(message=>{
       const detail=message.role==='assistant'?approved.get(message.id):undefined;
-      if(!detail||!message.text)return message;
+      if(!detail||detail.interrupted||!message.text)return message;
       const id=message.id+':thinking';
       if(message.events?.some(event=>event.id===id))return message;
       changed=true;

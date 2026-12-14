@@ -1,0 +1,85 @@
+{
+  "publicSource": "https://github.com/mastra-ai/mastra/tree/b9b60659af4e5cef82aeef23595d02e299299b2d",
+  "memoryOnlyPatchSha256": "b9830b44f55b3d22dd43ba962475b37a84e76f9e7139a9f66ef7fece781a1dd3",
+  "officialCore": {
+    "version": "1.88.0-alpha.10",
+    "resolved": "https://registry.npmjs.org/@mastra/core/-/core-1.88.0-alpha.10.tgz",
+    "integrity": "sha512-HKPV/Aa/lMP74o8F0xRYpfilF/CtPibtYPJXy5lXlA7pE8hiD9CU/XeJs7WTKvtKgYyTWOLir7XlRAf2/FpXXA=="
+  },
+  "officialSchema": {
+    "version": "1.4.3-alpha.0",
+    "resolved": "https://registry.npmjs.org/@mastra/schema-compat/-/schema-compat-1.4.3-alpha.0.tgz",
+    "integrity": "sha512-2JVRGO/rIwbim0v7Cxxo6rkMp84QKpdxPhU9sxxejSLi/79kR3JX7h7qd4fY5YZfW6RhW+rT6oEk081VCu9pfQ=="
+  },
+  "toolLockSha256": "2ea18a876b8581674972d546071733d1e4c3223dd542d6b135051271acba56aa",
+  "peerLockSha256": "344497c793e555e4681537853cafdb782a8a806bd3af549041b3c04703ced8e7",
+  "npmPackVersion": "11.21.3",
+  "nodeVersion": "24.24.0",
+  "compiler": {
+    "typescript": {
+      "version": "7.0.2",
+      "resolved": "https://registry.npmjs.org/typescript/-/typescript-7.0.2.tgz",
+      "integrity": "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="
+    },
+    "typescript-classic": {
+      "version": "6.0.3",
+      "resolved": "https://registry.npmjs.org/typescript/-/typescript-6.0.3.tgz",
+      "integrity": "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="
+    },
+    "tsx": {
+      "version": "4.23.15",
+      "resolved": "https://registry.npmjs.org/tsx/-/tsx-4.23.15.tgz",
+      "integrity": "sha512-Yiex1Ovn8z2xPpOWckIiysV1SSyRMY9BkLF++q0yKiDxCqRhosKfMg3janKkiLBwZ5c/YryloKwGZcrEmtwxKw=="
+    },
+    "tsdown": {
+      "version": "0.23.1",
+      "resolved": "https://registry.npmjs.org/tsdown/-/tsdown-0.23.1.tgz",
+      "integrity": "sha512-MSC2WSOts3in95J334/VIS7KPfor3eCSvndJ6KdoVj9Aak9Kh1aNfz9ws5owhdukuTNSXRdfkPEzA/ihpDD6SA=="
+    },
+    "rolldown": {
+      "version": "1.2.19",
+      "resolved": "https://registry.npmjs.org/rolldown/-/rolldown-1.2.19.tgz",
+      "integrity": "sha512-QIiV1J9d0pzN4jeeTH4sjPy0AZ6cAy2cG0ExeoE1+U8Rvj+hR3gYkokx0YbeUNGlZqiQJJ2utcETe0oKXwzsuA=="
+    },
+    "@microsoft/api-extractor": {
+      "version": "7.60.1",
+      "resolved": "https://registry.npmjs.org/@microsoft/api-extractor/-/api-extractor-7.60.1.tgz",
+      "integrity": "sha512-1FJ/Z30xLL3pWn6oYSJCjGsnlEWkWivwmVeCB7YrRPe+47J7H54NVR+m/1PIL1RYsh/mZsxm/FwirreD72G76g=="
+    },
+    "ts-morph": {
+      "version": "28.0.0",
+      "resolved": "https://registry.npmjs.org/ts-morph/-/ts-morph-28.0.0.tgz",
+      "integrity": "sha512-Wp3tnZ2bzwxyTZMtgWVzXDfm7lB1Drz+y9DmmYH/L702PQhPyVrp3pkou3yIz4qjS14GY9kcpmLiOOMvl8oG1g=="
+    }
+  },
+  "officialMemoryManifestInput": {
+    "url": "https://registry.npmjs.org/@mastra/memory/-/memory-1.43.0-alpha.7.tgz",
+    "sha256": "ca828a8f2a006de1525e821cc46c88c78356b882d748af2d71533ce38d0479b1",
+    "integrity": "sha512-APxM4S2h9+pAsLU43+2gZf1PtWjY3W6KmAheKQH/AZ+KUmCqhofNByftGYAukthQ1aYccE1i5DTr6AaOi/e83g=="
+  },
+  "publicPnpmLockSha256": "50a3d1f9dce76a1838399985432bbc5aa2eb53c7f00173034c7d7302cd1aed70",
+  "sourceLicenses": {
+    "Mastra": "https://raw.githubusercontent.com/mastra-ai/mastra/b9b60659af4e5cef82aeef23595d02e299299b2d/LICENSE.md",
+    "Apache-2.0": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+  },
+  "publishedJsonSchemaTypes": {
+    "name": "@types/json-schema",
+    "version": "7.0.15",
+    "integrity": "sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==",
+    "sha256SourceLock": "50a3d1f9dce76a1838399985432bbc5aa2eb53c7f00173034c7d7302cd1aed70",
+    "scope": "dependencies",
+    "runtimeBodyChange": false,
+    "reason": "Provide reviewed JSONSchema7 declaration dependency to isolated users of embedded v4 compatibility types."
+  },
+  "auxiliaryTypeTools": {
+    "vitest": {
+      "version": "5.1.0",
+      "integrity": "sha512-MzmNFnrwa8v8lF1bLxw3UJ4EREwVOVb75VqJZmUDRjJ6EluK/x9th7qTbaeDk41WxE1GxWqmTXcdsfobfH5sOA=="
+    },
+    "yaml": {
+      "version": "2.9.1",
+      "integrity": "sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw=="
+    }
+  },
+  "qualificationTargetSha256": "ec9c4df43a94660eab556b6b2469922b49b0826133f947c4e2b388fcb6e8b3a4"
+}

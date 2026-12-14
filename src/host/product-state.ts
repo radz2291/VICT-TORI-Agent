@@ -65,8 +65,9 @@ export function openToriProductState(options:{
     const credentials=vault;
     const metadata=settingsDatabase;
     const personal=abc.ensureDefaultWorkspace({actorId:options.ownerActorId});
+    const repository=createSqliteSettingsRepository(metadata,personal.id);
     const settings=createOwnerSettings({
-      repository:createSqliteSettingsRepository(metadata,personal.id), credentials, catalog:options.catalog,
+      repository, credentials, catalog:options.catalog,
       ...(options.probe===undefined?{}:{probe:options.probe}), ...(options.normalizeEndpoint?{normalizeEndpoint:options.normalizeEndpoint}:{}),
       ...(options.onRemove===undefined?{}:{onRemove:options.onRemove}),
     });
@@ -80,6 +81,7 @@ export function openToriProductState(options:{
       forOwner(actor:WorkspaceActor){
         assertOwner(actor);
         return Object.freeze({workspace:personal,settings,
+          readSettingsRevision:()=>{assertOwner(actor);return repository.readRevision();},
           profiles:profiles?()=>{assertOwner(actor);return profiles;}:undefined,
           readThinking:(sessionId:string,replies:Parameters<typeof abc.readThinking>[2])=>{
             assertOwner(actor);return abc.readThinking(actor,{workspaceId:personal.id,sessionId},replies);
