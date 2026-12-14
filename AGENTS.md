@@ -6,6 +6,11 @@
 
 Before writing feature code, record the [Foundry stage brief and first native proof](docs/architecture/FOUNDRY-STAGE-GATE.md). The same gate governs future stages and revisions, with independent verification before closure.
 
+## Current recovery direction · R0
+
+- Read [R0 — Foundation Consolidation](docs/stages/R0-foundation-consolidation.md) before any new feature or upstream integration work. Preserve Stages 00–03 and experimental Stage 04 evidence. The first task is read-only R01 reconciliation; owner review precedes source recovery and merging. The in-app self-development Builder is deferred from the standard product. External extension development still uses the repo-local Tori skill and VICT Foundry.
+- Follow the R0 source-before-packages, upstream-first, one coordinated release, cumulative verification and closure-before-progression rules. No permanent Tori-side VICT dist patches, missing-source package pins, blind merges, force pushes or stage advancement with an unresolved required upstream dependency. Do not change the owner workspace or deploy from this recovery plan.
+
 ## Architecture rules
 
 - Build this fresh application in `radz2291/VICT-TORI-Agent`. The retired TORI platform carries no implementation, data or compatibility obligations. Its comparisons in the retained audit are historical.

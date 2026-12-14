@@ -1,6 +1,8 @@
 # Tori master specification
 
-**7 December 2026 · Version 1.3 · Stage 01 architectural amendment**
+**14 December 2026 · Version 1.4 · R0 consolidation amendment for review**
+
+**Current direction:** Preserve Stages 00–03. Defer the in-app self-development Builder as experimental; develop extensions externally using VICT Foundry and the repo-owned Tori extension-builder skill. [R0 — Foundation Consolidation](../stages/R0-foundation-consolidation.md) is the next planned stage before new capabilities. This amendment preserves the historical design and evidence, supersedes the old internal-Builder delivery obligation, and does not authorize new implementation or release. See [STATE.md](../../STATE.md) for authority.
 
 Tori starts as one private workspace where you can talk to an agent and choose which model it uses. Conversation is the first workspace surface. Other surfaces can use the same sessions, permissions, runs and artifacts. Tori grows when you choose to give it a new capability. You can see the proposed change, try it in a preview, approve the exact version you tested, and remove it later. The first development cycle builds and proves that path. The future scenarios test how far it reaches.
 
@@ -8,7 +10,7 @@ Tori starts as one private workspace where you can talk to an agent and choose w
 
 Start with [the first experience](#1-what-using-tori-feels-like), [how Tori changes itself](#7-how-tori-changes-itself) and [the stage gates](#10-development-roadmap-and-stage-gates). The [framework amendments](#8-vict-amendments-and-limits), [limits and data integrity rules](#limits-and-data-integrity) and [scenario matrix](#9-extensibility-qualification-matrix) give the builder the proof obligations.
 
-All delivery stages and product revisions follow the [VICT Foundry stage gate](FOUNDRY-STAGE-GATE.md) before feature implementation and at closure. This is the development method from the start; Stage 04 separately implements Foundry as a Tori capability.
+All delivery stages and product revisions follow the [VICT Foundry stage gate](FOUNDRY-STAGE-GATE.md) before feature implementation and at closure. Foundry is the external development method. The earlier requirement to implement it as an in-app Stage 04 Builder is deferred. R0 reconciles source and package provenance before new development.
 
 ## Capacity and execution policy
 
@@ -233,6 +235,8 @@ The inbound and outbound grants and credentials are separate. The trusted host r
 
 ## 7. How Tori changes itself
 
+**Historical experimental design — deferred from the standard product under R0-D01.** The following preserves the original internal Builder design for reference. Its in-chat self-authoring and automatic candidate generation are no longer required for standard Tori. External development uses Foundry and the maintained Tori extension-builder skill; the existing governed install/approve/activate/disable/rollback and data-integrity boundaries in §4 remain normative. Do not implement or activate this historical Builder under R0.
+
 Tori's build extension uses VICT Foundry as its native authoring and verification path. Build and test in a disposable branch or source snapshot with a preview workspace and selected documentation or approved artifacts. The owner opens a normal Tori session and requests the change. A builder identity can propose, edit its candidate and request allowed checks. Its grant covers a specific proposal and build context. Release approval and selection use separate owner or narrowly delegated host identities that the builder cannot acquire.
 
 ```mermaid
@@ -346,6 +350,8 @@ Stage 05 can prove these with five small suites on the exact product build. Use 
 
 ## 10. Development roadmap and stage gates
 
+**R0 recovery takes precedence over the remaining historical delivery sequence.** Stages 00–03 retain their accepted scope. The original Stage 04–06 rows below preserve the historical programme; they are not authorization to continue it. See [R0 — Foundation Consolidation](../stages/R0-foundation-consolidation.md#6-roadmap-after-consolidation) for the proposed replacement direction (standard agent capabilities, everyday AI experiences, product maturity). Complete R0 and obtain owner approval of the revised stage specifications first. The Q01–Q21 scenarios remain architectural references, not a mandatory feature backlog.
+
 **Shared acceptance gate for Stages 01–06.** Each stage audits its active Tori, VICT and Mastra paths for inherited or introduced limits. Record applicable values and defaults, classification, enforcing layer, whether and how they are configurable, diagnostics and test evidence. A cap without a demonstrated source and purpose holds the affected requirement. Prove boundary success, honest refusal or continuation and the integrity of accepted content after persistence or replay. Reuse prior evidence only for the same dependency, configuration and path. [Limits and data integrity](#limits-and-data-integrity)
 
 Before beginning an authorized stage, complete its [Foundry brief and first qualifying path](FOUNDRY-STAGE-GATE.md#upcoming-stages-first-foundry-proof). The table below does not waive the common Foundry or product evidence gates.
@@ -365,6 +371,8 @@ Before beginning an authorized stage, complete its [Foundry brief and first qual
 **Evidence for each implementation gate** includes exact framework and Tori source revisions, lock or archive digests, the browser trace for the normal entry, sanitized receipt IDs for the observed actions, restarts or failure outcomes where required, and the explicit scope of any substitute. A separate reviewer uses the same exact candidate for the authority and recovery gates. Review stays visible to the owner through the walkthrough, with no need to read implementation code.
 
 ### First authorized implementation task after review
+
+**Historical Stage 01 handoff below.** The current proposed task is R01 read-only reconciliation per [R0 specification](../stages/R0-foundation-consolidation.md#7-first-handoff-to-the-agent). Follow STATE.md; do not restart an earlier stage or begin the old Stage 04.
 
 Start with the [Stage 01 handoff](../stages/01-minimal-core.md) on the exact CF03 baseline in section 2. Build the needed VICT changes in its repository, consume the exact packs in a fresh Tori app and qualify the native package path. Use deterministic fixtures to prove selection, concurrency and the approved reasoning projection before the live walkthroughs. A provider-access hold leaves the deterministic evidence intact and the live gates open.
 

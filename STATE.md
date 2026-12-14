@@ -1,6 +1,10 @@
 # Project state
 
-**10 December 2026 (MYT) · Stage 00 accepted · Stage 01 closed · Stage 02 closed for reviewed scope**
+**14 December 2026 (MYT) · Stages 00–03 accepted on main · experimental Stage 04 separate · R0 consolidation plan for review**
+
+The owner has redirected future development away from an in-app self-modifying Builder. The cumulative Stage 04 candidate is preserved on [codex/stage04-thinking-with-tools at 2e9af68](https://github.com/radz2291/VICT-TORI-Agent/tree/2e9af681a4792d5935ca05f6c7d954ec97735543); the latest candidate is not a blanket acceptance of every Stage 04 requirement. Tori main at the planning snapshot is 774cb6d450dc18925ce76427e289c49d07be0798. VICT main, CF03, unmerged upstream branches and retained local patches/archives require reconciliation.
+
+**Next work:** [R0 — Foundation Consolidation](docs/stages/R0-foundation-consolidation.md), starting with the read-only R01 inventory and plan. The specification commit does not authorize source edits, merge, publication, deployment, provider use or owner-data migration. Pause new Stage 04/05/06 feature work until R0 is qualified and the revised roadmap is separately authorized. The old Stage 04 statements and earlier next-action instructions below are historical; they do not override this direction. Preserve their acceptance and evidence scope.
 
 The accepted Stage 00 architecture and original six amendments are recorded in [PR #1](https://github.com/radz2291/VICT-TORI-Agent/pull/1) and the [Stage 00 closure record](docs/stages/00-architecture.md). The owner subsequently added a cross-stage rule for justified limits and full content. The [master specification](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity) and [D11](docs/architecture/DECISIONS.md#d11--justified-limits-and-full-content) record that rule.
 
