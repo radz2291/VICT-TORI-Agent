@@ -1,0 +1,206 @@
+diff --git a/docs/evidence/04-standard/local-branch-memory-primitives.md b/docs/evidence/04-standard/local-branch-memory-primitives.md
+new file mode 100644
+index 0000000..a62505b
+--- /dev/null
++++ b/docs/evidence/04-standard/local-branch-memory-primitives.md
+@@ -0,0 +1,7 @@
++# Stage 04F: native local-branch observation and recall qualification
++
++- Canonical base: VICT source `9c8e164f36052644c526a9f63810e8bacd1e35f4`. Independently built/typechecked on installed Stage 04 projection `d74957360bbae63a1b2586be11449060119b3003`, exact Mastra Core `1.88.0-alpha.10`, LibSQL `1.34.0-alpha.5.r0.2`, Memory `1.43.0-alpha.7.r0.4`; no package replacement. VICT main `69fe05b84f03ceeb038df54e47dc30ebb43ecee2` already has `MastraMemoryService.observe`, `reflect`, and `createSourceRecallCapability`, but its constructor at `native-memory.ts:342` still rejects local LibSQL. These deltas do not weaken the hosted or ordinary shared-chat guards.
++- `local-observation-stage.ts` runs actual pinned native Observation/Reflection in the existing **disposable native scratch** MemoryLibSQL, using explicit authorized public text projected to disjoint IDs. No raw source rows, message markers, or working-memory writes touch authoritative history. Both roles have exact independently pinned models with no router/default fallback. Each stage revalidates scope, source revision, exact role/route/model/credential revisions, owner consent and cancellation. The native threshold may skip without dispatch. The mandatory trusted ports reserve the operation under the exact fence before egress and atomically compare the fence and commit derived text/receipt after all stages. A stale failed reservation is not silently retried. The tests implement those ports with conditional single-statement SQLite writes, on fictional in-memory rows.
++- `local-source-recall.ts` uses native LibSQLVector to rank candidates, but index text is never authoritative. Scope, embedding identity and deterministic candidate ID are rechecked; exact-source lookup must reauthorize the current published revision. Only authoritative text and provenance leave the read. Absent/stale consent or source fence, wrong/revoked role, malformed embedding, foreign scope or revoked lookup fail closed. A separately configured, exact embedding callback and index are required.
++- Reproduce: `node_modules/.bin/tsc -p packages/mastra/tsconfig.json` then `node --disable-warning=ExperimentalWarning --test packages/mastra/test/local-observation-stage.proof.mts packages/mastra/test/local-source-recall.proof.mts`: **4/4**. Positive observation/reflection order and returned native summary; original immutable projection unchanged, no actual source IDs in role prompts, wrong owner/workspace/agent/branch/resource/model denied, duplicate operation does not redispatch, revocation before Reflector, final conditional publication fencing, malformed/wrong embedder denied before query, stale/unpublished sources denied even when indexed, and native index reopen, all fictional. A synthetic native fault expectedly logs only the stable diagnostic in role failure cases. No actual provider traffic.
++- These are internal **package-source primitives**, not a new public export, ordinary Tori worker/tool/Settings, production governor, indexing job, hosted migration, or native feature toggle. Keep the ordinary app default off. The trusted host still must supply real exact provider/credential resolution, source authority and a durable atomic reserve/publish transaction with VICT authorization and an auditable receipt, persistent approved rollover/checkpoint lifecycle and cleanup (no replay of a pending unknown effect), and an independently governed read/index lifecycle. Publication tests do not qualify those production app ports, and an already-dispatched authorized provider call cannot be undone on subsequent revocation.
+diff --git a/packages/mastra/src/local-source-recall.ts b/packages/mastra/src/local-source-recall.ts
+new file mode 100644
+index 0000000..979c159
+--- /dev/null
++++ b/packages/mastra/src/local-source-recall.ts
+@@ -0,0 +1,101 @@
++import { createHash } from 'node:crypto';
++import { LibSQLVector } from '@mastra/libsql';
++import type { LocalObservationScope } from './local-observation-stage.js';
++
++export type LocalRecallEmbeddingPin = Readonly<{
++  role: 'embedding'; connectionId: string; routeId: string; providerId: string;
++  modelId: string; credentialRevision: string; routeRevision: string; dimension: number;
++}>;
++export type LocalRecallAuthority = Readonly<{
++  scope: LocalObservationScope;
++  consent: 'explicit-owner-opt-in';
++  consentRevision: string;
++  sourceRevision: string;
++  embedding: LocalRecallEmbeddingPin;
++}>;
++type Row = Readonly<{ scope: LocalObservationScope; id: string; revision: string; text: string }>;
++export type LocalSourceRecallPorts = Readonly<{
++  readAuthority(scope: LocalObservationScope): Promise<LocalRecallAuthority | undefined>;
++  resolveExactEmbedding(pin: LocalRecallEmbeddingPin): Promise<Readonly<{
++    pin: LocalRecallEmbeddingPin;
++    embed(text: string, signal: AbortSignal): Promise<unknown>;
++  }> | undefined>;
++  /** Read one currently authorized, published source. Do not return raw history or index metadata. */
++  readPublishedSource(scope: LocalObservationScope, sourceId: string): Promise<Row | undefined>;
++}>;
++
++const scopeKeys = ['ownerId','workspaceId','agentId','branchId','resourceId'] as const;
++const pinKeys = ['role','connectionId','routeId','providerId','modelId','credentialRevision','routeRevision','dimension'] as const;
++const named = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value === value.trim();
++const available = (): never => { throw new Error('VICT_LOCAL_SOURCE_RECALL_UNAVAILABLE'); };
++const fields = (scope: LocalObservationScope) => scopeKeys.map(key=>scope[key]);
++const pinFields = (pin: LocalRecallEmbeddingPin) => pinKeys.map(key=>pin[key]);
++const scopeMatches = (lhs: LocalObservationScope, rhs: LocalObservationScope) => scopeKeys.every(key=>lhs[key]===rhs[key]);
++const embeddingMatches = (lhs: LocalRecallEmbeddingPin, rhs: LocalRecallEmbeddingPin) => pinKeys.every(key=>lhs[key]===rhs[key]);
++const hex = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
++
++export function localSourceRecallIndexIdentity(scope: LocalObservationScope, pin: LocalRecallEmbeddingPin, sourceId: string, revision: string) {
++  const embeddingIdentity = hex(pinFields(pin));
++  const metadata = { ownerId: scope.ownerId, workspaceId: scope.workspaceId, agentId: scope.agentId,
++    branchId: scope.branchId, resourceId: scope.resourceId, kind: 'published-source', embeddingIdentity, sourceId, sourceRevision: revision };
++  return Object.freeze({ id: 'vict-local-source-'+hex([fields(scope),embeddingIdentity,sourceId,revision]), metadata:Object.freeze(metadata) });
++}
++
++/** Explicit source-verified read over the native vector index, not automatic chat augmentation. */
++export async function queryLocalPublishedSources(vector: LibSQLVector, ports: LocalSourceRecallPorts, input: Readonly<{
++  scope: LocalObservationScope; indexName: string; query: string; topK: number; minScore: number; signal: AbortSignal;
++}>): Promise<readonly Readonly<{ id: string; revision: string; text: string; score: number }>[]> {
++  if (!(vector instanceof LibSQLVector) || !scopeKeys.every(k=>named(input.scope?.[k])) ||
++      !named(input.indexName) || typeof input.query !== 'string' || !input.query.trim() ||
++      !Number.isSafeInteger(input.topK) || input.topK < 1 || !Number.isFinite(input.minScore)) return available();
++  const scope = Object.freeze({ ownerId:input.scope.ownerId,workspaceId:input.scope.workspaceId,agentId:input.scope.agentId,
++    branchId:input.scope.branchId,resourceId:input.scope.resourceId });
++  const { indexName, query, topK, minScore, signal } = input;
++  async function read(): Promise<LocalRecallAuthority> {
++    if (signal.aborted) return available();
++    const value=await ports.readAuthority(scope), pin=value?.embedding;
++    if (signal.aborted || !value || value.consent!=='explicit-owner-opt-in' || !scopeMatches(scope,value.scope) ||
++        !named(value.consentRevision) || !named(value.sourceRevision) || !pin || pin.role!=='embedding' ||
++        pinKeys.some(k=>k!=='dimension'&&!named(pin[k])) || !Number.isSafeInteger(pin.dimension) || pin.dimension<1) return available();
++    return Object.freeze({scope,consent:value.consent,consentRevision:value.consentRevision,sourceRevision:value.sourceRevision,
++      embedding:Object.freeze({ role:pin.role,connectionId:pin.connectionId,routeId:pin.routeId,providerId:pin.providerId,
++        modelId:pin.modelId,credentialRevision:pin.credentialRevision,routeRevision:pin.routeRevision,dimension:pin.dimension })});
++  }
++
++  try{
++    const expected = await read(), pin=expected.embedding;
++    async function assertCurrent(){
++      const now=await read();
++      if(now.consentRevision!==expected.consentRevision || now.sourceRevision!==expected.sourceRevision ||
++        !embeddingMatches(pin,now.embedding)) available();
++    }
++    const embedder=await ports.resolveExactEmbedding(pin);
++    await assertCurrent();
++    if(!embedder || !embeddingMatches(pin,embedder.pin) || typeof embedder.embed!=='function') return available();
++    const result=await embedder.embed(query, signal);
++    await assertCurrent();
++    if(!Array.isArray(result) || result.length!==pin.dimension ||
++        Array.from(result).some(v=>typeof v!=='number'||!Number.isFinite(v)) ||
++        !result.some(v=>v!==0)) return available();
++    const {sourceId:_ignore,sourceRevision:_ignoreRevision,...filter}=localSourceRecallIndexIdentity(scope,pin,'-','-').metadata;
++    const rows=await vector.query({indexName,queryVector:[...result],topK,minScore,filter});
++    await assertCurrent();
++
++    const hits: Readonly<{id:string;revision:string;text:string;score:number}>[]=[];
++    const seen=new Set<string>();
++    for (const row of rows) {
++      const m=row.metadata;
++      if(!m || m.kind!==filter.kind || m.embeddingIdentity!==filter.embeddingIdentity ||
++         !scopeKeys.every(key=>m[key]===scope[key]) || !named(m.sourceId) || !named(m.sourceRevision) ||
++         seen.has(m.sourceId) || !Number.isFinite(row.score) || row.score<minScore ||
++         row.id!==localSourceRecallIndexIdentity(scope,pin,m.sourceId,m.sourceRevision).id) continue;
++      await assertCurrent();
++      const src=await ports.readPublishedSource(scope,m.sourceId);
++      if(!src || !scopeMatches(scope,src.scope) || src.id!==m.sourceId || src.revision!==m.sourceRevision || typeof src.text!=='string') continue;
++      seen.add(src.id);
++      hits.push(Object.freeze({ id:src.id,revision:src.revision,text:src.text,score:row.score }));
++    }
++    await assertCurrent();
++    return Object.freeze(hits);
++  } catch { return available(); }
++}
+diff --git a/packages/mastra/test/local-source-recall.proof.mts b/packages/mastra/test/local-source-recall.proof.mts
+new file mode 100644
+index 0000000..536f792
+--- /dev/null
++++ b/packages/mastra/test/local-source-recall.proof.mts
+@@ -0,0 +1,80 @@
++import assert from 'node:assert/strict';
++import { mkdtemp, realpath, rm } from 'node:fs/promises';
++import { join } from 'node:path';
++import { tmpdir } from 'node:os';
++import { pathToFileURL } from 'node:url';
++import { test } from 'node:test';
++import { LibSQLVector } from '@mastra/libsql';
++import {
++  queryLocalPublishedSources, localSourceRecallIndexIdentity, type LocalRecallAuthority, type LocalSourceRecallPorts,
++} from '../dist/local-source-recall.js';
++
++const scope={ownerId:'fixture-owner',workspaceId:'fixture-space',agentId:'fixture-agent',branchId:'fixture-branch',resourceId:'fixture-resource'};
++const alternate={...scope,branchId:'alternate-branch',resourceId:'alternate-resource'};
++const embedding={role:'embedding' as const,connectionId:'fictional-exact-embedding',routeId:'fictional-route',providerId:'fixture',
++  modelId:'fictional-embed-v1',credentialRevision:'cred-1',routeRevision:'route-1',dimension:3};
++const authority:LocalRecallAuthority={scope,consent:'explicit-owner-opt-in',consentRevision:'consent-1',sourceRevision:'published-1',embedding};
++const source={scope,id:'permitted-source',revision:'v1',text:'Fictional published cobalt note.'};
++
++test('native local ranking releases only revalidated published source text and provenance, across reopen',async t=>{
++  const directory=await mkdtemp(join(await realpath(tmpdir()),'vict-recall-stage-'));
++  let index:LibSQLVector|undefined;
++  let fetches=0;
++  t.mock.method(globalThis,'fetch',async()=>{fetches++;throw Error('No network');});
++  const open=()=> index=new LibSQLVector({id:'fictional-recall',url:pathToFileURL(join(directory,'index.sqlite')).href});
++  const calls:{connection:string;revision:string}[]=[];
++  let selected:LocalRecallAuthority|undefined=authority;
++  let published:typeof source|undefined=source;
++  let mode:'normal'|'malformed'|'wrong-binding'|'revoke-while-reading'='normal';
++  const ports:LocalSourceRecallPorts={
++    async readAuthority(){return selected;},
++    async resolveExactEmbedding(pin){return {pin:mode==='wrong-binding'?{...pin,modelId:'different'}:pin,async embed(){
++      calls.push({connection:pin.connectionId,revision:pin.credentialRevision});
++      return mode==='malformed'?[1,0]:[1,0,0];
++    }};},
++    async readPublishedSource(_scope,id){
++      if(mode==='revoke-while-reading')selected=undefined;
++      return published?.id===id?published:undefined;
++    },
++  };
++  const run=(current=scope)=>queryLocalPublishedSources(index!,ports,{scope:current,indexName:'fixture_index',
++    query:'Recall the fictional cobalt note',topK:6,minScore:0.9,signal:new AbortController().signal});
++  try {
++    open();
++    await index!.createIndex({indexName:'fixture_index',dimension:3,metric:'cosine'});
++    const rows=[
++      localSourceRecallIndexIdentity(scope,embedding,source.id,source.revision),
++      localSourceRecallIndexIdentity(alternate,embedding,'private-alternate','v1'),
++      localSourceRecallIndexIdentity(scope,embedding,'unpublished','v1'),
++      localSourceRecallIndexIdentity(scope,{...embedding,credentialRevision:'old'},source.id,source.revision),
++    ];
++    await index!.upsert({indexName:'fixture_index',ids:rows.map(r=>r.id),metadata:rows.map(r=>({...r.metadata,text:'must-not-return-index-copy'})),
++      vectors:rows.map(()=>[1,0,0])});
++    const expect=[{ id:source.id,revision:'v1',text:source.text,score:1 }];
++    assert.deepEqual(await run(),expect);
++    assert.deepEqual(calls,[{connection:'fictional-exact-embedding',revision:'cred-1'}]);
++    const beforeDenied=calls.length;
++    for(const key of ['ownerId','workspaceId','agentId','branchId','resourceId'] as const)
++      await assert.rejects(run({...scope,[key]:'foreign'}),/VICT_LOCAL_SOURCE_RECALL_UNAVAILABLE/);
++    selected=undefined;
++    await assert.rejects(run(),/VICT_LOCAL_SOURCE_RECALL_UNAVAILABLE/);
++    selected=authority;mode='wrong-binding';
++    await assert.rejects(run(),/VICT_LOCAL_SOURCE_RECALL_UNAVAILABLE/);
++    assert.equal(calls.length,beforeDenied);
++    mode='malformed';
++    let queried=0;const query=index!.query.bind(index);
++    t.mock.method(index!,'query',async args=>{queried++;return query(args);});
++    await assert.rejects(run(),/VICT_LOCAL_SOURCE_RECALL_UNAVAILABLE/);
++    assert.equal(queried,0);
++    mode='normal';
++
++    await index!.close();index=undefined;open();
++    assert.deepEqual(await run(),expect);
++    published={...source,revision:'v2',text:'New revision not indexed.'};
++    assert.deepEqual(await run(),[]);
++    published=undefined;assert.deepEqual(await run(),[]);
++    published=source;mode='revoke-while-reading';
++    await assert.rejects(run(),/VICT_LOCAL_SOURCE_RECALL_UNAVAILABLE/);
++    assert.equal(fetches,0);
++  } finally { await index?.close();await rm(directory,{recursive:true,force:true}); }
++});

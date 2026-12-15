@@ -1,0 +1,147 @@
+diff --git a/packages/mastra/test/local-derived-erasure.proof.mts b/packages/mastra/test/local-derived-erasure.proof.mts
+new file mode 100644
+index 0000000..bebea56
+--- /dev/null
++++ b/packages/mastra/test/local-derived-erasure.proof.mts
+@@ -0,0 +1,141 @@
++import assert from 'node:assert/strict';
++import {createHash} from 'node:crypto';
++import {mkdtemp, realpath, rm} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {pathToFileURL} from 'node:url';
++import {test} from 'node:test';
++import {LibSQLStore,LibSQLVector,MemoryLibSQL} from '@mastra/libsql';
++import {
++  localSourceRecallIndexIdentity,queryLocalPublishedSources,type LocalRecallAuthority,type LocalSourceRecallPorts,
++} from '../src/local-source-recall.ts';
++
++const stamp=new Date('2026-12-15T00:00:00Z');
++const scope={ownerId:'fictional-owner',workspaceId:'fictional-workspace',agentId:'fictional-agent',
++  branchId:'visible-branch',resourceId:'shared-fictional-resource'};
++const sibling={...scope,branchId:'independent-sibling'};
++const otherResource={...scope,resourceId:'other-fictional-resource'};
++const embedding={role:'embedding' as const,connectionId:'fictional-embeddings',routeId:'pinned-route',
++  providerId:'offline-fixture',modelId:'fixture-vector',credentialRevision:'1',routeRevision:'1',dimension:3};
++const source=(s:typeof scope,id:string,revision:string,text:string)=>Object.freeze({scope:Object.freeze({...s}),id,revision,text});
++const selected=source(scope,'source-a','1','PERMITTED_SUMMARY');
++const nextRevision=source(scope,'source-a','2','NEW_REVISION');
++const sameBranch=source(scope,'source-b','1','NEIGHBOR_SUMMARY');
++const otherBranch=source(sibling,'source-a','1','SIBLING_SUMMARY');
++const foreign=source(otherResource,'source-a','1','OTHER_RESOURCE_SUMMARY');
++type Source=typeof selected;
++const derived=(s:Source)=>{
++  const idx=localSourceRecallIndexIdentity(s.scope,embedding,s.id,s.revision);
++  // Native thread lookup keys omit resourceId for thread-scoped OM. Never
++  // pass a browser raw thread ID or rely on the provider as an owner fence.
++  const tag=createHash('sha256').update(JSON.stringify(['vict-local-derived@1',s.scope.ownerId,
++    s.scope.workspaceId,s.scope.agentId,s.scope.branchId,s.scope.resourceId,s.id,s.revision])).digest('hex');
++  return {thread:'fixture-derived-'+tag,resource:'fixture-derived-resource-'+tag,idx};
++};
++const key=(s:Source)=>derived(s).idx.id;
++const sameScope=(a:typeof scope,b:typeof scope)=>Object.keys(scope).every(k=>a[k as keyof typeof scope]===b[k as keyof typeof scope]);
++const indexName='fictional_derived_sources';
++const originalThread='original-fictional-visible-branch';
++
++test('authorized native clear + vector delete erase only one exact derived source revision; stale recall denied across cold reopen', async t=>{
++  t.mock.method(globalThis,'fetch',()=>{throw Error('fixture must not perform network I/O');});
++  const root=await mkdtemp(join(await realpath(tmpdir()),'vict-derived-erasure-'));
++  const nativeURL=pathToFileURL(join(root,'memory.sqlite')).href;
++  const vectorURL=pathToFileURL(join(root,'vectors.sqlite')).href;
++  let store:LibSQLStore|undefined, vector:LibSQLVector|undefined;
++  let native!:MemoryLibSQL;
++  const open=async()=>{
++    store=new LibSQLStore({id:'fictional-observation-store',url:nativeURL});
++    await store.init();
++    const memory=await store.getStore('memory');
++    assert.ok(memory instanceof MemoryLibSQL);
++    native=memory;
++    vector=new LibSQLVector({id:'fictional-vector-store',url:vectorURL});
++  };
++  const close=async()=>{
++    await vector?.close();vector=undefined;
++    await store?.close();store=undefined;
++  };
++  // Test-only receipt/access oracle; the actual stores and retrieval are native.
++  // This fixture does not implement the withheld production authority transaction.
++  const permitted=new Map<string,Source>();
++  let approved=selected;
++  const stampViaNativeStorage=async(s:Source)=>{
++    const slot=derived(s);
++    const row=await native.initializeObservationalMemory({threadId:slot.thread,resourceId:slot.resource,scope:'thread',config:{}});
++    await native.updateActiveObservations({id:row.id,observations:s.text+' initial',tokenCount:3,lastObservedAt:stamp});
++    const current=await native.getObservationalMemory(slot.thread,slot.resource);
++    assert.ok(current);
++    const rollover=await native.createReflectionGeneration({currentRecord:current,reflection:s.text,tokenCount:2,newRecordId:'roll-'+slot.idx.id});
++    assert.equal(rollover.activeObservations,s.text);
++    assert.notEqual(rollover.id,row.id);
++    const history=await native.getObservationalMemoryHistory(slot.thread,slot.resource,10);
++    assert.ok(history.some(r=>r.id===row.id),'prior native generation exists before clear');
++    await vector!.upsert({indexName,ids:[slot.idx.id],metadata:[slot.idx.metadata],vectors:[[1,0,0]]});
++    permitted.set(slot.idx.id,s);
++  };
++  const authority:LocalRecallAuthority={scope,embedding,consent:'explicit-owner-opt-in',consentRevision:'1',sourceRevision:'projection-fence-1'};
++  const ports:LocalSourceRecallPorts={
++    async readAuthority(current){return sameScope(current,scope)?authority:undefined;},
++    async resolveExactEmbedding(pin){return {pin,async embed(){return [1,0,0];}};},
++    async readPublishedSource(current,id){return [...permitted.values()].filter(s=>sameScope(s.scope,current)&&s.id===id).at(0);},
++  };
++  const recall=()=>queryLocalPublishedSources(vector!,ports,{scope,indexName,query:'fictional summary',topK:10,minScore:0.9,signal:new AbortController().signal});
++  const allVectors=async()=> (await vector!.query({indexName,queryVector:[1,0,0],topK:20})).map(r=>r.id).sort();
++  const validate=(request:Source)=>{
++    const exact=key(request);
++    if(exact!==key(approved)||permitted.get(exact)!==approved)throw Error('FIXTURE_ERASURE_DENIED');
++    return derived(approved);
++  };
++  try{
++    await open();
++    await native.saveThread({thread:{id:originalThread,resourceId:scope.resourceId,title:'Original',createdAt:stamp,updatedAt:stamp,metadata:{}}});
++    await native.saveMessages({messages:[{id:'original-public-message',threadId:originalThread,resourceId:scope.resourceId,
++      createdAt:stamp,role:'user',type:'v2',content:{format:2,parts:[{type:'text',text:'ORIGINAL_PUBLIC_HISTORY'}]}}]});
++    await vector!.createIndex({indexName,dimension:3,metric:'cosine'});
++    for(const entry of [selected,nextRevision,sameBranch,otherBranch,foreign])await stampViaNativeStorage(entry);
++    const selectedSlot=derived(selected);
++    // Native guardrail test: the raw native thread-key read can return a record
++    // even with the wrong resource. Do not exercise a mismatched native clear.
++    const misleading=await native.getObservationalMemory(selectedSlot.thread,'not-the-derived-resource');
++    assert.equal(misleading?.resourceId,selectedSlot.resource);
++    assert.notEqual(misleading?.resourceId,'not-the-derived-resource');
++    assert.ok((await recall()).some(r=>r.text===selected.text));
++    assert.equal((await allVectors()).length,5);
++    for(const denied of [otherBranch,foreign,nextRevision,{...selected,scope:{...scope,ownerId:'other-owner'}}])
++      assert.throws(()=>validate(denied),/FIXTURE_ERASURE_DENIED/);
++    const target=validate(selected);
++    assert.ok(permitted.delete(key(selected))); // Withdraw discoverability first.
++    assert.equal((await allVectors()).length,5,'stale native vector still exists before erasure');
++    assert.ok(!(await recall()).some(r=>r.text===selected.text),'published-source check withholds stale native hit');
++    assert.throws(()=>validate(selected),/FIXTURE_ERASURE_DENIED/,'withdrawn receipt cannot reserve twice');
++    const erase=async()=> {
++      await native.clearObservationalMemory(target.thread,target.resource);
++      await vector!.deleteVector({indexName,id:target.idx.id});
++    };
++    await erase();
++    const verify=async()=>{
++      assert.equal(await native.getObservationalMemory(target.thread,target.resource),null);
++      assert.deepEqual(await native.getObservationalMemoryHistory(target.thread,target.resource,10),[]);
++      assert.deepEqual(await allVectors(),[nextRevision,sameBranch,otherBranch,foreign].map(key).sort());
++      for(const entry of [nextRevision,sameBranch,otherBranch,foreign]){
++        const slot=derived(entry);
++        assert.equal((await native.getObservationalMemory(slot.thread,slot.resource))?.activeObservations,entry.text);
++      }
++      assert.deepEqual((await recall()).map(r=>r.text).sort(),[nextRevision.text,sameBranch.text].sort());
++      assert.equal((await native.getThreadById({threadId:originalThread,resourceId:scope.resourceId}))?.id,originalThread);
++      const {messages}=await native.listMessages({threadId:originalThread,resourceId:scope.resourceId,perPage:false});
++      assert.equal(messages.length,1);
++      assert.equal(messages[0]?.id,'original-public-message');
++      assert.match(JSON.stringify(messages[0]?.content),/ORIGINAL_PUBLIC_HISTORY/);
++    };
++    await verify();
++    await close();await open();
++    await verify();
++    // Repeat only the already-authorized physical cleanup, not source or infer.
++    await erase();
++    await verify();
++    approved=nextRevision;
++    assert.doesNotThrow(()=>validate(nextRevision),'independent preserved revision remains separately addressable');
++  }finally{await close();await rm(root,{recursive:true,force:true});}
++});

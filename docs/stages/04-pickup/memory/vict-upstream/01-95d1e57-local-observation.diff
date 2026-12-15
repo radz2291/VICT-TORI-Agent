@@ -1,0 +1,307 @@
+diff --git a/packages/mastra/src/local-observation-stage.ts b/packages/mastra/src/local-observation-stage.ts
+new file mode 100644
+index 0000000..90d4841
+--- /dev/null
++++ b/packages/mastra/src/local-observation-stage.ts
+@@ -0,0 +1,197 @@
++import { createHash, randomUUID } from 'node:crypto';
++import type { MastraDBMessage } from '@mastra/core/agent/message-list';
++import { MemoryLibSQL } from '@mastra/libsql';
++import { ObservationalMemory } from '@mastra/memory/processors';
++import { NativeScratchSqlite } from './native-scratch-sqlite.js';
++
++export type LocalObservationScope = Readonly<{
++  ownerId: string; workspaceId: string; agentId: string; branchId: string; resourceId: string;
++}>;
++type Role = 'observer' | 'reflector';
++export type LocalObservationRolePin = Readonly<{
++  role: Role; connectionId: string; routeId: string; providerId: string;
++  modelId: string; credentialRevision: string; routeRevision: string;
++}>;
++export type LocalObservationAuthority = Readonly<{
++  scope: LocalObservationScope;
++  consent: 'explicit-owner-opt-in';
++  consentRevision: string;
++  sourceRevision: string;
++  observer: LocalObservationRolePin;
++  reflector: LocalObservationRolePin;
++}>;
++type PublicSource = Readonly<{
++  scope: LocalObservationScope;
++  revision: string;
++  messages: readonly Readonly<{ id: string; role: 'user' | 'assistant'; timeMs: number; text: string }>[];
++}>;
++type Proposal = Readonly<{ observed: boolean; reflected: boolean; summary: string }>;
++type Roles = Readonly<{ observationTokens: number; reflectionTokens: number }>;
++type ModelPort = Readonly<{ pin: LocalObservationRolePin; model: unknown }>;
++export type LocalObservationPorts = Readonly<{
++  /** Resolve authoritative exact scope only. Never infer approval from a workspace default. */
++  readAuthority(scope: LocalObservationScope): Promise<LocalObservationAuthority | undefined>;
++  /** Return the immutable authorized public projection, not Mastra's raw chat history. */
++  readPublicSource(scope: LocalObservationScope): Promise<PublicSource | undefined>;
++  resolveExactModel(pin: LocalObservationRolePin): Promise<ModelPort | undefined>;
++  /** Atomically reserve this operation on the current durable authority, before model egress. */
++  reserveIfCurrent(expected: LocalObservationAuthority, operationId: string): Promise<boolean>;
++  /**
++   * Must atomically compare the entire expected fence against current durable authority
++   * and commit the derived value + one idempotent operation receipt. Never implement
++   * this port as a read followed by an unconditional write. The stage owns no storage
++   * authority and does not claim this application-owned guarantee on its own.
++   */
++  publishIfCurrent(expected: LocalObservationAuthority, operationId: string, value: Proposal): Promise<boolean>;
++}>;
++
++const scopeKeys = ['ownerId', 'workspaceId', 'agentId', 'branchId', 'resourceId'] as const;
++const roleKeys = ['role', 'connectionId', 'routeId', 'providerId', 'modelId', 'credentialRevision', 'routeRevision'] as const;
++const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v === v.trim();
++const refuse = (): never => { throw new Error('VICT_LOCAL_OBSERVATION_UNAVAILABLE'); };
++const sameScope = (a: LocalObservationScope, b: LocalObservationScope) => scopeKeys.every(k => a[k] === b[k]);
++const sameRole = (a: LocalObservationRolePin, b: LocalObservationRolePin) => roleKeys.every(k => a[k] === b[k]);
++const digest = (...values: string[]) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
++
++function freezeRole(role: Role, pin: LocalObservationRolePin): LocalObservationRolePin {
++  if (!pin || pin.role !== role || !roleKeys.every(k => text(pin[k]))) return refuse();
++  const { connectionId, routeId, providerId, modelId, credentialRevision, routeRevision } = pin;
++  return Object.freeze({ role, connectionId, routeId, providerId, modelId, credentialRevision, routeRevision });
++}
++
++/** Explicit observe/reflect stage primitive. Not automatically invoked by chats or tools. */
++export async function observeProjectedLocalBranch(
++  ports: LocalObservationPorts,
++  input: Readonly<{ scope: LocalObservationScope; operationId: string; limits: Roles; signal: AbortSignal }>,
++): Promise<Readonly<{ observerDispatched: boolean; reflectorDispatched: boolean; published: boolean }>> {
++  if (!input.scope || !scopeKeys.every(k => text(input.scope[k])) || !text(input.operationId) ||
++      ![input.limits.observationTokens, input.limits.reflectionTokens].every(n => Number.isSafeInteger(n) && n > 0)) return refuse();
++  const { ownerId, workspaceId, agentId, branchId, resourceId } = input.scope;
++  const scope = Object.freeze({ ownerId, workspaceId, agentId, branchId, resourceId });
++  const operationId = input.operationId;
++  const limits = { ...input.limits };
++  const checkAbort = () => { if (input.signal.aborted) refuse(); };
++  async function current(): Promise<LocalObservationAuthority> {
++    checkAbort();
++    const value = await ports.readAuthority(scope);
++    checkAbort();
++    if (!value || value.consent !== 'explicit-owner-opt-in' || !sameScope(scope, value.scope) ||
++        !text(value.consentRevision) || !text(value.sourceRevision)) return refuse();
++    return Object.freeze({
++      scope, consent: value.consent, consentRevision: value.consentRevision, sourceRevision: value.sourceRevision,
++      observer: freezeRole('observer', value.observer), reflector: freezeRole('reflector', value.reflector),
++    });
++  }
++  const admitted = await current();
++  async function assertCurrent() {
++    const now = await current();
++    if (now.consentRevision !== admitted.consentRevision || now.sourceRevision !== admitted.sourceRevision ||
++        !sameRole(now.observer, admitted.observer) || !sameRole(now.reflector, admitted.reflector)) refuse();
++  }
++
++  const source = await ports.readPublicSource(scope);
++  if (!source || !sameScope(scope, source.scope) || source.revision !== admitted.sourceRevision ||
++      !Array.isArray(source.messages)) return refuse();
++  // Only copy explicit public text fields. Don't spread raw source rows or reuse their IDs.
++  const salt = randomUUID();
++  const threadId = 'vict-aux-thread-' + digest(salt, workspaceId, ownerId, agentId, branchId);
++  const projectedResource = 'vict-aux-resource-' + digest(salt, resourceId, branchId);
++  const ids = new Set<string>();
++  const messages: MastraDBMessage[] = source.messages.map(row => {
++    if (!row || !text(row.id) || ids.has(row.id) || (row.role !== 'user' && row.role !== 'assistant') ||
++        typeof row.text !== 'string' || !Number.isSafeInteger(row.timeMs) || Math.abs(row.timeMs) > 8.64e15) return refuse();
++    ids.add(row.id);
++    return { id: 'vict-aux-msg-' + digest(salt, threadId, row.id), threadId, resourceId: projectedResource,
++      createdAt: new Date(row.timeMs), role: row.role, content: { format: 2, parts: [{ type: 'text', text: row.text }] } };
++  });
++  await assertCurrent();
++  const dispatched = { observer: false, reflector: false };
++  function facade(role: Role) {
++    const pin = admitted[role];
++    async function call(key: 'doGenerate' | 'doStream', options: unknown) {
++      if (dispatched[role]) return refuse();
++      await assertCurrent();
++      const selected = await ports.resolveExactModel(pin);
++      await assertCurrent();
++      if (!selected || !sameRole(pin, selected.pin) || !selected.model || typeof selected.model !== 'object') return refuse();
++      const model = selected.model as { specificationVersion?: string; provider?: string; modelId?: string;
++        doGenerate?: (options: unknown) => Promise<unknown>; doStream?: (options: unknown) => Promise<unknown> };
++      const invoke = model[key];
++      if (model.specificationVersion !== 'v2' || model.provider !== pin.providerId ||
++          model.modelId !== pin.modelId || typeof invoke !== 'function') return refuse();
++      checkAbort();
++      dispatched[role] = true;
++      try {
++        const result = await invoke.call(model, { ...(options as Record<string, unknown>), abortSignal: input.signal });
++        if (key === 'doStream' && result && typeof result === 'object' &&
++            'stream' in result && result.stream instanceof ReadableStream) {
++          const reader = result.stream.getReader();
++          const stream = new ReadableStream({
++            async pull(controller) {
++              try {
++                const next = await reader.read();
++                if (next.done) controller.close();
++                else if (next.value?.type === 'error') {
++                  await reader.cancel().catch(() => undefined);
++                  controller.error(new Error('VICT_LOCAL_OBSERVATION_UNAVAILABLE'));
++                } else controller.enqueue(next.value);
++              } catch {
++                controller.error(new Error('VICT_LOCAL_OBSERVATION_UNAVAILABLE'));
++              }
++            },
++            async cancel() { try { await reader.cancel(); } catch { /* Boundary scrubs provider errors. */ } },
++          });
++          return { ...result, stream };
++        }
++        return result;
++      } catch { return refuse(); }
++    }
++    return Object.freeze({ specificationVersion: 'v2' as const, provider: pin.providerId, modelId: pin.modelId,
++      supportedUrls: {}, doGenerate: (opts: unknown) => call('doGenerate', opts),
++      doStream: (opts: unknown) => call('doStream', opts) });
++  }
++
++  const client = new NativeScratchSqlite();
++  const domain = new MemoryLibSQL({ client });
++  const engine = new ObservationalMemory({ storage: domain, scope: 'thread', retrieval: false,
++    liveDateHints: false,
++    observation: { model: facade('observer') as never, messageTokens: limits.observationTokens,
++      bufferTokens: false, bufferOnIdle: false, maxRetries: 0, failurePolicy: 'abort' },
++    reflection: { model: facade('reflector') as never, observationTokens: limits.reflectionTokens,
++      maxRetries: 0, failurePolicy: 'abort' },
++    canUseProvider: () => false, resolveModel: () => refuse(),
++  });
++  try {
++    await domain.init();
++    const now = new Date();
++    await domain.saveThread({ thread: { id: threadId, resourceId: projectedResource, title: 'Local observation stage',
++      metadata: {}, createdAt: now, updatedAt: now } });
++    if (messages.length) await domain.saveMessages({ messages });
++    const subject = { threadId, resourceId: projectedResource, messages };
++    if (!(await engine.getStatus(subject)).shouldObserve)
++      return Object.freeze({ observerDispatched: false, reflectorDispatched: false, published: false });
++    await assertCurrent();
++    if (!await ports.reserveIfCurrent(admitted, operationId)) return refuse();
++    await assertCurrent();
++    const result = await engine.observe(subject);
++    await assertCurrent();
++    if (!result.observed) {
++      if (dispatched.observer || dispatched.reflector) return refuse();
++      return Object.freeze({ observerDispatched: false, reflectorDispatched: false, published: false });
++    }
++    const reflected = result.reflected || ((await engine.getStatus(subject)).shouldReflect &&
++      (await engine.reflect(threadId, projectedResource)).reflected);
++    await engine.settled({ threadId, resourceId: projectedResource });
++    const summary = (await engine.getRecord(threadId, projectedResource))?.activeObservations;
++    if (!summary || !dispatched.observer || (dispatched.reflector && !reflected)) return refuse();
++    await assertCurrent();
++    if (!await ports.publishIfCurrent(admitted, operationId, Object.freeze({
++      observed: true, reflected, summary,
++    }))) return refuse();
++    return Object.freeze({ observerDispatched: dispatched.observer, reflectorDispatched: dispatched.reflector, published: true });
++  } catch { return refuse(); }
++  finally {
++    try { await engine.settled({ threadId, resourceId: projectedResource }); }
++    finally { client.close(); }
++  }
++}
+diff --git a/packages/mastra/test/local-observation-stage.proof.mts b/packages/mastra/test/local-observation-stage.proof.mts
+new file mode 100644
+index 0000000..d4e7490
+--- /dev/null
++++ b/packages/mastra/test/local-observation-stage.proof.mts
+@@ -0,0 +1,98 @@
++import assert from 'node:assert/strict';
++import { DatabaseSync } from 'node:sqlite';
++import { test } from 'node:test';
++import { observeProjectedLocalBranch, type LocalObservationAuthority, type LocalObservationPorts } from '../dist/local-observation-stage.js';
++import { createDeterministicOfflineModel } from '../dist/index.js';
++
++const scope={ownerId:'fixture-owner',workspaceId:'fixture-workspace',agentId:'fixture-agent',
++  branchId:'fixture-public-branch',resourceId:'fixture-resource'};
++const role=(role:'observer'|'reflector')=>({
++  role,connectionId:'connection-'+role,routeId:'route-'+role,providerId:'fixture-provider',
++  modelId:'fixture-model-'+role,credentialRevision:'credential-1',routeRevision:'route-1',
++});
++const authority:LocalObservationAuthority={scope,consent:'explicit-owner-opt-in',consentRevision:'consent-1',
++  sourceRevision:'source-1',observer:role('observer'),reflector:role('reflector')};
++const source=Object.freeze({scope:Object.freeze({...scope}),revision:'source-1',messages:Object.freeze(Array.from({length:16},(_,i)=>
++  Object.freeze({ id:'real-source-id-'+i,role:i%2?'assistant' as const:'user' as const,timeMs:Date.UTC(2026,11,15,1,0,i),
++    text:'PUBLIC_REHEARSAL_'+i+'. Preserve the cobalt bookmark, reverse eyeline, and warm lantern through the cut.'})))});
++const long=Array.from({length:20},(_,i)=>'- 🔴 Shot checkpoint '+i+' preserves cobalt bookmark, reverse eyeline and warm lantern continuity.').join('\n');
++function fixture(mode?:'wrong-model'|'revoke-in-observer'|'race-at-publish'){
++  const database=new DatabaseSync(':memory:');
++  database.exec('CREATE TABLE authority (fence TEXT PRIMARY KEY); CREATE TABLE receipts (id TEXT PRIMARY KEY, fence TEXT NOT NULL, summary TEXT);');
++  const set=(next?:LocalObservationAuthority)=>{
++    database.exec('DELETE FROM authority');
++    if(next)database.prepare('INSERT INTO authority VALUES (?)').run(JSON.stringify(next));
++  };
++  set(authority);
++  const observed: {role:string,prompt:string}[]=[];
++  const ports:LocalObservationPorts={
++    async readAuthority(){ const row=database.prepare('SELECT fence FROM authority').get();
++      return row&&JSON.parse(row.fence as string); },
++    async readPublicSource(){ return source; },
++    async reserveIfCurrent(pin,id){ return database.prepare(
++      'INSERT INTO receipts (id,fence) SELECT ?, fence FROM authority WHERE fence = ? ON CONFLICT DO NOTHING',
++    ).run(id, JSON.stringify(pin)).changes===1; },
++    async resolveExactModel(pin){
++      const stagedText='<observations>\nDate: 2026-12-15\n- 🔴 '+(pin.role==='observer'?
++        'LOCAL_OBSERVER\n'+long:'LOCAL_REFLECTOR: cobalt bookmark, reverse eyeline, warm lantern.')+'\n</observations>';
++      const offline=createDeterministicOfflineModel({script:new Proxy({}, {get:()=>({kind:'text',text:stagedText})})});
++      const record=(input:unknown)=>{
++        observed.push({role:pin.role,prompt:JSON.stringify(input)});
++        if(mode==='revoke-in-observer'&&pin.role==='observer')set(undefined);
++      };
++      return {pin,model:{...offline,provider:pin.providerId,
++        modelId:mode==='wrong-model'?'other-model':pin.modelId,
++        async doGenerate(input:Parameters<typeof offline.doGenerate>[0]) { record(input); return offline.doGenerate(input); },
++        async doStream(input:Parameters<typeof offline.doStream>[0]) { record(input); return offline.doStream(input); },
++      }};
++    },
++    async publishIfCurrent(pin,id,value){
++      if(mode==='race-at-publish')set({...authority,consentRevision:'changed'});
++      return database.prepare('UPDATE receipts SET summary = ? WHERE id = ? AND fence = ? AND summary IS NULL AND EXISTS (SELECT 1 FROM authority WHERE fence = ?)')
++        .run(value.summary,id,JSON.stringify(pin),JSON.stringify(pin)).changes===1;
++    },
++  };
++  const run=(candidate=scope)=>observeProjectedLocalBranch(ports,{
++    scope:candidate,operationId:'fixture-operation',limits:{observationTokens:64,reflectionTokens:96},signal:new AbortController().signal,
++  });
++  return {run,observed,database,set};
++}
++
++test('distinct native stages publish isolated public projection once; replay never dispatches',async t=>{
++  let fetches=0;t.mock.method(globalThis,'fetch',async()=>{fetches++;throw Error('No external calls');});
++  const f=fixture(), before=JSON.stringify(source);
++  try {
++    assert.deepEqual(await f.run(),{observerDispatched:true,reflectorDispatched:true,published:true});
++    assert.deepEqual(f.observed.map(o=>o.role),['observer','reflector']);
++    assert(f.observed[0]!.prompt.includes('PUBLIC_REHEARSAL_'));
++    assert(f.observed[1]!.prompt.includes('LOCAL_OBSERVER'));
++    assert(!f.observed.some(o=>o.prompt.includes('real-source-id-')));
++    assert.equal(JSON.stringify(source),before);
++    assert.match(String(f.database.prepare('SELECT summary FROM receipts').get()?.summary),/LOCAL_REFLECTOR/);
++    await assert.rejects(f.run(),/VICT_LOCAL_OBSERVATION_UNAVAILABLE/);
++    assert.equal(f.observed.length,2);assert.equal(fetches,0);
++  } finally{f.database.close();}
++});
++
++test('no default or foreign branch/resource paths; wrong route model refuses before dispatch',async()=>{
++  const f=fixture('wrong-model');
++  try {
++    for(const key of ['ownerId','workspaceId','agentId','branchId','resourceId'] as const)
++      await assert.rejects(f.run({...scope,[key]:'different'}),/VICT_LOCAL_OBSERVATION_UNAVAILABLE/);
++    f.set(undefined);await assert.rejects(f.run(),/VICT_LOCAL_OBSERVATION_UNAVAILABLE/);
++    f.set(authority);await assert.rejects(f.run(),/VICT_LOCAL_OBSERVATION_UNAVAILABLE/);
++    assert.deepEqual(f.observed,[]);
++    assert.equal(f.database.prepare('SELECT summary FROM receipts').get()?.summary,null);
++  }finally{f.database.close();}
++});
++
++test('mid-Observer revocation blocks Reflector and compare-and-publish catches the last race',async()=>{
++  for(const mode of ['revoke-in-observer','race-at-publish'] as const){
++    const f=fixture(mode);
++    try{
++      await assert.rejects(f.run(),/VICT_LOCAL_OBSERVATION_UNAVAILABLE/);
++      assert.deepEqual(f.observed.map(o=>o.role),mode==='revoke-in-observer'?['observer']:['observer','reflector']);
++      assert.equal(f.database.prepare('SELECT summary FROM receipts').get()?.summary,null);
++    }finally{f.database.close();}
++  }
++});

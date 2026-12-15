@@ -1,0 +1,234 @@
+diff --git a/packages/mastra/src/local-derived-observation.ts b/packages/mastra/src/local-derived-observation.ts
+new file mode 100644
+index 0000000..97e1a2e
+--- /dev/null
++++ b/packages/mastra/src/local-derived-observation.ts
+@@ -0,0 +1,118 @@
++import { createHash } from 'node:crypto';
++import { MemoryLibSQL } from '@mastra/libsql';
++
++const names = ['ownerId','workspaceId','agentId','branchId','resourceId','sourceId','sourceRevision'] as const;
++export type LocalDerivedObservationSource = Readonly<Record<typeof names[number], string>>;
++type Action = 'read'|'clear';
++type Authority = Readonly<{source:LocalDerivedObservationSource;action:Action;revision:string}>;
++export type LocalDerivedObservationAuthorityPorts = Readonly<{
++  /** Trusted app policy: resolve exact scope, operation and current grant, never defaults. */
++  authorize(source:LocalDerivedObservationSource, action:Action):Promise<Authority|undefined>;
++  /**
++   * Trusted host must serialize this exact authorization, source invalidation
++   * and conflicting writers through completion, e.g. using the future durable
++   * mutation authority. A re-read followed by unlocked native clear is unsafe.
++   * A host that cannot provide this must omit the optional clear port.
++   */
++  withExclusiveClear?(
++    expected:Authority,
++    operation:()=>Promise<Readonly<{cleared:boolean}>>,
++  ):Promise<Readonly<{cleared:boolean}>|undefined>;
++}>;
++
++const denied=():never=>{throw new Error('VICT_LOCAL_DERIVED_OBSERVATION_UNAVAILABLE');};
++// IDs are opaque exact ASCII tokens, not file paths, URLs, or normalized labels.
++// Matching uses literal case, not aliases or lowercased input. Revisions are
++// immutable source-snapshot tokens supplied by the authority, never from UI.
++const token=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(v);
++function capture(input:LocalDerivedObservationSource):LocalDerivedObservationSource{
++  if(!input||typeof input!=='object'||Array.isArray(input))return denied();
++  const keys=Reflect.ownKeys(input);
++  if(keys.length!==names.length||!names.every(name=>keys.includes(name)))return denied();
++  const result=Object.create(null) as Record<typeof names[number],string>;
++  for(const name of names){
++    const field=Object.getOwnPropertyDescriptor(input,name);
++    if(!field||!token(field.value))return denied();
++    result[name]=field.value;
++  }
++  return Object.freeze(result);
++}
++
++/** Internal v1 namespace. Never probe any historical IDs, caller thread IDs,
++ * paths, or prior scratch namespaces. Native thread-mode keys omit resourceId,
++ * so **both** identifiers are independently domain-separated full-tuple hashes.
++ */
++export function localDerivedObservationIdentity(input:LocalDerivedObservationSource){
++  const source=capture(input);
++  const tuple=names.map(key=>source[key]);
++  const derive=(kind:'thread'|'resource')=>createHash('sha256')
++    .update(JSON.stringify(['vict.local-derived-observation@1',kind,...tuple]),'utf8').digest('hex');
++  return Object.freeze({threadId:'vict-derived-om-thread-'+derive('thread'),
++    resourceId:'vict-derived-om-resource-'+derive('resource')});
++}
++
++/** Dormant internal boundary only. No production caller, no writer or automatic
++ * augmentation. Logical native clear is not SQLite physical/backup erasure.
++ */
++export function createLocalDerivedObservationPort(native:MemoryLibSQL, ports:LocalDerivedObservationAuthorityPorts){
++  if(!(native instanceof MemoryLibSQL))return denied();
++  async function authorize(source:LocalDerivedObservationSource, action:Action):Promise<Authority>{
++    const expected=await ports.authorize(source,action);
++    if(!expected||expected.action!==action||!token(expected.revision))return denied();
++    const proof=capture(expected.source);
++    if(!names.every(key=>proof[key]===source[key]))return denied();
++    return Object.freeze({source,action,revision:expected.revision});
++  }
++  const assertCurrent=async(expected:Authority)=>{
++    const now=await authorize(expected.source,expected.action);
++    if(now.revision!==expected.revision)denied();
++  };
++  type Identity=ReturnType<typeof localDerivedObservationIdentity>;
++  async function lookup(identity:Identity){
++    const record=await native.getObservationalMemory(identity.threadId,identity.resourceId);
++    // A mismatched resource can be returned for a matching thread ID by native
++    // LibSQL. Do not release it, clear it, or silently interpret it as absence.
++    if(record&&(record.scope!=='thread'||record.resourceId!==identity.resourceId||record.threadId!==identity.threadId))return denied();
++    return record;
++  }
++  const protect=async<T>(work:()=>Promise<T>)=>{
++    try{return await work();}catch{return denied();}
++  };
++  return Object.freeze({
++    read(input:LocalDerivedObservationSource){
++      return protect(async()=>{
++        const source=capture(input);
++        const expected=await authorize(source,'read');
++        const record=await lookup(localDerivedObservationIdentity(source));
++        await assertCurrent(expected);
++        return record?.activeObservations;
++      });
++    },
++    clear(input:LocalDerivedObservationSource){
++      return protect(async()=>{
++        const source=capture(input);
++        const exclusive=ports.withExclusiveClear;
++        if(!exclusive)return denied();
++        const expected=await authorize(source,'clear');
++        const identity=localDerivedObservationIdentity(source);
++        let started=false;
++        let result:Readonly<{cleared:boolean}>|undefined;
++        const released=await exclusive(expected,async()=>{
++          if(started)return denied();
++          started=true;
++          await assertCurrent(expected);
++          const record=await lookup(identity);
++          await assertCurrent(expected);
++          if(record)await native.clearObservationalMemory(identity.threadId,identity.resourceId);
++          if(await lookup(identity))return denied();
++          const history=await native.getObservationalMemoryHistory(identity.threadId,identity.resourceId,1);
++          if(history.length!==0)return denied();
++          result=Object.freeze({cleared:!!record});
++          return result;
++        });
++        if(!result||released!==result)return denied();
++        return result;
++      });
++    },
++  });
++}
+diff --git a/packages/mastra/test/local-derived-observation.proof.mts b/packages/mastra/test/local-derived-observation.proof.mts
+new file mode 100644
+index 0000000..eccafd7
+--- /dev/null
++++ b/packages/mastra/test/local-derived-observation.proof.mts
+@@ -0,0 +1,104 @@
++import assert from 'node:assert/strict';
++import {mkdtemp,realpath,rm} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {pathToFileURL} from 'node:url';
++import {test} from 'node:test';
++import {LibSQLStore,MemoryLibSQL} from '@mastra/libsql';
++import {createLocalDerivedObservationPort,localDerivedObservationIdentity,
++  type LocalDerivedObservationAuthorityPorts,type LocalDerivedObservationSource} from '../src/local-derived-observation.ts';
++
++const tuple=Object.freeze({ownerId:'owner:fiction',workspaceId:'workspace:fiction',agentId:'tori',
++  branchId:'branch:exact',resourceId:'resource:exact',sourceId:'uuid:source',sourceRevision:'revision:1'});
++const denial=/VICT_LOCAL_DERIVED_OBSERVATION_UNAVAILABLE/;
++const id=localDerivedObservationIdentity(tuple);
++const sibling={...tuple,branchId:'branch:other'};
++const legacy={threadId:tuple.branchId,resourceId:tuple.resourceId};
++
++test('hardened native boundary denies every scope mismatch before reading or writing; exact clear and cold no aliases',async t=>{
++  const dir=await mkdtemp(join(await realpath(tmpdir()),'vict-local-derived-binding-'));
++  const open=async()=>{
++    const store=new LibSQLStore({id:'fictional-native-identity',url:pathToFileURL(join(dir,'fixture.sqlite')).href});
++    await store.init();
++    const memory=await store.getStore('memory');
++    assert.ok(memory instanceof MemoryLibSQL);
++    return {store,memory};
++  };
++  const seed=async(memory:MemoryLibSQL,identity:typeof id,text:string)=>{
++    const row=await memory.initializeObservationalMemory({...identity,scope:'thread',config:{}});
++    await memory.updateActiveObservations({id:row.id,observations:text,tokenCount:1,lastObservedAt:new Date()});
++  };
++  let current=await open();
++  let exclusive=false, grant='rev:1';
++  let granted:LocalDerivedObservationSource=tuple;
++  const authority:LocalDerivedObservationAuthorityPorts={
++    async authorize(_scope,action){return {source:granted,action,revision:grant};},
++    async withExclusiveClear(expected,op){
++      assert.equal(expected.action,'clear');
++      assert.equal(exclusive,false);
++      exclusive=true;
++      try{return await op();}finally{exclusive=false;}
++    },
++  };
++  try{
++    await seed(current.memory,legacy,'legacy-alias-must-not-be-seen');
++    const other=localDerivedObservationIdentity(sibling);
++    await seed(current.memory,other,'different-branch');
++    await seed(current.memory,id,'canonical-authorized');
++    let reads=0,writes=0;
++    const nativeRead=current.memory.getObservationalMemory.bind(current.memory);
++    const nativeClear=current.memory.clearObservationalMemory.bind(current.memory);
++    t.mock.method(current.memory,'getObservationalMemory',async(...p:Parameters<typeof nativeRead>)=>{reads++;return nativeRead(...p);});
++    t.mock.method(current.memory,'clearObservationalMemory',async(...p:Parameters<typeof nativeClear>)=>{assert.ok(exclusive);writes++;return nativeClear(...p);});
++    const port=createLocalDerivedObservationPort(current.memory,authority);
++    for(const name of Object.keys(tuple) as (keyof typeof tuple)[]){
++      const input={...tuple,[name]:'mismatched:'+name};
++      const otherId=localDerivedObservationIdentity(input);
++      assert.notEqual(otherId.threadId,id.threadId);
++      assert.notEqual(otherId.resourceId,id.resourceId);
++      await assert.rejects(port.read(input),denial);
++      await assert.rejects(port.clear(input),denial);
++    }
++    for(const value of [' branch:exact','branch:exact ','branch/exact','../exact','./exact','branch\\exact','é','branch\0exact']){
++      const input={...tuple,branchId:value};
++      assert.throws(()=>localDerivedObservationIdentity(input),denial);
++      await assert.rejects(port.read(input),denial);
++      await assert.rejects(port.clear(input),denial);
++    }
++    assert.notEqual(localDerivedObservationIdentity({...tuple,branchId:'Branch:exact'}).threadId,id.threadId);
++    await assert.rejects(port.read({...tuple,rawThreadId:id.threadId} as LocalDerivedObservationSource),denial);
++    await assert.rejects(port.clear({...tuple,rawResourceId:id.resourceId} as LocalDerivedObservationSource),denial);
++    const noClear=createLocalDerivedObservationPort(current.memory,{authorize:authority.authorize});
++    await assert.rejects(noClear.clear(tuple),denial);
++    const staleLease=createLocalDerivedObservationPort(current.memory,{authorize:authority.authorize,
++      async withExclusiveClear(_old,op){grant='rev:rotated';return op();}});
++    await assert.rejects(staleLease.clear(tuple),denial);
++    assert.equal(reads,0,'binding/alias/revoked lease denial precedes all native reads');
++    assert.equal(writes,0);
++    assert.equal(await port.read(tuple),'canonical-authorized');
++    const counts=reads;
++    granted=sibling; // Foreign authority returned for an otherwise well-shaped canonical tuple.
++    await assert.rejects(port.read(tuple),denial);
++    assert.equal(reads,counts);
++    granted=tuple;
++    assert.deepEqual(await port.clear(tuple),{cleared:true});
++    assert.deepEqual(await port.clear(tuple),{cleared:false});
++    assert.equal(writes,1,'repeat verified clear does not dispatch another native write');
++    await current.store.close();
++    current=await open();
++    const reopened=createLocalDerivedObservationPort(current.memory,authority);
++    assert.equal(await reopened.read(tuple),undefined);
++    assert.equal((await current.memory.getObservationalMemory(legacy.threadId,legacy.resourceId))?.activeObservations,'legacy-alias-must-not-be-seen');
++    assert.equal((await current.memory.getObservationalMemory(other.threadId,other.resourceId))?.activeObservations,'different-branch');
++    // Native thread-only lookup will return a row for a wrong resource. For an
++    // existing contaminated canonical slot the adapter must refuse, not erase.
++    await seed(current.memory,{threadId:id.threadId,resourceId:'wrong-derived-resource'},'contaminated-existing-row');
++    const misread=await current.memory.getObservationalMemory(id.threadId,id.resourceId);
++    assert.equal(misread?.resourceId,'wrong-derived-resource');
++    await assert.rejects(reopened.read(tuple),denial);
++    await assert.rejects(reopened.clear(tuple),denial);
++    assert.equal((await current.memory.getObservationalMemory(id.threadId,'wrong-derived-resource'))?.activeObservations,'contaminated-existing-row');
++  }finally{
++    await current.store.close();await rm(dir,{recursive:true,force:true});
++  }
++});

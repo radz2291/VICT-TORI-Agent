@@ -1,0 +1,190 @@
+diff --git a/packages/mastra/src/conversation-branch.ts b/packages/mastra/src/conversation-branch.ts
+index 71ac069..8603101 100644
+--- a/packages/mastra/src/conversation-branch.ts
++++ b/packages/mastra/src/conversation-branch.ts
+@@ -30,6 +30,21 @@ export interface MastraBranchMessage {
+   readonly agentProfileVersion: string;
+ }
+ 
++export type MastraPublicBranchSnapshot = Readonly<{
++  conversationId: string;
++  resourceId: string;
++  /** Fingerprint, not an authorization token or a monotonic storage generation. */
++  digest: string;
++  rows: readonly Readonly<{
++    id: string;
++    turnId: string;
++    sourceConversationId: string;
++    role: 'user' | 'assistant';
++    text: string;
++    timeMs: number;
++  }>[];
++}>;
++
+ export interface MastraBranchRelation {
+   readonly conversationId: string;
+   readonly parentConversationId: string;
+@@ -89,8 +104,12 @@ export function createMastraConversationBranchPort(options: MastraConversationBr
+     }
+     return {threadId,history};
+   }
+-  async function messagesFor(conversationId: string): Promise<readonly MastraBranchMessage[]> {
+-    const {threadId,history} = await authorizedLineage(conversationId);
++  async function messagesFor(
++    conversationId: string,
++    lineage?: Awaited<ReturnType<typeof authorizedLineage>>,
++    timestamps?: Map<string, number>,
++  ): Promise<readonly MastraBranchMessage[]> {
++    const {threadId,history} = lineage ?? await authorizedLineage(conversationId);
+     const allowed = new Set(history.map(({thread}) => thread.id));
+     const {messages} = await memory.recall({threadId,resourceId,perPage:false,hideSignals:true});
+     const receipts = new Map<string, AgentTurnRecord | undefined>();
+@@ -111,10 +130,49 @@ export function createMastraConversationBranchPort(options: MastraConversationBr
+           receipt.admission?.activationVersion !== tags.activationVersion) continue;
+       const sourceConversationId = conversationIdForThreadId(message.threadId);
+       if (!sourceConversationId) throw forbidden();
++      if (timestamps) {
++        // Native recall returns Date; do not fabricate timestamps or coerce invalid
++        // stored values from a message ID, a control receipt, or the current clock.
++        const timeMs = message.createdAt instanceof Date ? message.createdAt.getTime() : NaN;
++        if (!Number.isSafeInteger(timeMs) || timestamps.has(message.id) || !safeId(tags.turnId)) throw forbidden();
++        timestamps.set(message.id, timeMs);
++      }
+       visible.push(Object.freeze({id:message.id,role:message.role,text,sourceConversationId,...tags}));
+     }
+     return Object.freeze(visible);
+   }
++  function lineageShape({history}: Awaited<ReturnType<typeof authorizedLineage>>) {
++    return history.map(({thread,branch}) => [
++      thread.id, thread.resourceId, branch?.parentThreadId ?? null,
++      branch?.branchPointMessageId ?? null, branch?.includeBranchPoint ?? null,
++    ]);
++  }
++
++  async function publicSnapshot(
++    conversationId: string,
++    /** Trusted host assertion of the current selected physical path, not UI input. */
++    isSelected: (conversationId: string) => boolean | Promise<boolean>,
++  ): Promise<MastraPublicBranchSnapshot> {
++    if (!safeId(conversationId) || await isSelected(conversationId) !== true) throw forbidden();
++    const lineage = await authorizedLineage(conversationId);
++    const shape = JSON.stringify(lineageShape(lineage));
++    const times = new Map<string, number>();
++    const rows = Object.freeze((await messagesFor(conversationId, lineage, times)).map(
++      ({id,turnId,sourceConversationId,role,text}) => Object.freeze({
++        id, turnId, sourceConversationId, role, text, timeMs: times.get(id)!,
++      }),
++    ));
++    if (JSON.stringify(lineageShape(await authorizedLineage(conversationId))) !== shape ||
++        await isSelected(conversationId) !== true) throw forbidden();
++    // The host still needs a durable epoch fence to use this read as an input
++    // to inference or publication. A projection hash cannot close that race.
++    const digest = createHash('sha256').update(JSON.stringify([
++      'vict.public-branch-snapshot@1', actorId, resourceId, conversationId, shape,
++      rows.map(row => [row.id,row.turnId,row.sourceConversationId,row.role,row.timeMs,row.text]),
++    ])).digest('hex');
++    return Object.freeze({conversationId,resourceId,digest,rows});
++  }
++
+   function relation(childId:string, parentId:string, cutoffMessageId:string, includeBranchPoint?:false): MastraBranchRelation {
+     const conversationId = conversationIdForThreadId(childId);
+     const parentConversationId = conversationIdForThreadId(parentId);
+@@ -212,6 +270,7 @@ export function createMastraConversationBranchPort(options: MastraConversationBr
+       if (physical.resourceId!==resourceId) throw forbidden();
+       return messagesFor(conversationId);
+     }),
++    readPublicSnapshot: (...input:Parameters<typeof publicSnapshot>) => clean(()=>publicSnapshot(...input)),
+     parent: (conversationId:string) => clean(()=>parent(conversationId)),
+     listChildren: (conversationId:string) => clean(()=>listChildren(conversationId)),
+     branch: (input:Parameters<typeof branch>[0]) => clean(()=>branch(input)),
+diff --git a/packages/mastra/src/index.ts b/packages/mastra/src/index.ts
+index 0eb28bb..989135e 100644
+--- a/packages/mastra/src/index.ts
++++ b/packages/mastra/src/index.ts
+@@ -241,7 +241,7 @@ export type { MastraChatGPTPlanTextModel } from './chatgpt-plan-text-model.js';
+ 
+ export { checkMastraCompatibleModel, CUSTOM_OPENAI_COMPATIBLE_PROVIDER, normalizeMastraCompatibleEndpoint, prepareMastraCompatibleModelFactory } from './custom-provider.js';
+ export { createMastraConversationBranchPort, VictMastraBranchError } from './conversation-branch.js';
+-export type { MastraConversationBranchOptions, MastraBranchMessage, MastraBranchRelation } from './conversation-branch.js';
++export type { MastraConversationBranchOptions, MastraBranchMessage, MastraBranchRelation, MastraPublicBranchSnapshot } from './conversation-branch.js';
+ 
+ export { readMastraRouterReasoningCatalog, type MastraRouterReasoningCatalog, type MastraRouterReasoningOption } from './router-reasoning-catalog.js';
+ 
+diff --git a/packages/mastra/test/native-conversation-branch.node.mjs b/packages/mastra/test/native-conversation-branch.node.mjs
+index d2807e1..d014f3b 100644
+--- a/packages/mastra/test/native-conversation-branch.node.mjs
++++ b/packages/mastra/test/native-conversation-branch.node.mjs
+@@ -42,10 +42,13 @@ async function host() {
+   await stores.actors.upsert({actorId:owner,status:'active',roles:['developer'],createdAt:0});
+   const actor=authenticatedActorContext(await stores.actors.get(owner),owner);
+   const {coordinator, deletionPort}=createGovernedMemoryDeletionPort({store:dedicated.store,actorId:owner});
+-  let service, runningConversation;
++  let service, runningConversation, inspectReceipt;
+   const port=createMastraConversationBranchPort({
+     store:dedicated.store,threadCoordinator:coordinator,actorId:owner,
+-    authorizeConversation:id=>accepted.has(id), readTurn:id=>service.getTurn(actor,id).catch(()=>undefined),
++    authorizeConversation:id=>accepted.has(id), async readTurn(id) {
++      const record = await service.getTurn(actor,id).catch(()=>undefined);
++      return inspectReceipt ? inspectReceipt(record) : record;
++    },
+   });
+   const model = createDeterministicOfflineModel({script:new Proxy(Object.create(null),{get:(_target,key)=>({kind:'text',text:'Reply for '+String(key)})})});
+   const {executor,productAgent}=prepareMastraTurnExecutor({
+@@ -87,7 +90,7 @@ async function host() {
+       modelId:'deterministic-1',behaviorMode:'synthetic-chat',allowedTools:[]}};
+   }});
+   await service.reconcileAfterRestart();
+-  return {port,dedicated,deletionPort,store:stores,service,actor,coordinator,
++  return {port,dedicated,deletionPort,store:stores,service,actor,coordinator, setReceiptInspection(fn){inspectReceipt=fn;},
+     async close(){await productAgent.flush(); await dedicated.close(); stores.close();}};
+ }
+ let runtime=await host();
+@@ -141,6 +144,40 @@ try {
+   assert.doesNotMatch(modelPrompt,/REPLACE_THIS_ORIGINAL|PRIVATE_UNSTAMPED_HISTORY|SIBLING_ONLY_HISTORY/);
+   assert.match(JSON.stringify(await runtime.port.read(root)),/REPLACE_THIS_ORIGINAL/);
+   assert.doesNotMatch(JSON.stringify(await runtime.port.read(root)),/EDITED_USER_MESSAGE/);
++  let selected = edit;
++  const isSelected = id => id === selected;
++  const warmSnapshot = await runtime.port.readPublicSnapshot(edit, isSelected);
++  assert.match(warmSnapshot.digest,/^[0-9a-f]{64}$/);
++  assert.ok(Object.isFrozen(warmSnapshot.rows) && warmSnapshot.rows.every(row=>Object.isFrozen(row)));
++  assert.deepEqual(warmSnapshot.rows.map(({id,turnId})=>({id,turnId})),
++    (await runtime.port.read(edit)).map(({id,turnId})=>({id,turnId})));
++  assert.ok(warmSnapshot.rows.every(row=>Number.isSafeInteger(row.timeMs)&&row.timeMs>0));
++  const stored = (await domain.listMessages({threadId:mastraThreadIdForConversation(root),
++    resourceId:warmSnapshot.resourceId,perPage:false})).messages.find(row=>row.id===keepUser.id);
++  assert.equal(warmSnapshot.rows.find(row=>row.id===keepUser.id).timeMs,new Date(stored.createdAt).getTime());
++  assert.doesNotMatch(JSON.stringify(warmSnapshot),/PRIVATE_UNSTAMPED_HISTORY|REPLACE_THIS_ORIGINAL|SIBLING_ONLY_HISTORY/);
++  assert.deepEqual(await runtime.port.readPublicSnapshot(edit,isSelected),warmSnapshot);
++  await assert.rejects(runtime.port.readPublicSnapshot(other,isSelected),{code:'BRANCH_UNAVAILABLE'});
++  await assert.rejects(runtime.port.readPublicSnapshot('unauthorized',()=>true),{code:'BRANCH_UNAVAILABLE'});
++  accepted.delete(root);
++  try { await assert.rejects(runtime.port.readPublicSnapshot(edit,isSelected),{code:'BRANCH_UNAVAILABLE'}); }
++  finally { accepted.add(root); }
++  const foreign = 'foreign-resource';
++  await domain.saveThread({thread:{id:mastraThreadIdForConversation(foreign),resourceId:'owner-elsewhere',
++    title:'Foreign',createdAt:new Date(),updatedAt:new Date(),metadata:{}}});
++  accepted.add(foreign);
++  try { await assert.rejects(runtime.port.readPublicSnapshot(foreign,()=>true),{code:'BRANCH_UNAVAILABLE'}); }
++  finally { accepted.delete(foreign); }
++  for (const change of [{agentProfileVersion:'wrong-profile'},{status:'running'}]) {
++    runtime.setReceiptInspection(row=>row?.turnId===edited.turnId?{...row,...change}:row);
++    const filtered = await runtime.port.readPublicSnapshot(edit,isSelected);
++    assert.deepEqual(filtered.rows.map(row=>row.turnId),[first.turnId,first.turnId]);
++    assert.notEqual(filtered.digest,warmSnapshot.digest);
++  }
++  runtime.setReceiptInspection(row=>{selected=other;return row;});
++  await assert.rejects(runtime.port.readPublicSnapshot(edit,isSelected),{code:'BRANCH_UNAVAILABLE'});
++  runtime.setReceiptInspection(undefined);
++  selected=edit;
+   const cursor=(await runtime.port.read(edit)).at(-1).id;
+   const nested=await branch(edit,cursor,'nested');
+   assert.equal((await runtime.port.parent(nested)).parentConversationId,edit);
+@@ -162,6 +199,7 @@ try {
+   await assert.rejects(executeMemoryPrune({store:runtime.dedicated.store,retention:{messagesMaxAgeMs:1}}),/BRANCH_MAINTENANCE_UNAVAILABLE/);
+   await runtime.close(); runtime=await host();
+   assert.equal((await runtime.port.parent(nested)).parentConversationId,edit);
++  assert.deepEqual(await runtime.port.readPublicSnapshot(edit,isSelected),warmSnapshot);
+   assert.equal((await runtime.port.read(edit)).at(-1).turnId,edited.turnId);
+   assert.equal(await branch(root,keepReply.id,'edit-01'),edit);
+   const after=await send(nested,'NESTED_FOLLOWUP','nested-followup');

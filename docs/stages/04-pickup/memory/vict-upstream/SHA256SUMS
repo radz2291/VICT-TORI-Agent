@@ -1,0 +1,5 @@
+3d5a43760ad03d862aede0039db4c19e9bfba4420d4e369ea8b7bb77ef31b8bd  01-95d1e57-local-observation.diff
+31abd7f82a0191e04ec9780844ce6c854aaa500d9f1057fcb54df26eca0bdedf  02-bbe238a-local-source-recall.diff
+12ca3e4725f29cb2f1e7e2f3bafe5c6b2ad6af825cddda48fe462a11cff741f7  03-ae0a337-public-branch-snapshot.diff
+95789b1795ce6d177dec079344703194e78d963d627cf83e7146bea82db2d20e  04-186fda4-derived-erasure-fixture.diff
+1e5ea07bcac16d9bfb80a8aeebebd553317a12c54ea24b9f6b2d61ef279b31c3  05-e53dd64-derived-observation-identity.diff
