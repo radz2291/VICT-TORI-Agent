@@ -194,11 +194,20 @@ test('the same Tori host boots only a durably matched extension candidate and fe
   assert.deepEqual(hits,[schedule.actionId,readAction]);
   assert.ok(toolSubject);
   const mounted=workspace.extensionNative!;
-  const model=await mounted.resolveBriefModel(toolSubject);
+  // The previous bare resolver call now fails closed: only the installed
+  // dispatch lane can supply a current action authorization.
+  assert.equal(await mounted.resolveBriefModel(toolSubject as Parameters<typeof mounted.resolveBriefModel>[0]),undefined);
+  let briefAllowed=true;
+  const authorizedBrief={...toolSubject,authorizes:async()=>briefAllowed};
+  const model=await mounted.resolveBriefModel(authorizedBrief);
   assert.ok(model);
   assert.deepEqual(model.activation.capabilities,[]);
   assert.ok(await model.modelFactory(model.activation.profile.profile.modelProfile));
-  assert.equal(await mounted.resolveBriefModel({...toolSubject,workspaceId:'foreign-workspace'}),undefined);
+  assert.equal(await mounted.resolveBriefModel({...authorizedBrief,workspaceId:'foreign-workspace'}),undefined);
+  briefAllowed=false;
+  await assert.rejects(model.assertCurrent(),/TORI_BRIEF_MODEL_UNAVAILABLE/);
+  assert.equal(await mounted.resolveBriefModel(authorizedBrief),undefined);
+  briefAllowed=true;
   extensionToolEnabled=false;
   await submit('Do not call a revoked read.','No read needed.');
   assert.deepEqual(hits,[schedule.actionId,readAction]);

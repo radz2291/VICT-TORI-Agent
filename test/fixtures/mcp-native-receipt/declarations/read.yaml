@@ -1,0 +1,33 @@
+id: tori-mcp-fictional-pilot-static-read
+actions:
+  - id: tori.mcp-fictional-pilot.read-checklist
+    revision: "1"
+    kind: capability
+    capabilityId: tori.mcp-fictional-pilot.read-checklist.effect
+    capabilityRevision: "1"
+    inputContractId: tori.mcp-fictional-pilot.read-checklist.input
+    inputContractRevision: "1"
+    outputContractId: tori.mcp-fictional-pilot.read-checklist.result
+    outputContractRevision: "1"
+workflows:
+  - id: tori.mcp-fictional-pilot.read-checklist.workflow
+    revision: "1"
+    actionId: tori.mcp-fictional-pilot.read-checklist
+    agent:
+      id: tori
+      revision: "1"
+    graph:
+      id: tori.mcp-fictional-pilot.read-checklist.workflow
+      entry: read
+      nodes:
+        - id: read
+          capability: tori.mcp-fictional-pilot.read-checklist.effect
+      edges: []
+contractRefs:
+  - id: tori.mcp-fictional-pilot.read-checklist.input
+    revision: "1"
+  - id: tori.mcp-fictional-pilot.read-checklist.result
+    revision: "1"
+capabilityRefs:
+  - id: tori.mcp-fictional-pilot.read-checklist.effect
+    revision: "1"

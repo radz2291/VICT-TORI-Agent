@@ -30,12 +30,15 @@ export interface WorkspaceRuntime {
   readonly agents:readonly {id:string;title:string}[];
   readonly hub:AgentStreamHub;
   turnAvailable?(sessionId:string):Promise<boolean>;
+  pdfAttachmentChoice?(sessionId:string):Promise<import('../browser/port').FileAttachmentChoice|undefined>;
+  fileAttachmentChoice?(sessionId:string):Promise<import('../browser/port').FileAttachmentChoice|undefined>;
+  workingMemoryChoice?(sessionId:string):Promise<NonNullable<import('../browser/port').NativeConversationProjection['workingMemoryChoice']>|undefined>;
   history(sessionId:string):Promise<readonly Message[]>;
   readThinking?(id:string,history:readonly Message[]):WorkspaceView['savedThinking'];
   settleThinking?(id:string,turn:AgentTurnRecord):Promise<void>;
   readonly orderedTrace?:ReturnType<typeof import('./ordered-turn-trace.ts').createOrderedTurnTrace>;
   oneMessageModels?(): Promise<NonNullable<WorkspaceView['oneMessageModels']>>;
-  start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string;selectionId?:string}):Promise<AgentTurnStartResult>;
+  start(sessionId:string,text:string,request?:{idempotencyKey:string;expectedSettingsRevision?:string;selectionId?:string;fileSend?:import('./file-attachment-admission.ts').ConversationFileSend;workingMemoryTicket?:string}):Promise<AgentTurnStartResult>;
   stop(sessionId:string,turnId:string):Promise<unknown>;
   subscribeReasoning?(turn:AgentTurnRecord,signal:AbortSignal):
     Promise<{scope:AgentReasoningScope;subscription:AgentReasoningLiveSubscription}|undefined>;
@@ -131,12 +134,17 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
       }));
       const draft = running && (run.answer !== '' || liveParts?.length) ? [{id:liveReplyId!,role:'assistant' as const,text:run.answer,...(author?{author}:{})}] : [];
       const turnAvailable=id!==null&&(!runtime.turnAvailable||await runtime.turnAvailable(id));
+      const contextAvailable=id!==null&&!running&&!starting.has(id)&&turnAvailable;
+      const pdfAttachmentChoice=contextAvailable?await runtime.pdfAttachmentChoice?.(id):undefined;
+      const fileAttachmentChoice=contextAvailable?await runtime.fileAttachmentChoice?.(id):undefined;
+      const workingMemoryChoice=contextAvailable?await runtime.workingMemoryChoice?.(id):undefined;
       const messages=running?[...history,run.user,...draft]:history;
       const document=opts.installedConversation?.current();
       const inline=id!==null&&!busyChat(id)&&runtime.inlineVersions&&opts.installedConversation?.dispatchInline?await runtime.inlineVersions.project(id,history):undefined;
       const extensionUi=id!==null&&await opts.extensionUi?.(id);
       const cards=id!==null&&opts.chatCards?await opts.chatCards.read(id,history):undefined;
       const byTurn=new Map(history.map(item=>[item.id,item.replyToRun]));
+      const recordedFiles=Object.fromEntries(history.flatMap(item=>item.role==='user'&&item.recordedFiles?[[item.id,item.recordedFiles]]:[]));
       return {
         revision:rev,
         ...(extensionUi&&currentSessionId()===id?extensionUi:{}),
@@ -154,6 +162,10 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
               ]}:{}),
             }))}),
             ...(inline?{inlineVersions:inline.view}:{}),
+            ...(Object.keys(recordedFiles).length&&rev===revision&&currentSessionId()===id?{recordedFiles}:{}),
+            ...(pdfAttachmentChoice&&currentSessionId()===id?{pdfAttachmentChoice}:{}),
+            ...(fileAttachmentChoice&&currentSessionId()===id?{fileAttachmentChoice}:{}),
+            ...(workingMemoryChoice&&currentSessionId()===id?{workingMemoryChoice}:{}),
             ...(cards&&currentSessionId()===id?{chatExtensionCards:cards}:{}),
             canChooseModel:!!oneMessageModels?.models.length&&!running&&!starting.has(id),
             canSend:turnAvailable&&!running&&!starting.has(id)&&(!modelSelection||modelSelection.selectedModelId!==null),canStop:running,
@@ -173,11 +185,11 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         ],tools:[...run.tools.values()]}:null,
       };
     }
-    async function sendTurn(id:string|null,text:string,request?:TurnSendRequest & Pick<Extract<NativeConversationRequest,{actionId:'tori.conversation.send'}>,'modelChoice'>,version?:{anchorId:string;sourceId:string}){
+    async function sendTurn(id:string|null,text:string,request?:TurnSendRequest & Pick<Extract<NativeConversationRequest,{actionId:'tori.conversation.send'}>,'modelChoice'|'fileSend'|'workingMemoryTicket'>,version?:{anchorId:string;sourceId:string}){
         if(id===null||!text.trim()||starting.has(id)||managing.has(id)||
            (request!==undefined&&request.sessionId!==id)) throw new Error('TORI_TURN_UNAVAILABLE');
         const previous=runs.get(id);
-        const digest=request?createHash('sha256').update(JSON.stringify([text, request.modelChoice ?? null])).digest('hex'):undefined;
+        const digest=request?createHash('sha256').update(JSON.stringify([text, request.modelChoice ?? null, request.fileSend ?? null, request.workingMemoryTicket ?? null])).digest('hex'):undefined;
         if(request&&previous?.request?.id===request.requestId){
           if(previous.request.digest!==digest)throw new Error('TORI_TURN_UNAVAILABLE');
           return previous.turn.turnId;
@@ -187,7 +199,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         try{
           // The next turn is admitted against the settings that existed at Send,
           // not a later selection racing the durable history read.
-          const settingsRevision=request?.modelChoice?.settingsRevision??opts.modelSelection?.view().revision;
+          const settingsRevision=request?.fileSend?.attachmentConsent.settingsRevision??request?.modelChoice?.settingsRevision??opts.modelSelection?.view().revision;
           const author=runtime.selectResponder
             ? runtime.agents.find(agent=>agent.id===runtime.sessions().find(session=>session.id===id)?.profileId)?.title
             : undefined;
@@ -197,6 +209,8 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           const baseline=version?history.slice(0,index):history;
           const {turn,outcomePromise}=version?await runtime.inlineVersions!.save(id,{requestId:request!.requestId,sourceId:version.sourceId,anchorId:version.anchorId,text}):await runtime.start(id,text,request?{idempotencyKey:request.requestId,
             ...(request.modelChoice?{selectionId:request.modelChoice.id}:{}),
+            ...(request.fileSend?{fileSend:request.fileSend}:{}),
+            ...(request.workingMemoryTicket?{workingMemoryTicket:request.workingMemoryTicket}:{}),
             ...(settingsRevision===undefined?{}:{expectedSettingsRevision:String(settingsRevision)}),
           }:undefined);
           if(turn.status==='completed'||turn.status==='failed'||turn.status==='cancelled'||turn.status==='blocked'){
@@ -249,7 +263,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
         return run.turn.turnId;
       }
     return {
-      read,currentSessionId,
+      read,currentSessionId,peekCurrentSessionId:currentSessionId,
       ...(opts.chatCards?{async chatExtensionAnswer({sessionId,answer}){
         if(currentSessionId()!==sessionId)return false;
         const history=await runtime.history(sessionId);
@@ -311,7 +325,7 @@ export function createWorkspacePorts(runtime:WorkspaceRuntime, opts:{qualificati
           invoked=true;
           // A newer stream delta does not invalidate Stop; the exact active run must still match.
           return request.actionId==='tori.conversation.send' ?
-            sendTurn(id,request.text,{sessionId:id,requestId:request.requestId,modelChoice:request.modelChoice}) :
+            sendTurn(id,request.text,{sessionId:id,requestId:request.requestId,modelChoice:request.modelChoice,fileSend:request.fileSend,workingMemoryTicket:request.workingMemoryTicket}) :
             stopTurn(id,request.runId);
         });
         return invoked&&accepted;

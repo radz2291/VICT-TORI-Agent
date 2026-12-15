@@ -1,3 +1,17 @@
+import {parseMcpFixtureCatalogEnvelope,type McpFixtureCatalogOwnerPort} from './mcp-fixture-catalog.ts';
+import {parseReviewedMcpIntent,type ReviewedMcpOwnerPort} from './reviewed-mcp-connection.ts';
+import {PdfFileError} from './scoped-pdf-files.ts';
+import {pdfUploadBodyLimit,type ConversationPdfPort} from './conversation-pdf-port.ts';
+import {PngFileError} from './scoped-png-files.ts';
+import {pngUploadBodyLimit,type ConversationPngPort} from './conversation-png-port.ts';
+import type {SkillCatalogPort} from './skill-catalog.ts';
+import {SkillLibraryError} from '../settings/skill-library.ts';
+import {ToolGrantError,type ToolSettingsCatalog} from './tool-assignments.ts';
+import {conversationFileMaxBytes,type ConversationFilesPort} from './conversation-files-port.ts';
+import {TextFileError} from './scoped-text-files.ts';
+import {workingMemoryBodyLimit,type OwnerWorkingMemoryPort} from './working-memory-port.ts';
+import {OwnerWorkingMemoryError} from './owner-working-memory.ts';
+import {automaticMemoryUnavailable} from '../shared/automatic-memory-status.ts';
 import {extensionSurfacePrefix,parseExtensionActivation,validExtensionKey} from '../extensions/ui-contract.ts';
 import type {openWorkspaceExtensions} from './workspace-extensions.ts';
 import {stage02Endpoint} from '../browser/stage02-port.ts';
@@ -11,6 +25,8 @@ import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
 import type { InlineVersionCommand } from '../browser/inline-version-port.ts';
 import type { ChatMetadataMutation } from '../workspace/store.ts';
+import {workingMemoryTicketValid} from './working-memory-egress.ts';
+import {parseConversationFileSend} from './file-attachment-admission.ts';
 import type { NativeConversationRequest, TurnSendRequest, WorkspacePort, WorkspaceView } from '../browser/port.ts';
 import type { AgentReasoningScope } from '@victframework/contracts';
 import type { AgentReasoningLiveSubscription } from '@victframework/runtime';
@@ -126,9 +142,16 @@ function nativeConversationAction(obj: Record<string, unknown>): NativeConversat
   if(!release)return;
   const binding = { release, sessionId: obj.sessionId, projectionRevision: obj.projectionRevision };
   const count = Object.keys(obj).length;
-  if (obj.actionId === 'tori.conversation.send' && (count === 7 || count === 8) && requestId(obj.requestId) &&
+  if (obj.actionId === 'tori.conversation.send' && (count === 7 || count === 8 || count === 9) && requestId(obj.requestId) &&
       typeof obj.text === 'string' && obj.text.trim()) {
     const modelChoice = obj.modelChoice;
+    if(count===8&&modelChoice===undefined&&workingMemoryTicketValid(obj.workingMemoryTicket))
+      return {...binding,actionId:obj.actionId,text:obj.text,requestId:obj.requestId,workingMemoryTicket:obj.workingMemoryTicket};
+    if (count === 9 && modelChoice === undefined && Object.hasOwn(obj,'attachments') && Object.hasOwn(obj,'attachmentConsent')) {
+      const fileSend=parseConversationFileSend(obj.attachments,obj.attachmentConsent);
+      if(!fileSend)return;
+      return {...binding,actionId:obj.actionId,text:obj.text,requestId:obj.requestId,fileSend};
+    }
     if (count === 7 && modelChoice === undefined)
       return { ...binding, actionId: obj.actionId, text: obj.text, requestId: obj.requestId };
     if (count !== 8 || !modelChoice || typeof modelChoice !== 'object' || Array.isArray(modelChoice)) return;
@@ -167,6 +190,7 @@ function readJson(req: IncomingMessage, limit: number): Promise<JsonBody> {
 
 export interface LocalWorkspacePort extends WorkspacePort {
   currentSessionId?():string|null|Promise<string|null>;
+  peekCurrentSessionId?():string|null;
   refreshAfterSettingsChange?():void;
   /** Presence makes native Send/Stop the only permitted HTTP turn path. */
   dispatchInstalledConversation?(request: NativeConversationRequest): Promise<boolean>;
@@ -201,16 +225,24 @@ function parseAgentMutation(value:unknown):AgentMutation|undefined{
 export async function startLocalWorkspaceServer(options: {
   assetsDir: string;
   stage02?:Stage02Port;
+  reviewedMcpOwner?:ReviewedMcpOwnerPort;
+  mcpFixtureCatalog?:McpFixtureCatalogOwnerPort;
   extensionUi?:Pick<Awaited<ReturnType<typeof openWorkspaceExtensions>>,'handle'>;
   transitionGate?:Readonly<{begin():boolean;end():void}>;
   archivedDeletion?:ArchivedDeletePort;
   providerConnections?: ProviderConnectionsPort;
+  readToolCatalog?:()=>Promise<ToolSettingsCatalog|undefined>;
   providerSignIn?: EnvironmentPlanSignIn;
   // Explicit offline qualification evidence; not mounted by the live plan launcher.
   inspectNative?: () => Promise<NativeInspectionResult>;
   createWorkspacePort: (sessionId: string) => LocalWorkspacePort | Promise<LocalWorkspacePort>;
   // Explicit narrow owner port, not the settings repository or credential vault.
   instructions?: LocalInstructionsSettings;
+  workingMemory?: OwnerWorkingMemoryPort;
+  conversationFiles?: ConversationFilesPort;
+  conversationImages?:ConversationPngPort;
+  conversationDocuments?:ConversationPdfPort;
+  skillCatalog?: SkillCatalogPort;
   agentManagement?:{view():{profiles:readonly (CustomAgent|{id:string;title:string;builtin:boolean;revision:number;status:'active'})[]};mutate(input:AgentMutation):unknown};
   agentInstructions?: (profileId:string)=>LocalInstructionsSettings;
   port?: number;
@@ -336,20 +368,44 @@ export async function startLocalWorkspaceServer(options: {
       const extension=options.stage02;
       if(!extension){respond(res,404,{error:'NOT_FOUND'});return;}
       if(req.method!=='GET'&&req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{error:'INVALID_METHOD'});return;}
+      const project=async(state:Awaited<ReturnType<Stage02Port['read']>>)=>({ ...state,
+        ...(options.reviewedMcpOwner?{reviewedMcp:await options.reviewedMcpOwner.read()}:{}),
+        ...(options.mcpFixtureCatalog?{mcpFixtureCatalog:await options.mcpFixtureCatalog.read()}:{}),
+      });
       try{
-        if(req.method==='GET'){respond(res,200,await extension.read());return;}
+        if(req.method==='GET'){
+          const state=await extension.read();
+          respond(res,200,await project(state));return;
+        }
         if(req.headers.origin!==origin){respond(res,403,{error:'INVALID_ORIGIN'});return;}
         if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
           respond(res,415,{error:'JSON_REQUIRED'});return;
         }
         const parsed=await readJson(req,LIMIT);
         if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{error:'BODY_TOO_LARGE'});return;}
+        const stillOwner=()=>!closed&&session.expires>Date.now()&&sessions.get(supplied[0].slice(cookieName.length+1))===session;
+        const catalogIntent=parsed.kind==='valid'&&parseMcpFixtureCatalogEnvelope(parsed.value);
+        if(catalogIntent&&options.mcpFixtureCatalog){
+          if(!stillOwner()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+          await options.mcpFixtureCatalog.command(catalogIntent,stillOwner);
+          port.refreshAfterSettingsChange?.();
+          respond(res,200,await project(await extension.read()));return;
+        }
+        const reviewIntent=parsed.kind==='valid'&&parseReviewedMcpIntent(parsed.value);
+        if(reviewIntent&&options.reviewedMcpOwner){
+          if(!stillOwner()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
+          await options.reviewedMcpOwner.command(reviewIntent,stillOwner);
+          port.refreshAfterSettingsChange?.();
+          respond(res,200,await project(await extension.read()));return;
+        }
         const intent=parsed.kind==='valid'&&parseStage02Intent(parsed.value);
         if(!intent){respond(res,400,{error:'INVALID'});return;}
         if(closed||session.expires<=Date.now()){respond(res,401,{error:'LOCAL_SESSION_REQUIRED'});return;}
         const state=await extension.command(intent);
         port.refreshAfterSettingsChange?.();
-        respond(res,200,state);
+        // The detail view replaces its snapshot on writes, so keep the same
+        // authenticated review projection after enable/disable as on GET.
+        respond(res,200,await project(state));
       }catch(error){
         const code=error instanceof Stage02Error?error.code:'UNAVAILABLE';
         respond(res,{INVALID:400,DENIED:403,STALE:409,BUSY:423,UNAVAILABLE:503}[code],{error:code});
@@ -389,6 +445,213 @@ export async function startLocalWorkspaceServer(options: {
         respond(res, 401, { error: 'LOCAL_SESSION_REQUIRED' }); return;
       }
       respond(res, inspection.state === 'available' ? 200 : inspection.state === 'stale' ? 409 : 503, inspection);
+      return;
+    }
+
+    const documents=raw==='/api/environment/documents'||raw.startsWith('/api/environment/documents?')||raw.startsWith('/api/environment/documents/download?')||raw.startsWith('/api/environment/documents/recorded-revision?');
+    const binaryFiles=documents?options.conversationDocuments:
+      (raw==='/api/environment/images'||raw.startsWith('/api/environment/images?')||raw.startsWith('/api/environment/images/download?')||raw.startsWith('/api/environment/images/recorded-revision?'))?options.conversationImages:undefined;
+    if(binaryFiles){
+      const controller=new AbortController();
+      res.once('close',()=>controller.abort());
+      const signal=controller.signal;
+      const active=()=>!closed&&session.expires>Date.now()&&!signal.aborted;
+      const currentSession=async()=>port.currentSessionId?await port.currentSessionId():(await port.read()).sessionId;
+      if(!active()){respond(res,401,{code:'LOCAL_SESSION_REQUIRED'});return;}
+      res.setHeader('Cache-Control','private, no-store');
+      try{
+        const url=new URL(raw,origin),historical=url.pathname.endsWith('/recorded-revision');
+        const download=historical||url.pathname.endsWith('/download');
+        if(req.method==='GET'){
+          const keys=historical?['sessionId','turnId','fileId','revision']:download?['sessionId','fileId','revision']:['sessionId'];
+          if([...url.searchParams.keys()].length!==keys.length||keys.some(key=>url.searchParams.getAll(key).length!==1)){
+            respond(res,400,{code:'INVALID_INPUT'});return;
+          }
+          const id=url.searchParams.get('sessionId')!;
+          if(id!==await currentSession()||!active()){respond(res,404,{code:'NOT_FOUND'});return;}
+          if(!download){respond(res,200,binaryFiles.list(id,active,signal));return;}
+          const fileId=url.searchParams.get('fileId')!,revision=url.searchParams.get('revision')!;
+          const result=historical?await binaryFiles.downloadByReceipt(id,url.searchParams.get('turnId')!,fileId,revision,active,signal):
+            await binaryFiles.download(id,fileId,revision,active,signal);
+          // Final async authorization must see any path change caused while
+          // the selected-chat lookup resolves; no awaits after this recheck.
+          if(id!==await currentSession()||!active()||('recheck' in result&&!await result.recheck())||
+             !active()||('stillPresent' in result&&!result.stillPresent())||
+             (port.peekCurrentSessionId&&port.peekCurrentSessionId()!==id)){
+            respond(res,404,{code:'NOT_FOUND'});return;
+          }
+          res.writeHead(200,{...result.headers,'Content-Length':result.bytes.length});res.end(result.bytes);return;
+        }
+        if(req.method!=='POST'||download||url.search){
+          res.setHeader('Allow',download?'GET':'GET, POST');respond(res,405,{code:'INVALID_METHOD'});return;
+        }
+        if(req.headers.origin!==origin){respond(res,403,{code:'INVALID_ORIGIN'});return;}
+        if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+          respond(res,415,{code:'JSON_REQUIRED'});return;
+        }
+        const body=await readJson(req,documents?pdfUploadBodyLimit:pngUploadBodyLimit);
+        if(body.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{code:'BODY_TOO_LARGE'});return;}
+        if(body.kind!=='valid'||!body.value||typeof body.value!=='object'||Array.isArray(body.value)){
+          respond(res,400,{code:'INVALID_INPUT'});return;
+        }
+        const data=body.value as Record<string,unknown>;
+        if(data.sessionId!==await currentSession()||typeof data.sessionId!=='string'||!active()){
+          respond(res,404,{code:'NOT_FOUND'});return;
+        }
+        const result=await binaryFiles.change(data,active,signal);
+        if(!active()||data.sessionId!==await currentSession()){respond(res,404,{code:'NOT_FOUND'});return;}
+        respond(res,200,result);
+      }catch(error){
+        if(!active())return;
+        const code=error instanceof PdfFileError||error instanceof PngFileError?error.code:error instanceof TextFileError?error.code:'UNAVAILABLE';
+        const status={DENIED:404,NOT_FOUND:404,CONFLICT:409,UNSUPPORTED_TEXT:422,UNSUPPORTED_IMAGE:422,UNSUPPORTED_PDF:422,FILE_TOO_LARGE:413,
+          INVALID_INPUT:400,UNAVAILABLE:503,CANCELLED:409}[code];
+        respond(res,status,{code:code==='DENIED'?'NOT_FOUND':code});
+      }
+      return;
+    }
+
+    if(options.conversationFiles&&
+      (raw==='/api/environment/files'||raw.startsWith('/api/environment/files?')||raw.startsWith('/api/environment/files/download?')||raw.startsWith('/api/environment/files/recorded-revision?'))){
+      const files=options.conversationFiles;
+      const controller=new AbortController();
+      res.once('close',()=>controller.abort());
+      const signal=controller.signal;
+      const active=()=>!closed&&session.expires>Date.now()&&!signal.aborted;
+      const currentSession=async()=>port.currentSessionId?await port.currentSessionId():(await port.read()).sessionId;
+      const exactQuery=(query:URLSearchParams,fields:readonly string[])=>
+        [...query.keys()].length===fields.length&&fields.every(k=>query.getAll(k).length===1);
+      try{
+        if(!active()){respond(res,401,{code:'LOCAL_SESSION_REQUIRED'});return;}
+        const url=new URL(raw,origin),historical=url.pathname.endsWith('/recorded-revision');
+        const download=historical||url.pathname.endsWith('/download');
+        if(req.method==='GET'){
+          if(!exactQuery(url.searchParams,historical?['sessionId','turnId','fileId','revision']:download?['sessionId','fileId','revision']:['sessionId'])){
+            respond(res,400,{code:'INVALID_INPUT'});return;
+          }
+          const requested=url.searchParams.get('sessionId')!;
+          if(requested!==await currentSession()||!active()){respond(res,404,{code:'NOT_FOUND'});return;}
+          if(download){
+            const fileId=url.searchParams.get('fileId')!,revision=url.searchParams.get('revision')!;
+            const result=historical?await files.downloadByReceipt(requested,url.searchParams.get('turnId')!,fileId,revision,active,signal):
+              await files.download(requested,fileId,revision,active,signal);
+            if(requested!==await currentSession()||!active()){respond(res,404,{code:'NOT_FOUND'});return;}
+            res.writeHead(200,{...result.headers,'Content-Length':result.bytes.length});
+            res.end(result.bytes);return;
+          }
+          res.setHeader('Cache-Control','private, no-store');
+          respond(res,200,files.list(requested,active,signal));return;
+        }
+        if(req.method!=='POST'||download||url.search){
+          res.setHeader('Allow',download?'GET':'GET, POST');respond(res,405,{code:'INVALID_METHOD'});return;
+        }
+        if(req.headers.origin!==origin){respond(res,403,{code:'INVALID_ORIGIN'});return;}
+        if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+          respond(res,415,{code:'JSON_REQUIRED'});return;
+        }
+        const parsed=await readJson(req,6*conversationFileMaxBytes+4096);
+        if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{code:'BODY_TOO_LARGE'});return;}
+        if(parsed.kind!=='valid'||!parsed.value||typeof parsed.value!=='object'||Array.isArray(parsed.value)){
+          respond(res,400,{code:'INVALID_INPUT'});return;
+        }
+        const row=parsed.value as Record<string,unknown>;
+        if(typeof row.sessionId!=='string'||row.sessionId!==await currentSession()||!active()){
+          respond(res,404,{code:'NOT_FOUND'});return;
+        }
+        if(row.operation==='search'){
+          const result=await files.search(row,active,signal);
+          if(row.sessionId!==await currentSession()||!active()){respond(res,404,{code:'NOT_FOUND'});return;}
+          if(!result.stillCurrent()){respond(res,409,{code:'CONFLICT'});return;}
+          res.setHeader('Cache-Control','private, no-store');
+          respond(res,200,{hits:result.hits});return;
+        }
+        const result=await files.change(row,active,signal);
+        res.setHeader('Cache-Control','private, no-store');
+        respond(res,200,result);
+      }catch(error){
+        if(res.destroyed)return;
+        const code=error instanceof TextFileError?error.code:'UNAVAILABLE';
+        const status={DENIED:404,NOT_FOUND:404,CONFLICT:409,UNSUPPORTED_TEXT:422,FILE_TOO_LARGE:413,
+          INVALID_INPUT:400,UNAVAILABLE:503,CANCELLED:409}[code];
+        respond(res,status,{code:code==='DENIED'?'NOT_FOUND':code});
+      }
+      return;
+    }
+
+    if(raw==='/api/environment/skills'&&options.skillCatalog){
+      if(closed||session.expires<=Date.now()){respond(res,401,{code:'LOCAL_SESSION_REQUIRED'});return;}
+      const catalog=options.skillCatalog;
+      res.setHeader('Cache-Control','private, no-store');
+      try{
+        if(req.method==='GET'){respond(res,200,{...catalog.view(),modelDispatch:catalog.modelDispatch()});return;}
+        if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{code:'INVALID_METHOD'});return;}
+        if(req.headers.origin!==origin){respond(res,403,{code:'INVALID_ORIGIN'});return;}
+        if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+          respond(res,415,{code:'JSON_REQUIRED'});return;
+        }
+        // The owner-reviewed text bundle has a bounded aggregate, including JSON escapes.
+        const parsed=await readJson(req,1600*1024);
+        if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{code:'BODY_TOO_LARGE'});return;}
+        if(parsed.kind!=='valid'){respond(res,400,{code:'INVALID_SKILL_OPERATION'});return;}
+        if(closed||session.expires<=Date.now()){respond(res,401,{code:'LOCAL_SESSION_REQUIRED'});return;}
+        if(options.skillCatalog!==catalog){respond(res,409,{code:'TORI_SKILL_POLICY_STALE'});return;}
+        // Library enablement and assignment are owner preferences, not helper permissions.
+        const result=catalog.command(parsed.value);
+        port.refreshAfterSettingsChange?.();
+        respond(res,200,{...result,modelDispatch:catalog.modelDispatch()});
+      }catch(error){
+        const code=error instanceof SkillLibraryError?error.code:'TORI_SKILL_LIBRARY_UNAVAILABLE';
+        respond(res,{TORI_SKILL_POLICY_STALE:409,TORI_SKILL_IMPORT_INVALID:422,TORI_SKILL_NOT_FOUND:404,
+          TORI_SKILL_LIBRARY_UNAVAILABLE:503}[code],{code});
+      }
+      return;
+    }
+
+    if(options.workingMemory&&
+      (raw==='/api/environment/working-memory'||raw.startsWith('/api/environment/working-memory?'))){
+      const memory=options.workingMemory;
+      const active=()=>!closed&&session.expires>Date.now()&&!res.destroyed;
+      const selected=async()=>port.currentSessionId?await port.currentSessionId():(await port.read()).sessionId;
+      res.setHeader('Cache-Control','private, no-store');
+      if(!active()){respond(res,401,{code:'LOCAL_SESSION_REQUIRED'});return;}
+      try{
+        const url=new URL(raw,origin);
+        if(req.method==='GET'){
+          const id=url.searchParams.get('sessionId');
+          if(!id||[...url.searchParams.keys()].length!==1){respond(res,400,{code:'INVALID_INPUT'});return;}
+          if(id!==await selected()||!active()){respond(res,404,{code:'NOT_FOUND'});return;}
+          const result=await memory.inspect(id,active);
+          if(id!==await selected()||!active()){respond(res,404,{code:'NOT_FOUND'});return;}
+          respond(res,200,{...result,automaticMemory:automaticMemoryUnavailable});return;
+        }
+        if(req.method!=='POST'||url.search){res.setHeader('Allow','GET, POST');respond(res,405,{code:'INVALID_METHOD'});return;}
+        if(req.headers.origin!==origin){respond(res,403,{code:'INVALID_ORIGIN'});return;}
+        if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+          respond(res,415,{code:'JSON_REQUIRED'});return;
+        }
+        const parsed=await readJson(req,workingMemoryBodyLimit);
+        if(parsed.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{code:'BODY_TOO_LARGE'});return;}
+        if(parsed.kind!=='valid'||!parsed.value||typeof parsed.value!=='object'||Array.isArray(parsed.value)){
+          respond(res,400,{code:'INVALID_INPUT'});return;
+        }
+        const row=parsed.value as Record<string,unknown>;
+        if(typeof row.sessionId!=='string'||row.sessionId!==await selected()||!active()){respond(res,404,{code:'NOT_FOUND'});return;}
+        // Only the existing manual note actions reach its native controller.
+        // In particular an automatic opt-in never opens an automatic store,
+        // resolves a role, or modifies the manual note.
+        if(row.action!=='set-enabled'&&row.action!=='replace'&&row.action!=='delete'){
+          respond(res,400,{code:'invalid'});return;
+        }
+        const result=await memory.change(row,active);
+        port.refreshAfterSettingsChange?.();
+        if(row.sessionId!==await selected()||!active()){respond(res,404,{code:'NOT_FOUND'});return;}
+        respond(res,200,{...result,automaticMemory:automaticMemoryUnavailable});
+      }catch(error){
+        if(!active())return;
+        if(error instanceof OwnerWorkingMemoryError){
+          respond(res,{invalid:400,conflict:409,unavailable:404}[error.code],{code:error.code});
+        }else respond(res,503,{code:'UNAVAILABLE'});
+      }
       return;
     }
 
@@ -508,6 +771,39 @@ export async function startLocalWorkspaceServer(options: {
           isActive:()=>!closed&&session.expires>Date.now()&&[...sessions.values()].includes(session)});
         respond(res,200,result);
       }catch{respond(res,503,{error:'TORI_PLAN_CONNECTION_UNAVAILABLE'});}
+      return;
+    }
+
+    if(raw==='/api/environment/tools'&&options.readToolCatalog){
+      res.setHeader('Cache-Control','private, no-store');
+      const active=()=>!closed&&session.expires>Date.now()&&!res.destroyed&&[...sessions.values()].includes(session);
+      if(!active()){respond(res,401,{code:'LOCAL_SESSION_REQUIRED'});return;}
+      try{
+        if(req.method==='GET'){
+          const catalog=await options.readToolCatalog();
+          if(!active()){respond(res,401,{code:'LOCAL_SESSION_REQUIRED'});return;}
+          if(!catalog){respond(res,404,{code:'NOT_FOUND'});return;}
+          respond(res,200,catalog.view());return;
+        }
+        if(req.method!=='POST'){res.setHeader('Allow','GET, POST');respond(res,405,{code:'INVALID_METHOD'});return;}
+        if(req.headers.origin!==origin){respond(res,403,{code:'INVALID_ORIGIN'});return;}
+        if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){
+          respond(res,415,{code:'JSON_REQUIRED'});return;
+        }
+        const data=await readJson(req,4096);
+        if(data.kind==='too-large'){res.setHeader('Connection','close');respond(res,413,{code:'BODY_TOO_LARGE'});return;}
+        if(data.kind!=='valid'){respond(res,400,{code:'TORI_TOOL_INVALID'});return;}
+        const catalog=await options.readToolCatalog();
+        if(!active()){respond(res,401,{code:'LOCAL_SESSION_REQUIRED'});return;}
+        if(!catalog){respond(res,404,{code:'NOT_FOUND'});return;}
+        const result=catalog.command(data.value);
+        port.refreshAfterSettingsChange?.();
+        respond(res,200,result);
+      }catch(error){
+        if(error instanceof ToolGrantError){
+          respond(res,{TORI_TOOL_INVALID:400,TORI_TOOL_STALE:409,TORI_TOOL_UNAVAILABLE:404}[error.code],{code:error.code});
+        }else respond(res,503,{code:'UNAVAILABLE'});
+      }
       return;
     }
 

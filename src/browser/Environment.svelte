@@ -1,4 +1,10 @@
 <script lang="ts">
+  import ToolSettings from './ToolSettings.svelte';
+  import type {ToolSettingsPort} from './tool-settings-port';
+  import SkillInventorySettings from './SkillInventorySettings.svelte';
+  import type {SkillInventoryPort} from './skill-inventory-port';
+  import WorkingMemorySettings from './WorkingMemorySettings.svelte';
+  import type {WorkingMemoryPort} from './working-memory-port';
   import { Tabs } from '@victframework/ui-svelte/catalog/tabs';
   import Puzzle from '@lucide/svelte/icons/puzzle';
   import Stage02Extensions from './Stage02Extensions.svelte';
@@ -23,6 +29,11 @@
     readonly agentProfiles?: readonly {id:string;title:string}[];
     readonly agentInstructions?: (id:string)=>InstructionsPort;
     readonly agentManagement?: AgentManagementPort;
+    readonly toolSettings?:ToolSettingsPort;
+    readonly skillInventory?:SkillInventoryPort;
+    readonly workingMemory?:WorkingMemoryPort;
+    readonly memorySession?:string;
+    readonly memoryAgent?:string;
     readonly providerConnections?: ProviderConnectionsPort;
     readonly stage02?: Stage02Port;
     readonly onExtensionActivation?: () => void;
@@ -32,7 +43,7 @@
     readonly modelSelection?: ModelSelectionView;
     readonly selectModel?: (id: string, revision: number) => Promise<void>;
   }
-  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions, agentManagement, stage02, onExtensionActivation }: Props = $props();
+  let { port:globalPort, modelSelection, selectModel, providerConnections, active, simulated, blockAccountSignIn, agentProfiles, agentInstructions, agentManagement, toolSettings, skillInventory, workingMemory, memorySession, memoryAgent, stage02, onExtensionActivation }: Props = $props();
   let selectedProfile=$state<string>();
   let agentsRefresh=$state<symbol>();
   let managedProfile=$state.raw<ManagedAgent>();
@@ -226,6 +237,9 @@
           <Tabs.Trigger value="instructions"><Bot size={16} aria-hidden="true" /> {agentProfiles?'Agents':'Agent instructions'}</Tabs.Trigger>
         {/if}
         {#if stage02}<Tabs.Trigger value="extensions"><Puzzle size={16} aria-hidden="true" /> Extensions</Tabs.Trigger>{/if}
+        {#if toolSettings}<Tabs.Trigger value="tools">Tools</Tabs.Trigger>{/if}
+        {#if skillInventory}<Tabs.Trigger value="skills">Skills</Tabs.Trigger>{/if}
+        {#if workingMemory}<Tabs.Trigger value="memory">Knowledge &amp; memory</Tabs.Trigger>{/if}
       </Tabs.List>
       {#if providerConnections || modelSelection}
         <Tabs.Content value="models" forceMount hidden={section !== 'models'} class="settings-panel">
@@ -262,6 +276,21 @@
               {#snippet editor()}{@render instructionEditor()}{/snippet}
             </AgentManagement>
           {:else}{@render instructionEditor()}{/if}
+        </Tabs.Content>
+      {/if}
+      {#if toolSettings}
+        <Tabs.Content value="tools" forceMount hidden={section !== 'tools'} class="settings-panel">
+          <ToolSettings port={toolSettings} active={!!active && section === 'tools'} />
+        </Tabs.Content>
+      {/if}
+      {#if skillInventory}
+        <Tabs.Content value="skills" forceMount hidden={section !== 'skills'} class="settings-panel">
+          <SkillInventorySettings port={skillInventory} active={!!active && section === 'skills'} />
+        </Tabs.Content>
+      {/if}
+      {#if workingMemory && memorySession && memoryAgent}
+        <Tabs.Content value="memory" forceMount hidden={section !== 'memory'} class="settings-panel">
+          <WorkingMemorySettings port={workingMemory} sessionId={memorySession} agent={memoryAgent} active={!!active && section === 'memory'} />
         </Tabs.Content>
       {/if}
       {#if stage02}

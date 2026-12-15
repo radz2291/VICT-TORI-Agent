@@ -1,0 +1,60 @@
+{
+  "lockSha256": "2eda000f5c8ccdbb2730ccb57c2b9bee1cf32d6136c14c4ddc2bc9f8ab3a68fa",
+  "registry": {
+    "@mastra/core": {
+      "path": "node_modules/@mastra/core",
+      "version": "1.88.0",
+      "resolved": "https://registry.npmjs.org/@mastra/core/-/core-1.88.0.tgz",
+      "integrity": "sha512-rslEml9PozhgrZ8yTom+Z48VHH0G+daIPkYSxYLuBqUnXYvBHC4Cq2hMNI3kaKq3aN9/MPPM1IUcJ0OPqxrLug==",
+      "archiveSha256": "79c1f70598cebe1e53485f07340625b2039fb25ac90e3f27eb6aa7d5588d45f0",
+      "memberCount": 2555,
+      "memberDigest": "2a5e02dc0cf70b02eb480d036b78704c9f2b5bba0ebf53b92b86e7c40ad37f9f"
+    },
+    "@mastra/schema-compat": {
+      "path": "node_modules/@mastra/schema-compat",
+      "version": "1.4.3",
+      "resolved": "https://registry.npmjs.org/@mastra/schema-compat/-/schema-compat-1.4.3.tgz",
+      "integrity": "sha512-W7Xq/oSsg2F6YlorbcsJk7iOkyGztTSmOOD1apKyoZHmYuEfngv24h7Dc8OkoMTioVc4DmoZT0JZw0mn/c14pA==",
+      "archiveSha256": "4091d38ed8b17f2f34d2c2cb4e86489b5c25443329873973643652eedaf7aeff",
+      "memberCount": 115,
+      "memberDigest": "246783bc40786b7a3932975428862860f124133df6bd0a1088635a9a2f31a8ce"
+    },
+    "@mastra/mcp": {
+      "path": "node_modules/@victframework/mastra/node_modules/@mastra/mcp",
+      "version": "2.13.0",
+      "resolved": "https://registry.npmjs.org/@mastra/mcp/-/mcp-2.13.0.tgz",
+      "integrity": "sha512-UixgCvpGpGnryA86ORUwCgfLQcTkdioa1h7/wccZfYt430zPZNxGu5M30IQIB2iYwajhJ2sz8+ATYT5o3ylTQg==",
+      "archiveSha256": "60ff7b05962e18ae537cb99119cf286ff3d83ff263b36c6f7eb328f7ea9dba0b",
+      "memberCount": 113,
+      "memberDigest": "9bfe7bcc60d7828589ede80d62208be881bba17c299d4d5f20ca254a0ff2bca6"
+    }
+  },
+  "localSha256": {
+    "vendor/r0/mastra-libsql-1.34.0-r0.mcp.0.tgz": "c468b8b98d4c23bb7e26327d9668bacbc0d1b3f7eb279f8b2d3c3bb28bb3ad2b",
+    "vendor/r0/mastra-memory-1.43.0-r0.mcp.0.tgz": "c544d71915d9714222f4fbb7f0eb90c0faea341038876fb2aa90292bc7e63a91",
+    "vendor/r0/runed-0.37.1-r0.1.tgz": "d865b5e20924d44f5a43f18e2382529066aa1f32e4eb37f7880a3c81423c7a4e",
+    "vendor/r0/victframework-appdata-sqlite-0.4.0-r0.alpha.35d00e18.tgz": "c2bb76c12aee51d7c93fc59007ffb1477d32a3bfdeffe61baf721965f18f6054",
+    "vendor/r0/victframework-application-0.4.0-r0.alpha.35d00e18.tgz": "884ba32c5aea7a8a97b6760876b7aecf8cde1f641fa815c314061886567abd10",
+    "vendor/r0/victframework-contracts-0.4.0-r0.alpha.35d00e18.tgz": "a00a90e9c2291ad1e194aaa965d7c941197792bd288b9540446196aaf1ab2197",
+    "vendor/r0/victframework-control-0.4.0-r0.alpha.35d00e18.tgz": "0738a73f3c310b9bce74540f1ee1a58cba54272bfa8d8e7f551be1a90a0bcb0f",
+    "vendor/r0/victframework-kernel-0.4.0-r0.alpha.35d00e18.tgz": "1cef933baed6dfdc348bb264bee05bd632f10d4e002a8f5ff0d54f10009fb72f",
+    "vendor/r0/victframework-mastra-0.4.0-r0.alpha.35d00e18.tgz": "cb9d1a229a015a25d1cbb733f25aac7ce6fb7fb8bcc8e8da78750a44d52105d7",
+    "vendor/r0/victframework-runtime-0.4.0-r0.alpha.35d00e18.tgz": "6a9b86e97231effddf7ac05ca7d6d536cdc120d6d81d1a24f1fa0a259824e483",
+    "vendor/r0/victframework-scaffolder-0.4.0-r0.alpha.35d00e18.tgz": "e4b407931e985c4b7882e8051bd3f04c32fb37ac2edbda5998b23d14a4f468bf",
+    "vendor/r0/victframework-sdk-0.4.0-r0.alpha.35d00e18.tgz": "8985bcf60e1ee2fb2263d041623facf3865ef0b1891185aab23338acbf4b8b64",
+    "vendor/r0/victframework-server-0.4.0-r0.alpha.35d00e18.tgz": "47e8449ad24a28b6958cba68474966545e8fbed5c05ea8ae2060c59eab80bc7d",
+    "vendor/r0/victframework-store-sqlite-0.4.0-r0.alpha.35d00e18.tgz": "7268ac6cd1a36301d69e9e810f5abf7fbe5529880fd065f80dbb41fd21f242d4",
+    "vendor/r0/victframework-ui-0.4.0-r0.alpha.35d00e18.tgz": "aed669a0e2ea85746cc2aa90781191ae938652172c23999c7c108b1ef88dc9c4",
+    "vendor/r0/victframework-ui-ai-svelte-0.4.0-r0.alpha.35d00e18.tgz": "afa0781cb4a85fd70502fb77bb232575da07efa60bca8c95b05c7c8df7d6af80",
+    "vendor/r0/victframework-ui-svelte-0.4.0-r0.alpha.35d00e18.tgz": "47117c931f9ea80f92cca5d919f4ffd69dc3dff0e9f2b403ca86ac2c73d2c0fe"
+  },
+  "framework": {
+    "receiptSha256": "2b5d861e08249a4763099ab07af14248204378cca0f09e0952e6f766a2a871f0",
+    "source": "35d00e188bcdd3935cbc4f666315d679914718b9",
+    "commit": "d50b737445154d596bd32263366839df4e14cbf8",
+    "tree": "738c2e3d338673e7cd29912cc51072c67e3e2703",
+    "lockSha256": "f2816a6b9a2110d8332c58ea7879a8dfc99ac3b153e9a4fb8582cb2952f37b2c",
+    "setDigest": "4424587d375ec7075762568a31c7cb710c13785e0223b12cf6d2f4fc5456e786",
+    "release": "0.4.0-r0.alpha.35d00e18"
+  }
+}

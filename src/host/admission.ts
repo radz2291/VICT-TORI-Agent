@@ -1,5 +1,5 @@
 import type { AgentTurnAdmissionResolver, AgentTurnExecutor } from '@victframework/control';
-import type { AgentTurnAdmissionBinding } from '@victframework/runtime';
+import type { AgentTurnAdmissionBinding, AgentTurnFileRef } from '@victframework/runtime';
 
 type Tool = AgentTurnAdmissionBinding['allowedTools'][number];
 
@@ -51,6 +51,8 @@ export interface ToriAdmissionInputs {
   /** Resolve a single revision of trusted owner choices and effect policy. */
   readSelection(actor: Request['actor'], session: SessionBinding, selectionId?: string):
     MaybePromise<OwnerSelection | undefined>;
+  /** Server-only eligibility for the exact user-selected file references. */
+  admitFiles?(actor:Request['actor'],session:SessionBinding,choice:OwnerSelection,refs:readonly AgentTurnFileRef[]):MaybePromise<boolean>;
   /** Only trusted host composition; must not access credentials or dispatch. */
   resolveVariant?(input: Readonly<{
     session: SessionBinding;
@@ -109,6 +111,10 @@ export function createToriAdmissionResolver(inputs: ToriAdmissionInputs): AgentT
     const exact = candidates.filter(a => a.activationVersion === choice.targetActivationVersion);
     if (exact.length !== 1 || !exact[0]) return;
 
+    const fileRefs=request.selectors.fileRefs;
+    if (fileRefs && (choice.requestedTools.length || !await inputs.admitFiles?.(request.actor,session,choice,fileRefs))) return;
+    if (!fileRefs && (choice.selectionId.startsWith('file.')||choice.selectionId.startsWith('file-png.')||choice.selectionId.startsWith('file-pdf.'))) return;
+    if (fileRefs && choice.selectionId.startsWith('wm.')) return;
     const allowedTools = choice.requestedTools;
     const permitted = new Set(choice.permittedTools.map(toolKey));
     const keys = allowedTools.map(toolKey);
@@ -133,6 +139,7 @@ export function createToriAdmissionResolver(inputs: ToriAdmissionInputs): AgentT
       ...activation,
       providerConnectionId:choice.providerConnectionId, providerId:choice.providerId, modelId:choice.modelId,
       behaviorMode:choice.behaviorMode, allowedTools,
+      ...(fileRefs?{fileRefs}:{}),
     });
   }
   return async request => {

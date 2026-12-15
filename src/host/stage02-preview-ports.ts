@@ -45,6 +45,7 @@ export function createStage02PreviewPorts(){
       return {
         read,
         async currentSessionId(){await ensureCurrent();return target.currentSessionId?target.currentSessionId():(await target.read()).sessionId;},
+        peekCurrentSessionId(){return activeEpoch===epoch?target.peekCurrentSessionId?.()??null:null;},
         subscribe(next){
           listener=next;
           subscriptions.add(session);

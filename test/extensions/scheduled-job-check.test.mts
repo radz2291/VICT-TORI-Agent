@@ -15,7 +15,7 @@ import {
   scheduledJobCheckPermission,scheduledJobCheckScheduleId,scheduledJobCheckWorkflowId,
   type ScheduledJobCheckResult,type ScheduledJobObservation,
 } from '../../extensions/scheduled-job-check/capability.ts';
-import {loadExtensionPackage,resolveExtensionCandidate} from '../../src/extensions/index.ts';
+import {ExtensionResolutionError,loadExtensionPackage,resolveExtensionCandidate,type ExtensionKit} from '../../src/extensions/index.ts';
 import {compileExtensionComposition} from '../../src/host/extension-composition.ts';
 import {openStage02ScheduleJournal} from '../../src/host/stage02-schedule-journal.ts';
 
@@ -29,10 +29,20 @@ const manifest=loadExtensionPackage(packageDir);
 function hash(file:string){
   return 'sha256:'+createHash('sha256').update(readFileSync(join(packageDir,file))).digest('hex');
 }
-function compile(){
+// Derive the positive kit from the active application and renderer pins, not
+// the extension manifest under test or the retired Stage 02 overlay.
+const {packages:activeLock}=JSON.parse(readFileSync(new URL('../../package-lock.json',import.meta.url),'utf8')) as {
+  packages:Record<string,{version:string}>;
+};
+const activeCompatibility:ExtensionKit={
+  extensionApi:'1.0.0',vict:activeLock['node_modules/@victframework/application']!.version,
+  renderer:activeLock['node_modules/@victframework/ui-svelte']!.version,
+  packageSetDigest:'sha256:'+'3'.repeat(64), // fixture binding; installed bytes are verified by verify:r0-packages
+};
+function compile(compatibility:ExtensionKit=activeCompatibility){
   const resolved=resolveExtensionCandidate({
     packages:[{snapshot:manifest}],
-    compatibility:{extensionApi:'1.0.0',vict:'0.4.0-rc.1',renderer:'0.4.0-rc.1',packageSetDigest:'sha256:'+'3'.repeat(64)},
+    compatibility,
     registry:{contributions:scheduledJobCheckBindings(hash('capability.ts')),grants:[scheduledJobCheckGrant]},
     expected:{release:null,occurrence:0},
   });
@@ -58,6 +68,13 @@ test('exact extension package composes a metadata-only workflow and 08:35 MYT na
   assert.deepEqual(manifest.manifest.grants,[scheduledJobCheckGrant]);
   assert.deepEqual(manifest.manifest.secretSlots,[]);
   assert.ok(compiled.built.sourceEvidence.files.some(file=>file.file===compiled.moduleOrigins[0]?.file));
+});
+
+test('retired RC1 application or renderer pins refuse the active Scheduled Job Check package',()=>{
+  for(const old of [{vict:'0.4.0-rc.1'},{renderer:'0.4.0-rc.1'}]){
+    assert.throws(()=>compile({...activeCompatibility,...old}),
+      (error:unknown)=>error instanceof ExtensionResolutionError&&error.code==='EXTENSION_INCOMPATIBLE_KIT');
+  }
 });
 
 test('real scoped journal distinguishes alerts from quiet states; native retries are absent and output is stable',async t=>{

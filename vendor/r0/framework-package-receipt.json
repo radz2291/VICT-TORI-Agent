@@ -1,29 +1,29 @@
 {
   "schema": "vict.r0.package-set@1",
-  "sourceCommit": "efb28f27f6553b95346e11a9abb0eb4f3f41a673",
-  "sourceTree": "48d293e4d1d649e0bcc769b380da22e6e8739d0e",
-  "lockSha256": "a75955e40c7590cf5e48e137cce422b0ea6722bb381318a23a817582bc85fa3c",
-  "node": "v24.22.3",
-  "npm": "11.19.1",
+  "sourceCommit": "d50b737445154d596bd32263366839df4e14cbf8",
+  "sourceTree": "738c2e3d338673e7cd29912cc51072c67e3e2703",
+  "lockSha256": "f2816a6b9a2110d8332c58ea7879a8dfc99ac3b153e9a4fb8582cb2952f37b2c",
+  "node": "v24.24.0",
+  "npm": "11.21.3",
   "profile": "tori-alpha",
-  "releaseVersion": "0.4.0-r0.alpha.3ab4301a",
-  "versionSeedCommit": "3ab4301a25fce578337e6ebce9edd02d0fcca590",
+  "releaseVersion": "0.4.0-r0.alpha.35d00e18",
+  "versionSeedCommit": "35d00e188bcdd3935cbc4f666315d679914718b9",
   "mastra": {
     "@mastra/core": {
-      "version": "1.88.0-alpha.10",
-      "integrity": "sha512-HKPV/Aa/lMP74o8F0xRYpfilF/CtPibtYPJXy5lXlA7pE8hiD9CU/XeJs7WTKvtKgYyTWOLir7XlRAf2/FpXXA=="
+      "version": "1.88.0",
+      "integrity": "sha512-rslEml9PozhgrZ8yTom+Z48VHH0G+daIPkYSxYLuBqUnXYvBHC4Cq2hMNI3kaKq3aN9/MPPM1IUcJ0OPqxrLug=="
     },
     "@mastra/libsql": {
-      "version": "1.34.0-alpha.5.r0.2",
-      "integrity": "sha512-2xyowAyf0IwWvR/aJt0LUu0ZenjnsahruJ0Ne1XNnzqGk+8ZMQ47xOr2pOSVoCmC86dgkt2Lu6E8v1+lSm2LOg=="
+      "version": "1.34.0-r0.mcp.0",
+      "integrity": "sha512-Bl7yZ6H3Fr/VTrSRwP3j/nZk/i0MjqPTjIfCEMMjbRoh4B9tI3NTIi3nDXalb8OOD1ZvBxJ4fQEtXyu8aR11tQ=="
     },
     "@mastra/memory": {
-      "version": "1.43.0-alpha.7.r0.4",
-      "integrity": "sha512-HM5CRV6PYjKIvea3AoLgFdpbxm8bX0BZZov9r5bjjBH+pUeLPvqgSRyZ6LFIsPaIjBvLnRV41JRNdZudyTx2/A=="
+      "version": "1.43.0-r0.mcp.0",
+      "integrity": "sha512-yIn1eD406DoGk0KoumZ3CYTRqf+onNOzmzLUpAF4v8Us92aHQVQ7EQA+6lCtRrp93ACRx+0Lftp+fvOgu8whqA=="
     },
     "@mastra/schema-compat": {
-      "version": "1.4.3-alpha.0",
-      "integrity": "sha512-2JVRGO/rIwbim0v7Cxxo6rkMp84QKpdxPhU9sxxejSLi/79kR3JX7h7qd4fY5YZfW6RhW+rT6oEk081VCu9pfQ=="
+      "version": "1.4.3",
+      "integrity": "sha512-W7Xq/oSsg2F6YlorbcsJk7iOkyGztTSmOOD1apKyoZHmYuEfngv24h7Dc8OkoMTioVc4DmoZT0JZw0mn/c14pA=="
     },
     "@mastra/observability": {
       "version": "1.17.5",
@@ -36,17 +36,21 @@
     "pg": {
       "version": "8.22.0",
       "integrity": "sha512-8wih1vVIBMxoUM2oB4soJsD9tDnDpLv4OXBJ+EJzFsvycD+lfyIreC2gGHq78f8jbLLt+bvlPTFdFZfJkOuzAA=="
+    },
+    "@mastra/mcp": {
+      "version": "2.13.0",
+      "integrity": "sha512-UixgCvpGpGnryA86ORUwCgfLQcTkdioa1h7/wccZfYt430zPZNxGu5M30IQIB2iYwajhJ2sz8+ATYT5o3ylTQg=="
     }
   },
   "build": "script-executed-no-clean-install-claim",
-  "setDigest": "f363702b6ada1d0a9870d599e1032e9f27878fb4327d7ce17426cf4e5e2d92f0",
+  "setDigest": "4424587d375ec7075762568a31c7cb710c13785e0223b12cf6d2f4fc5456e786",
   "artifacts": [
     {
       "name": "@victframework/contracts",
-      "filename": "victframework-contracts-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "353cb09365ca38492fc5081821e506437d866a751b5b9d9f03022006b2d66e54",
-      "integrity": "sha512-WkSXQEggJyVvPmY3/z5+7tXlEJR036BykF456Snns/+iZ0Nz4CYYUoWJE0MBUooNVMr2tNE8F/0NiFvbJg0glQ==",
-      "memberDigest": "7d76f2bc5385f3826cf7de79965bf84929d8ecfd3fb4f18f3d3863f974f580eb",
+      "filename": "victframework-contracts-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "a00a90e9c2291ad1e194aaa965d7c941197792bd288b9540446196aaf1ab2197",
+      "integrity": "sha512-I0RUP6c2UZ6eVL/7OP0vD2nHnVtI/z0wD1dolIQbaUUql/puAZIGT6wgcWHcCg0d6sLDm631bRaPp28yUaDO8Q==",
+      "memberDigest": "d784c4ae0443b2840b74718bd419334046a2d1e6ffa6bf249a2bd61009870718",
       "members": [
         {
           "path": "package/dist/agent-reasoning.d.ts",
@@ -268,10 +272,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 1229,
-          "sha256": "26b4dfab40ad3c4903ddc3a3a0ce0175db99761b47bf2d1c1cbb55ae7677eda3",
+          "sha256": "27716e10cc582e2e7c1869e4cf8b3a942b791d73ef579b4174bd7cb327c1bb6a",
           "manifest": {
             "name": "@victframework/contracts",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "Neutral executable input/output promises and structured validation results for Vict graphs. Schema-library adapters are optional subpaths.",
             "exports": {
@@ -326,10 +330,10 @@
     },
     {
       "name": "@victframework/ui",
-      "filename": "victframework-ui-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "3286fb6fcc9d178ed765feda28bea437007dad9982ec2771e1a0fbdf9e3ded9b",
-      "integrity": "sha512-uelpLyPdE+bI9sGVlyecULxSazDwXAVTdIAGhEHElig4Qjlrc6iVqE1lPfQFUf2XmVUcH5kJlQX8RJY1mH/U7w==",
-      "memberDigest": "4247230d0476c050e72aee36288589e7c43071a34b6e4dd13cd07ee444471269",
+      "filename": "victframework-ui-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "aed669a0e2ea85746cc2aa90781191ae938652172c23999c7c108b1ef88dc9c4",
+      "integrity": "sha512-jppR5hiG9fdjUMHCK//IzCxdIorWbNNCNX0/04peAo1wAaq7L864tRT16MtSlPd6cHr6yUfQ5qB7ndIweT7coQ==",
+      "memberDigest": "c634e93855a4a4790c25018b904abe3a9795754dad0701bdab00702f8bcdbd33",
       "members": [
         {
           "path": "package/dist/authoring-semantics.d.ts",
@@ -749,10 +753,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 702,
-          "sha256": "81fbf7a3bef6f48a6de4fb4482fcdd9fe30343d7b9e39a8e92f5b80f93946033",
+          "sha256": "c24c4cd1f65c8023ad6834175e272f3860e8f17df1948c5c295a16da136c2122",
           "manifest": {
             "name": "@victframework/ui",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "Transient, framework-neutral presentation intent derived from an Application Plan.",
             "exports": {
@@ -787,10 +791,10 @@
     },
     {
       "name": "@victframework/sdk",
-      "filename": "victframework-sdk-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "554e0a1042571d744aaa3628e6b1f69875ab283fe21f88eb1921edc86f9f130b",
-      "integrity": "sha512-UFtu4GqopLTPowyn14Pe5vB8BSRS9fT6ZM1EqOuEt8f47Hc7uTJhsFjOOQ4WFo541Z/4wMHyBOgnzmDf6ihOvg==",
-      "memberDigest": "f7816886d24bac7c3b2039172fad1a73d73af06e0189e683fd8d51bebbeb929b",
+      "filename": "victframework-sdk-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "8985bcf60e1ee2fb2263d041623facf3865ef0b1891185aab23338acbf4b8b64",
+      "integrity": "sha512-WWHf9HK7gPDRnf0ivikaiDwdfdJpK+ntEbNVzYkFVdt83g9zRIdFLzndeLCHX/GrleSIeDG1nIt+JjmlTovy/A==",
+      "memberDigest": "fab064223efd74a782bdb411290db56b4f989c312319b1448fc29a2d83ec7cef",
       "members": [
         {
           "path": "package/dist/agent.d.ts",
@@ -976,10 +980,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 1315,
-          "sha256": "c190548b794c2c0ec2f8c2da99131ff0c4a8489509f482005572dd4694b95054",
+          "sha256": "d5c40a2c6f3707a3c3b2548e7546b5aa93b792ba17de5c59a52bf62b6f080984",
           "manifest": {
             "name": "@victframework/sdk",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "Stable, schema-library-neutral authoring ABI for Vict: contracts, capabilities, graphs, capability packs, applications, resources and releases. Optional Zod adapter under ./zod. Has NO dependency on the runtime.",
             "exports": {
@@ -1001,8 +1005,8 @@
               "build": "tsc -p tsconfig.json"
             },
             "dependencies": {
-              "@victframework/contracts": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/ui": "0.4.0-r0.alpha.3ab4301a"
+              "@victframework/contracts": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/ui": "0.4.0-r0.alpha.35d00e18"
             },
             "peerDependencies": {
               "zod": "^3.25.0"
@@ -1034,10 +1038,10 @@
     },
     {
       "name": "@victframework/application",
-      "filename": "victframework-application-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "502273def8d55fc6c242998819020be15db6bc5321fe1192a063b07099e5c452",
-      "integrity": "sha512-/Zw8l3Cbb84yfc52o+lkrmYX920j3Izs7mM0oXaa6EXvRaQBbEtsjwKrXq9JvTekoiMVoKqJR6Oa7ezbrPYmzA==",
-      "memberDigest": "cb96b14811f02d32e69b6c658bc7a0ad9121ddec68ef60b866f91b2e29e2eb11",
+      "filename": "victframework-application-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "884ba32c5aea7a8a97b6760876b7aecf8cde1f641fa815c314061886567abd10",
+      "integrity": "sha512-ycYeuyglVX5KGgjXAAlOggSktqclbPV5M2o4Ab5Hyx0w0b0VnqDYAV6mmX9LtraNscAv4eqW+miw6PKSR5AVXw==",
+      "memberDigest": "e9cc7ad6e57f353dc6fe40d636046b2ffff6f9b082e9c7290c04f73df5b27153",
       "members": [
         {
           "path": "package/dist/app-inspector.d.ts",
@@ -1168,20 +1172,20 @@
         {
           "path": "package/dist/index.d.ts",
           "mode": 420,
-          "bytes": 4424,
-          "sha256": "84034623cef33b621abe43405d3856b5e1f7a9ea164566dcd6026573b0f150e1"
+          "bytes": 4484,
+          "sha256": "6a5755f4d80dd3db372e4eee236581aac57a90aaf50b084d8a2e5cbb18475d10"
         },
         {
           "path": "package/dist/index.js",
           "mode": 420,
-          "bytes": 1917,
-          "sha256": "216acc3ee956e85f6db6b2609d6ed00dd9e6e98e60097b4bebeaf82739102850"
+          "bytes": 1948,
+          "sha256": "dc4692dc79f38dfc81fed2ded88a1db8dfd71e54bf25cf8d197da7600dab218c"
         },
         {
           "path": "package/dist/index.js.map",
           "mode": 420,
-          "bytes": 1227,
-          "sha256": "f71cd34eef4f87b7c4910fcea0d82089223261a7f9b8fd7783e2963350c1d2ba"
+          "bytes": 1240,
+          "sha256": "40675a0e197e0c8298f5de21b0cd51bd78f2b827fe5ba3054326e11f0db2c353"
         },
         {
           "path": "package/dist/installation-description.d.ts",
@@ -1258,20 +1262,20 @@
         {
           "path": "package/dist/native-application-assembly.d.ts",
           "mode": 420,
-          "bytes": 9677,
-          "sha256": "8b08fccd378ab37e77e9acb6eca83d701dffd93c199f9c240953af557c2d28df"
+          "bytes": 11080,
+          "sha256": "79c7a2a1f185b3a3c4882862a828b8933643c4669e728e955be51f4b6ef714c2"
         },
         {
           "path": "package/dist/native-application-assembly.js",
           "mode": 420,
-          "bytes": 21364,
-          "sha256": "465dad8d56ac7169aa87d2ba66f2ddc7af7eefd223ab6737a9228083df6be093"
+          "bytes": 22294,
+          "sha256": "96499d0f88aaaeec6fe899848752ff959f0717909a73331aa1d5028a870e3fb5"
         },
         {
           "path": "package/dist/native-application-assembly.js.map",
           "mode": 420,
-          "bytes": 20673,
-          "sha256": "1631f455ed70b14d8d6eccfd7c0a1ceaefb0e2c4bf36d19f077043c8adfd0bdf"
+          "bytes": 21755,
+          "sha256": "1f21967864ae983b739a2793206244f98b1cf6a4bae7b0f60126de822e2decb7"
         },
         {
           "path": "package/dist/native-binding.d.ts",
@@ -1439,10 +1443,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 1486,
-          "sha256": "ab837d862ea0686e91d6f5dc32a2db0cf025d1ea5f653345561d1b7bdee58d86",
+          "sha256": "549c820c1b98d60efd6888534343bce83d388451591b81507e7d51e21d3e2084",
           "manifest": {
             "name": "@victframework/application",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "Framework-neutral Application Definition compiler, canonical identity, release manifests, renderer contract, and application-data adapter contracts with shared conformance fixtures. Depends on @victframework/contracts, @victframework/sdk and portable @victframework/ui contracts — never on the runtime or a UI framework.",
             "exports": {
@@ -1468,9 +1472,9 @@
               "build": "tsc -p tsconfig.json"
             },
             "dependencies": {
-              "@victframework/contracts": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/sdk": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/ui": "0.4.0-r0.alpha.3ab4301a"
+              "@victframework/contracts": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/sdk": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/ui": "0.4.0-r0.alpha.35d00e18"
             },
             "license": "Apache-2.0",
             "publishConfig": {
@@ -1494,10 +1498,10 @@
     },
     {
       "name": "@victframework/kernel",
-      "filename": "victframework-kernel-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "6e197b390864444472b2267ad731721c398112f6131a39c0b485cba7a3814008",
-      "integrity": "sha512-Dwnw1ERIKOhNAkPJ0khTlNVlpjf9A0fGzlI5tC+CIfRuM4lP+DU0on74iddlbxsQ0mIZjtnY3zNFZ+3YdplkjA==",
-      "memberDigest": "74f0543afd528c92139a7f83edd93afe920df68149d761e1efc70607762ca215",
+      "filename": "victframework-kernel-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "1cef933baed6dfdc348bb264bee05bd632f10d4e002a8f5ff0d54f10009fb72f",
+      "integrity": "sha512-3mZLSH+Zj36WCofnX813/obFAsd8U4tQdPyoav9pTI3oJTUTIVvkd6oAUnFJH+siPLzcUmK7OW8HGGJLDpUtfw==",
+      "memberDigest": "6a69d8e6ce2a14814f965eddd3ed3bdc2b72abe0a81b105f0282c8d4e095df7a",
       "members": [
         {
           "path": "package/dist/agent-profile.d.ts",
@@ -1538,8 +1542,8 @@
         {
           "path": "package/dist/compile.d.ts",
           "mode": 420,
-          "bytes": 2199,
-          "sha256": "ce8057ba4eaacf8f9bae0d70e82718c0d53606f8f826475a20cd2508cfb4e03a"
+          "bytes": 2562,
+          "sha256": "db8565a24d90f66a041ee90e4a5d546664232cbf118dff7f171098ef76da4eb0"
         },
         {
           "path": "package/dist/compile.js",
@@ -1551,7 +1555,7 @@
           "path": "package/dist/compile.js.map",
           "mode": 420,
           "bytes": 39505,
-          "sha256": "dc3be09f4cfe31a9c87ad5b5ea251bb4a012f9df70d34f64be757855d16dbe92"
+          "sha256": "a4ce6430dc74939f96af17098b4e61b977b4d389906e959c9f0134ff5a4a98b0"
         },
         {
           "path": "package/dist/errors.d.ts",
@@ -1592,8 +1596,8 @@
         {
           "path": "package/dist/index.d.ts",
           "mode": 420,
-          "bytes": 2384,
-          "sha256": "80417cca81d63bc428c34333f7734a4ad0cc9987c27915e96e0d77a4fd7271c0"
+          "bytes": 2412,
+          "sha256": "e4e04260b94afa980696d7a8891b551255b9727e25771e2e0236483c6086b0fe"
         },
         {
           "path": "package/dist/index.js",
@@ -1683,10 +1687,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 1062,
-          "sha256": "9067e0d3780fcb4c5538d1ed9fc7539b7052702b31c8f0bc7c21a8633302eb37",
+          "sha256": "7cbc0797d2c0670547f3eba49d340aae64850d10915e3ddef8565e1562ac16de",
           "manifest": {
             "name": "@victframework/kernel",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "Pure graph compilation and execution semantics for Vict. No I/O.",
             "exports": {
@@ -1708,8 +1712,8 @@
               "build": "tsc -p tsconfig.json"
             },
             "dependencies": {
-              "@victframework/contracts": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/sdk": "0.4.0-r0.alpha.3ab4301a"
+              "@victframework/contracts": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/sdk": "0.4.0-r0.alpha.35d00e18"
             },
             "license": "Apache-2.0",
             "publishConfig": {
@@ -1733,10 +1737,10 @@
     },
     {
       "name": "@victframework/appdata-sqlite",
-      "filename": "victframework-appdata-sqlite-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "ac95c7e94720d1f6947c46723445b82e6d968ff6aa9daa87328876792793c4b1",
-      "integrity": "sha512-RUjcz3Wdgoc2TgeJCCjxmCxMW/SRkh1sN5fwwopdeFozgu7RAFQ//a49Ez64BJwcboJQM4splaf0olvW/lwGLA==",
-      "memberDigest": "2f5abeb20005e0e48bb197ab818447c6999dce37f8b50ff6c9b34d662898660f",
+      "filename": "victframework-appdata-sqlite-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "c2bb76c12aee51d7c93fc59007ffb1477d32a3bfdeffe61baf721965f18f6054",
+      "integrity": "sha512-KtZVGkeVgbi9f8IG1Tefue3kzCIBJ11AK4clJIWWPRflB26TVoce0h5MLzlXlnW4FNPDwNVBSffNgmTsosTXAw==",
+      "memberDigest": "c90e973bb15d43a6e8dfa3d21ef763db1f1a2b241cf5ab4ca09d915322708d79",
       "members": [
         {
           "path": "package/dist/adapter.d.ts",
@@ -1814,10 +1818,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 1257,
-          "sha256": "1520b5706d21741a829eaaa325f09eb4211a8ac1d6b96349f2d0c2a6c6d8759a",
+          "sha256": "465e288339b422b8da12682ac0d9f993c5a59098364615a280980516c1cba3fe",
           "manifest": {
             "name": "@victframework/appdata-sqlite",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "Production SQLite application-domain data adapter for the neutral Application Data port, with a separate versioned application-domain migration API. Uses the built-in node:sqlite driver. Application-domain tables and migrations are structurally separate from Vict operational stores.",
             "exports": {
@@ -1835,9 +1839,9 @@
               "build": "tsc -p tsconfig.json"
             },
             "dependencies": {
-              "@victframework/application": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/contracts": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/sdk": "0.4.0-r0.alpha.3ab4301a"
+              "@victframework/application": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/contracts": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/sdk": "0.4.0-r0.alpha.35d00e18"
             },
             "engines": {
               "node": ">=22.13.0"
@@ -1861,10 +1865,10 @@
     },
     {
       "name": "@victframework/runtime",
-      "filename": "victframework-runtime-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "22f59c40d1a371e4186a8c8bd5b19f89e78ef5f93ac888f410d1ab7cbc6829f8",
-      "integrity": "sha512-cJkmdljRQ3Of2pphtkBkEBcRy5S8RX2wABxZYyfo+9tOLZsg/s90wn5waMs/wB/AEAV0N7yaDNwNezdiu5c/yA==",
-      "memberDigest": "d580016c076c1544098eede954cd4aa0e09b0c4d9bc273861d52f40f5d1eaa7f",
+      "filename": "victframework-runtime-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "6a9b86e97231effddf7ac05ca7d6d536cdc120d6d81d1a24f1fa0a259824e483",
+      "integrity": "sha512-QF1rllkZ9ltDIra3tyTF6stg1Q3JfASJ5FSYZA3AKjVVsx9I8PfJwIUNvBBHgHN89TIkbd1NP/wT7kye/5P+kA==",
+      "memberDigest": "02f288c7bb89dea72ef2473410cf4807e4763bdb5d61954376e191f660a9b211",
       "members": [
         {
           "path": "package/dist/agent-delivery.d.ts",
@@ -1937,6 +1941,24 @@
           "mode": 420,
           "bytes": 27960,
           "sha256": "f8f08e582ad0de7867700da1214e1a5835afa05803a5c8fc7ab74a3cd8d315ce"
+        },
+        {
+          "path": "package/dist/agent-turn-file-refs.d.ts",
+          "mode": 420,
+          "bytes": 583,
+          "sha256": "8fd491feb96bc3c5322a51751697b526e5de4d39813110b894b1c71d9480b4d0"
+        },
+        {
+          "path": "package/dist/agent-turn-file-refs.js",
+          "mode": 420,
+          "bytes": 1907,
+          "sha256": "568574e1744f5cada78a8ea4a2d8f92ef3909431b9734644242ef1021b36a5a0"
+        },
+        {
+          "path": "package/dist/agent-turn-file-refs.js.map",
+          "mode": 420,
+          "bytes": 2238,
+          "sha256": "146a3038d3af4f51c8202c54421f290c9bb7fe5770124bc2dde6c1b9d099112b"
         },
         {
           "path": "package/dist/agent-types.d.ts",
@@ -2031,8 +2053,8 @@
         {
           "path": "package/dist/control-types.d.ts",
           "mode": 420,
-          "bytes": 60553,
-          "sha256": "377521afb83ff60a8bf9b3be2a337d570316ffbdd480c2c3cf0d02aadf79f79a"
+          "bytes": 60756,
+          "sha256": "efb2cb6de5feb189506c2623d0263d4a8404fc713a319a3470916019054ee9cb"
         },
         {
           "path": "package/dist/control-types.js",
@@ -2044,7 +2066,7 @@
           "path": "package/dist/control-types.js.map",
           "mode": 420,
           "bytes": 21653,
-          "sha256": "fdebd793533e260e49e78b32ed2557b32f2eed233451b0338823236c59deeebf"
+          "sha256": "cf300b7a6bf5bc10973adbea734eb893764dedc9a5fd703a2439e8b072291c6b"
         },
         {
           "path": "package/dist/description.d.ts",
@@ -2157,20 +2179,20 @@
         {
           "path": "package/dist/index.d.ts",
           "mode": 420,
-          "bytes": 9193,
-          "sha256": "804a651392857756c92438f6278cf7bbf1ceb7d7cb86ec300815ae688457e9eb"
+          "bytes": 9310,
+          "sha256": "f0e03abe1f9d8d545c98632f8b25d3aa7af968463b355ffefe78e844d03b4347"
         },
         {
           "path": "package/dist/index.js",
           "mode": 420,
-          "bytes": 3871,
-          "sha256": "73068ec502770cd7dcd3f4d3e2ac6bd7f5e9cfd0ace4ab16d09acdd6488caf79"
+          "bytes": 3965,
+          "sha256": "4d7266a43d020ff54485de77803c77aafe14f5edf81b5e88af1452d8d14c99a2"
         },
         {
           "path": "package/dist/index.js.map",
           "mode": 420,
-          "bytes": 2266,
-          "sha256": "9eb46d811a0c9f8441017584673ddfe4b5bc57e03c83af305a9550fe5d14e29f"
+          "bytes": 2324,
+          "sha256": "f4914b98c5d55d771fd4d577e6d9246dd93db16687ac3f9f5f1d43eb734bb096"
         },
         {
           "path": "package/dist/operator-config.d.ts",
@@ -2644,10 +2666,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 1170,
-          "sha256": "7be82f206ab62a5a727a73554e4f5e18c66d94027a9c55963bbd6a0f40670e53",
+          "sha256": "a28d8bf0372c6ca01460ea5d2430082c39790faf4770e415c35c97e024fd5e30",
           "manifest": {
             "name": "@victframework/runtime",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "In-process Vict runtime: capability registry, effect policy, execution modes, atomic graph activation, run traces.",
             "exports": {
@@ -2669,9 +2691,9 @@
               "build": "tsc -p tsconfig.json"
             },
             "dependencies": {
-              "@victframework/contracts": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/kernel": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/sdk": "0.4.0-r0.alpha.3ab4301a"
+              "@victframework/contracts": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/kernel": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/sdk": "0.4.0-r0.alpha.35d00e18"
             },
             "license": "Apache-2.0",
             "publishConfig": {
@@ -2695,10 +2717,10 @@
     },
     {
       "name": "@victframework/scaffolder",
-      "filename": "victframework-scaffolder-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "d2ceb89b27d3c2cf2a982b12bd1a1149c256cc7741315fab90eeae61b056a477",
-      "integrity": "sha512-n6igqLdHAbCF4WhNIjxgQ0U3tcBGfYSVZVME5tqfhgKBq8b0/N6UGJPJbg/NEUu44ywuZyyJ6Jzh4Ju6PJciPg==",
-      "memberDigest": "2ea4f25322d828c449f92ce8a3e159da6452d1417926df1d6df0740b221dcb03",
+      "filename": "victframework-scaffolder-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "e4b407931e985c4b7882e8051bd3f04c32fb37ac2edbda5998b23d14a4f468bf",
+      "integrity": "sha512-caLfChcUjdQZbVMxN7T2dtF5PGuR4zKHtIhNz1FEcJ8Xbw77GZi/MDioEs8hsEqGPf0dHMpvkDqrUz/mGe+Jog==",
+      "memberDigest": "37e6251931815ad7f674102ef135879fd45f92de71543eb95ef9c1ad5edad7c5",
       "members": [
         {
           "path": "package/dist/cli.d.ts",
@@ -2794,10 +2816,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 1333,
-          "sha256": "e2c4b2d8d944fa1d9d6052f1e337d669f5a4b01ceb34d7f04cb43f02dec96e41",
+          "sha256": "522e3503f5bba59270a46c8e60ae7489517ac5241d538cac8f629f831f416294",
           "manifest": {
             "name": "@victframework/scaffolder",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "One-time SvelteKit application-host scaffolder for Vict: deterministic, non-destructive, path-safe, idempotent. Generates the generic VICT host, extension locations (code islands), and required configuration. Never overwrites application-owned files and never regenerates ordinary application code.",
             "exports": {
@@ -2822,7 +2844,7 @@
               "build": "tsc -p tsconfig.json"
             },
             "dependencies": {
-              "@victframework/application": "0.4.0-r0.alpha.3ab4301a",
+              "@victframework/application": "0.4.0-r0.alpha.35d00e18",
               "yaml": "2.9.0"
             },
             "engines": {
@@ -2847,10 +2869,10 @@
     },
     {
       "name": "@victframework/ui-svelte",
-      "filename": "victframework-ui-svelte-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "40719c089c7393abc3ef35a47e3ccb7f06732aa5d50c7643241c8890ad55c98a",
-      "integrity": "sha512-rafu/9Wlw+q3Zw8MC9oetfOW2RHedSNh0eJzzxdtp5oXkFBIC0S3BDGIQPPDJmip9PB36/JORkNvxJyhhdC4xA==",
-      "memberDigest": "4434d2cb8b4cbe7404ac19d70f9d8d1954b11ccb28c1cc9a96601d86e7c87b67",
+      "filename": "victframework-ui-svelte-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "47117c931f9ea80f92cca5d919f4ffd69dc3dff0e9f2b403ca86ac2c73d2c0fe",
+      "integrity": "sha512-YqPNDNQezjpEZZDATEC3kdzPoT3xT02pyDEhAkibKhuqHP9hivuoQ4OsP8fcp3E7gK4f5dRvZ5qiCe19wMIqNw==",
+      "memberDigest": "fdb3e86ad7fedb789c977522567db21f16fce88789661fda0cc27f2cbbe01d85",
       "members": [
         {
           "path": "package/CATALOG-USAGE.md",
@@ -3366,10 +3388,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 9619,
-          "sha256": "0dd3bae6cf6f3c3dd160bbf1f179c92e589409a06f0efae2c109ab95e1bacb72",
+          "sha256": "ddd4748d4b4a6bc6d3ec7a29c478460088c727351dfa630eda6078c7a3ac6cd8",
           "manifest": {
             "name": "@victframework/ui-svelte",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "The permanent Svelte renderer for Vict Application Plans: the canonical ApplicationRenderer (mount/update/unmount machinery, generic VitApp host, recursive surface traversal, table/form/overlay adapters, route + structural validation, presentation normalization, canonical form-value conversion) plus the shared presentation components and packaged styles. Framework-neutral packages never depend on Svelte â€” Svelte lives only in this renderer boundary.",
             "exports": {
@@ -3630,9 +3652,9 @@
             "dependencies": {
               "@floating-ui/dom": "1.8.0",
               "@internationalized/date": "^3.12.4",
-              "@victframework/application": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/sdk": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/ui": "0.4.0-r0.alpha.3ab4301a",
+              "@victframework/application": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/sdk": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/ui": "0.4.0-r0.alpha.35d00e18",
               "bits-ui": "2.19.3"
             },
             "peerDependencies": {
@@ -4853,28 +4875,28 @@
     },
     {
       "name": "@victframework/control",
-      "filename": "victframework-control-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "d078b66ba07bf9c2ff51e651dfd5c4c3e8f67aaa23336947c93b271eeefe571d",
-      "integrity": "sha512-2eo8I0uiM5ijQDToUX90EViLu4Ah/dGcHfr1LXVVTRbjfh33ONAZytjwutq5vKwrVa5r37ZXGWC74JEoR0QAaA==",
-      "memberDigest": "e081a254fd3a2a99cdb0d20e00dc647750b54471b2fee6a0481035b70139c8c1",
+      "filename": "victframework-control-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "0738a73f3c310b9bce74540f1ee1a58cba54272bfa8d8e7f551be1a90a0bcb0f",
+      "integrity": "sha512-0wPfg/OlUodZR1rMifualHIz7vRVHq3TrlVAv4iZzBOZ9updv7DLysjOMp2CR1tyS5SS7t56YdwZ4g1wjvHZSw==",
+      "memberDigest": "a7b5c1d61247b4d71ea73b6598dfa5292acd4b8a7f37d76cf3e83666ecbe18f4",
       "members": [
         {
           "path": "package/dist/agent-turns.d.ts",
           "mode": 420,
-          "bytes": 9147,
-          "sha256": "9cf1dba4cc536b9a2d17bbf2fbf8fa292c440bd90e7cac6a368c1e09b40b2ac4"
+          "bytes": 9264,
+          "sha256": "e31f5c425c98fee5e59b7731b55bc0960aabf9e5b3e74e6c0506177f205107e3"
         },
         {
           "path": "package/dist/agent-turns.js",
           "mode": 420,
-          "bytes": 27812,
-          "sha256": "2b35078f3c98dbf47cf1be006027a72b7a8f9cba97c266e64c8f5b620cd34b57"
+          "bytes": 29071,
+          "sha256": "6316a9c5f55726300742344d305aa171738d9e529c4ac99fe130e07db591d03b"
         },
         {
           "path": "package/dist/agent-turns.js.map",
           "mode": 420,
-          "bytes": 20708,
-          "sha256": "91cbe6362b98cfb48599d8f5c8a43b1e3936b63a2125a6be36b385d1235c5654"
+          "bytes": 21706,
+          "sha256": "4d9ed1366a3621b269f71a49de25fcedd8860a51140ac365bad8e9299323ddfb"
         },
         {
           "path": "package/dist/control-plane-simulation.d.ts",
@@ -4970,10 +4992,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 1326,
-          "sha256": "ba15aa9336b06d6ebf0c01d1059abefabe4f47508ea1cfbd823add771d87a2ae",
+          "sha256": "3e5bf161792c19adf5fc3662c857a6bbb0eff617b401c4c18a6038c126ed1aa3",
           "manifest": {
             "name": "@victframework/control",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "Vict control plane: authenticated actor boundary, ChangeSet lifecycle with immutable content identity and approvals, activation and Application Release governance, agent-turn governance with durable approvals and cancellation, and audit events. Depends on the neutral runtime ports; transport-free.",
             "exports": {
@@ -4995,8 +5017,8 @@
               "build": "tsc -p tsconfig.json"
             },
             "dependencies": {
-              "@victframework/contracts": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/runtime": "0.4.0-r0.alpha.3ab4301a"
+              "@victframework/contracts": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/runtime": "0.4.0-r0.alpha.35d00e18"
             },
             "license": "Apache-2.0",
             "publishConfig": {
@@ -5020,10 +5042,10 @@
     },
     {
       "name": "@victframework/store-sqlite",
-      "filename": "victframework-store-sqlite-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "d73bfe0345242d0d2fb2f563907533e8c6d4cdb34388a2b260b2b1a61fc814dc",
-      "integrity": "sha512-pHB+gwcwGe9vleXo9IqWeD2bmqMmnsdagpjUGzJi1+L02IHoFFyyefPmt3vXleUu7cPhXh2RlKt5AoS/VcQ5Iw==",
-      "memberDigest": "05e986962a8b8c9abccb2535ffd6eb75d6220eda93d27ba934ca2a69666c859d",
+      "filename": "victframework-store-sqlite-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "7268ac6cd1a36301d69e9e810f5abf7fbe5529880fd065f80dbb41fd21f242d4",
+      "integrity": "sha512-c66hOo6QjRomSGq+yHA5r/YPdt7Ph/CCWOquaXx8CLriZa9LYyd5FjM0Yv8z2gKd0OJxp3Y0H1syxPD8eEc16w==",
+      "memberDigest": "878f6bc190eec2a277b896367d284dd11da046bc2b903bb74e5905bac299beef",
       "members": [
         {
           "path": "package/dist/adapter.d.ts",
@@ -5173,10 +5195,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 996,
-          "sha256": "0ae9230ee29e0c7a7dda25686ba62404ceb1d6c6713336ebf8fda21fa1baf914",
+          "sha256": "8fdf0cff19ab95411a51ee0dd53c8274ac95bc1f06f8402399d81bd219b2851f",
           "manifest": {
             "name": "@victframework/store-sqlite",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "SQLite adapter for Vict's semantic store ports: activation catalog, execution store, forward migrations. Uses the built-in node:sqlite driver.",
             "exports": {
@@ -5194,7 +5216,7 @@
               "build": "tsc -p tsconfig.json"
             },
             "dependencies": {
-              "@victframework/runtime": "0.4.0-r0.alpha.3ab4301a"
+              "@victframework/runtime": "0.4.0-r0.alpha.35d00e18"
             },
             "engines": {
               "node": ">=22.13.0"
@@ -5218,10 +5240,10 @@
     },
     {
       "name": "@victframework/ui-ai-svelte",
-      "filename": "victframework-ui-ai-svelte-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "6852e6fa39ed1b00c213150e56d47e3cc1898d489eeeb09a0da7a007435ca986",
-      "integrity": "sha512-BqZ00BNg0P9aVp2mof7ITE7H7dydM+eJhU4tC+ypatIoZ8hk8QdiBzWBgaVRRAWFPks00YeKkl9X4l2d6E6Ghg==",
-      "memberDigest": "4d35e6779d2eb1519878c6626426ba0209242c59c467e4ac1299dc90371e826b",
+      "filename": "victframework-ui-ai-svelte-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "afa0781cb4a85fd70502fb77bb232575da07efa60bca8c95b05c7c8df7d6af80",
+      "integrity": "sha512-9t3CY78s1kWQrfDYDvj5+RIGndffpkBdetoeh6Hc7eH5sqikFOyNYgpXnARf5+VyNPG3k+lLbVe2bCphqo2lUw==",
+      "memberDigest": "c768b682e2f5d02bab67c76adc98025d684d8b3ce64c1f70540d3bb037eb77d5",
       "members": [
         {
           "path": "package/COVERAGE.md",
@@ -5287,10 +5309,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 2586,
-          "sha256": "737afb1525f661a8493c250208651e48009474f62ec39a57310cc00b5f58b437",
+          "sha256": "9e438a59f394ab34fec4860ca63368749c6cfeaf8a10baeb0a06d038ea92be3d",
           "manifest": {
             "name": "@victframework/ui-ai-svelte",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "private": true,
             "type": "module",
             "description": "VICT Svelte AI conversation presentation, derived from pinned shadcn-svelte AI Elements.",
@@ -5369,8 +5391,8 @@
               "tw-animate-css": "1.4.0"
             },
             "peerDependencies": {
-              "@victframework/ui": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/ui-svelte": "0.4.0-r0.alpha.3ab4301a",
+              "@victframework/ui": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/ui-svelte": "0.4.0-r0.alpha.35d00e18",
               "svelte": "^5.33.0"
             },
             "engines": {
@@ -6663,10 +6685,10 @@
     },
     {
       "name": "@victframework/mastra",
-      "filename": "victframework-mastra-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "e270e9dbb23e74c0dfe281d15bf3b2116cf4585f0b2f7bf251c4e6082e1b94e0",
-      "integrity": "sha512-8S+rL7jSgvC/ILD7BfHIIlNWM6rVxoISrJjsfKdnIqbJ8oxcBmT4Sl+WoeL/aL/jYBFLd/DTTcduei84jTG65A==",
-      "memberDigest": "1707dd1d7c7f49a787ba5810545054800ae6e47285ce442515447c2db071e717",
+      "filename": "victframework-mastra-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "cb9d1a229a015a25d1cbb733f25aac7ce6fb7fb8bcc8e8da78750a44d52105d7",
+      "integrity": "sha512-f8HOkiJbbhJbe3xQNCQewRN8Dc6MQyHToUX97aJcF5WxR9ak03JK/6gYZIcjLMrVb/RKLNofTI65N1b0KyUm7A==",
+      "memberDigest": "8d8cbc913cf4cd2455ba1ea779b1f6dee238b507e35c27e79ec193c2b0b074bc",
       "members": [
         {
           "path": "package/LICENSE",
@@ -6683,20 +6705,20 @@
         {
           "path": "package/dist/adapter.d.ts",
           "mode": 420,
-          "bytes": 10498,
-          "sha256": "6553603ff76baf66590100ab26516a39e39a60e65af9292335aabbed8305a8cb"
+          "bytes": 11248,
+          "sha256": "f7a5ca7470ac227cb7c7864e6af1a80470da63699923072a7f10c5fe5dc569ca"
         },
         {
           "path": "package/dist/adapter.js",
           "mode": 420,
-          "bytes": 82276,
-          "sha256": "966c84c3994cb4b92e7d8a784ba008678d531e6809fcc1f4f9017ba841c2eb48"
+          "bytes": 91097,
+          "sha256": "287c41f2aab654be8384a560cc13fdc1455e09a1f80ab222c9ddb66bbeff7482"
         },
         {
           "path": "package/dist/adapter.js.map",
           "mode": 420,
-          "bytes": 49448,
-          "sha256": "0ec6442c78c77b979ee3de70d7581fd5feb69e280cbf65c34ed39fe3fe0c5fe9"
+          "bytes": 56540,
+          "sha256": "f907d069da080fc56dcaebc854d09173bdd25a13e71f32b0f48a00a7f22512c0"
         },
         {
           "path": "package/dist/branch-store-protection.d.ts",
@@ -6825,6 +6847,42 @@
           "sha256": "7ea2b2b6df58607b545033c3a4fa3c8adcdb1ae3fb66f32e71c263ac5a73ccae"
         },
         {
+          "path": "package/dist/governed-file-context.d.ts",
+          "mode": 420,
+          "bytes": 4360,
+          "sha256": "60785386caed4e79cd286119ff754e2fcfe37b403578ab74bfa98b79b47f4b5e"
+        },
+        {
+          "path": "package/dist/governed-file-context.js",
+          "mode": 420,
+          "bytes": 14301,
+          "sha256": "7218671cb0272119095a28c0ba26f882ec5919a5783003e424e36125ef849beb"
+        },
+        {
+          "path": "package/dist/governed-file-context.js.map",
+          "mode": 420,
+          "bytes": 12040,
+          "sha256": "60aa61ed4fbde6ab9b8e661248ba0214f98b7e4ceccf080305ca8bb26c8466bb"
+        },
+        {
+          "path": "package/dist/governed-png-file.d.ts",
+          "mode": 420,
+          "bytes": 459,
+          "sha256": "db0e6e5e3eaec1e345a79fbd51dd16a02a5f8281b82a410a50150b7ed4307a15"
+        },
+        {
+          "path": "package/dist/governed-png-file.js",
+          "mode": 420,
+          "bytes": 3341,
+          "sha256": "a94aa0a8401ea36a51df13bcf86baa14d19f138e82405b36da4e76c46d18239b"
+        },
+        {
+          "path": "package/dist/governed-png-file.js.map",
+          "mode": 420,
+          "bytes": 3770,
+          "sha256": "8004b6975f9dd79fa2395c251482524c200142fdaf59a880e108647d9383f868"
+        },
+        {
           "path": "package/dist/governed-skills.d.ts",
           "mode": 420,
           "bytes": 1726,
@@ -6841,6 +6899,24 @@
           "mode": 420,
           "bytes": 8638,
           "sha256": "bbc379da42815cae6ef9dfe8301401ecc1b4cf34245db88e5ec96e92a7aa5801"
+        },
+        {
+          "path": "package/dist/governed-tool-search.d.ts",
+          "mode": 420,
+          "bytes": 1675,
+          "sha256": "b5845b3fbe8116cf9f74911428956c4bdf02bb14eea07d11cabaef741ba433c7"
+        },
+        {
+          "path": "package/dist/governed-tool-search.js",
+          "mode": 420,
+          "bytes": 8907,
+          "sha256": "2a721e96ea5c9c0e64b8b90d12ee7e9fcd8b4f338556cf78366a9a452fbad937"
+        },
+        {
+          "path": "package/dist/governed-tool-search.js.map",
+          "mode": 420,
+          "bytes": 8684,
+          "sha256": "703f6723aca32ab312d107e23178a6b544932f4fe9bfee3064d22aa6099a0f47"
         },
         {
           "path": "package/dist/guarded-completion.d.ts",
@@ -6881,20 +6957,20 @@
         {
           "path": "package/dist/index.d.ts",
           "mode": 420,
-          "bytes": 7944,
-          "sha256": "b790567ebf1b0888b24c052d9b2c0997f25b7cc13af74e429b2da7d4ae17db93"
+          "bytes": 8987,
+          "sha256": "cc6f4b0df4be662d0e23545e3ec4f7f43ef1680e27a190498063e00d0c33529f"
         },
         {
           "path": "package/dist/index.js",
           "mode": 420,
-          "bytes": 5516,
-          "sha256": "ff5083597b7bd1ec1f387464e11b4c8482534053526718fa8539dd476edee445"
+          "bytes": 6032,
+          "sha256": "88c5b8d03a0e8e51f0378f1cd052903d88ff1e79f783f3878c4f669b45ae3a91"
         },
         {
           "path": "package/dist/index.js.map",
           "mode": 420,
-          "bytes": 2278,
-          "sha256": "db0afe5553c35dc32ce8cb337ac8d30e3ea8b049855ac9a8a32ec6929d0a42b7"
+          "bytes": 2598,
+          "sha256": "c6aee811d6468abf18a64301649bb51e40cc105899acf78f00aa91bcd668d2d5"
         },
         {
           "path": "package/dist/input-validation-feedback.d.ts",
@@ -6913,6 +6989,60 @@
           "mode": 420,
           "bytes": 5329,
           "sha256": "2cad988dd4577dee775721043bb77735b0b703de9aa7c3147b45c875372fecf2"
+        },
+        {
+          "path": "package/dist/mcp-read-only-fixture-server.d.ts",
+          "mode": 420,
+          "bytes": 398,
+          "sha256": "c74978555202a9c038cf48f4e93d89b608fca365aa787472d6a72e758ab928fc"
+        },
+        {
+          "path": "package/dist/mcp-read-only-fixture-server.js",
+          "mode": 420,
+          "bytes": 996,
+          "sha256": "fb7f2f1522a6f2adf52cc4fea5a21eccf3edb666ea919a6d328401965b628f81"
+        },
+        {
+          "path": "package/dist/mcp-read-only-fixture-server.js.map",
+          "mode": 420,
+          "bytes": 938,
+          "sha256": "591766243de79170b8510c4ed13315889ae9162bbad7e80717789a48834d6c9b"
+        },
+        {
+          "path": "package/dist/mcp-read-only-fixture-stdio.d.ts",
+          "mode": 420,
+          "bytes": 11,
+          "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881"
+        },
+        {
+          "path": "package/dist/mcp-read-only-fixture-stdio.js",
+          "mode": 420,
+          "bytes": 560,
+          "sha256": "55436da256f65cf206b3610ed581b7f70bcb27793045665975fe88e24cdfa37f"
+        },
+        {
+          "path": "package/dist/mcp-read-only-fixture-stdio.js.map",
+          "mode": 420,
+          "bytes": 444,
+          "sha256": "fb5fd3c8ee111da76a46e3dbcf2cafcc64fc6e4353a7eaa04a56792090a33751"
+        },
+        {
+          "path": "package/dist/mcp-read-only-fixture.d.ts",
+          "mode": 420,
+          "bytes": 876,
+          "sha256": "56fb020aadef7d9a0db0c08f8cf133ea55f41b9d7a19c883297fdc91c28c3382"
+        },
+        {
+          "path": "package/dist/mcp-read-only-fixture.js",
+          "mode": 420,
+          "bytes": 5916,
+          "sha256": "34d266b2e01a245a83a43fd7e49331c546267d35197216ad400371b91495d795"
+        },
+        {
+          "path": "package/dist/mcp-read-only-fixture.js.map",
+          "mode": 420,
+          "bytes": 6001,
+          "sha256": "ae09f2323a630510803805d59c2d8fa69c8729db396fb0280ff8abf626cb0552"
         },
         {
           "path": "package/dist/memory.d.ts",
@@ -7203,6 +7333,24 @@
           "sha256": "03fc3014161f4302f1ed5e2ee9ee8e9f9b334951a6b17a37bba291cd82abc09f"
         },
         {
+          "path": "package/dist/shared-working-memory.d.ts",
+          "mode": 420,
+          "bytes": 3212,
+          "sha256": "cd8ab8dab54919f46c2e47483aa1db19924b3696db829684c2e51f6270c52a8d"
+        },
+        {
+          "path": "package/dist/shared-working-memory.js",
+          "mode": 420,
+          "bytes": 6509,
+          "sha256": "e960feefd3e2c7480158a14f86ce60f5b1a5c46d223d4e9d3602445b3b547460"
+        },
+        {
+          "path": "package/dist/shared-working-memory.js.map",
+          "mode": 420,
+          "bytes": 5479,
+          "sha256": "5a825191dfe75240669616b742c7283450b253b033c15f94261c340b47573ef9"
+        },
+        {
           "path": "package/dist/storage-types.d.ts",
           "mode": 420,
           "bytes": 988,
@@ -7241,20 +7389,20 @@
         {
           "path": "package/dist/tool-bridge.d.ts",
           "mode": 420,
-          "bytes": 22450,
-          "sha256": "ba8f5b3e311e70e28c92651b442f06ef1c1eabbdcef2b967c1fe7cc23c95e925"
+          "bytes": 22314,
+          "sha256": "d0d48eb498390aa67bb46ccbae99335645a5dceb4daf999fb50efab4557f7cba"
         },
         {
           "path": "package/dist/tool-bridge.js",
           "mode": 420,
-          "bytes": 74927,
-          "sha256": "0155a3c42363ce897f7d502e7ec831237b4235eee9d9f06712e9097b82973332"
+          "bytes": 75378,
+          "sha256": "37240caaf29462e904c8a2c2427e9a1ed3b2f9f9d7d8259269271e9a93bd0ddd"
         },
         {
           "path": "package/dist/tool-bridge.js.map",
           "mode": 420,
-          "bytes": 37345,
-          "sha256": "c048bad63c9fcbac94940e5be28313b3129a0a913b8bc73b33299bb3ff446508"
+          "bytes": 37827,
+          "sha256": "3858c563bc6c5b7c9dad0f7242f800f34cd604fb0cec6a185c7e5c59b5a16f55"
         },
         {
           "path": "package/dist/turn-executor.d.ts",
@@ -7265,14 +7413,14 @@
         {
           "path": "package/dist/turn-executor.js",
           "mode": 420,
-          "bytes": 10954,
-          "sha256": "52ceb241b2ec21285c8266673726a226f962c6c316b41ff44bf96cdeef3d6f3c"
+          "bytes": 11907,
+          "sha256": "79553aba75536323eb43c6ae48500a37c60c5c203e6ae9b1e5cde0b365383b52"
         },
         {
           "path": "package/dist/turn-executor.js.map",
           "mode": 420,
-          "bytes": 7772,
-          "sha256": "060cc92d863c1e3550022c6ae5b04e248f76c81cc6ed1591f8f7fe0d8d70738b"
+          "bytes": 8469,
+          "sha256": "50f5dedfad9cd07d92c47a2867be7b8daa1ed631e2ab77ba3b2caee0201aa366"
         },
         {
           "path": "package/dist/zai-coding-plan-reasoning.d.ts",
@@ -7295,11 +7443,11 @@
         {
           "path": "package/package.json",
           "mode": 420,
-          "bytes": 1960,
-          "sha256": "f4020147b12ec16c67eaa9f4413de40b56b229a16fe25ff4e66c65397b40bec8",
+          "bytes": 1961,
+          "sha256": "cd5eb084b6bfeaf116bdf42f3757517ddbe43ceaf9becb49054ccd4a3546cd4e",
           "manifest": {
             "name": "@victframework/mastra",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "Optional Mastra-backed implementation of the neutral VICT ProductAgent boundary: pinned Mastra versions, deterministic offline model fixture, pure helper-tool enforcement, qualified local and PostgreSQL storage, payload-safe tracing, and governed memory lifecycle. Imports the neutral VICT packages; never imported by them.",
             "exports": {
@@ -7319,25 +7467,26 @@
             },
             "dependencies": {
               "@ai-sdk/openai-compatible": "1.0.46",
-              "@mastra/core": "1.88.0-alpha.10",
-              "@mastra/libsql": "1.34.0-alpha.5.r0.2",
-              "@mastra/memory": "1.43.0-alpha.7.r0.4",
+              "@mastra/core": "1.88.0",
+              "@mastra/libsql": "1.34.0-r0.mcp.0",
+              "@mastra/memory": "1.43.0-r0.mcp.0",
               "@mastra/observability": "1.17.5",
               "@mastra/pg": "1.22.3",
-              "@mastra/schema-compat": "1.4.3-alpha.0",
+              "@mastra/schema-compat": "1.4.3",
               "@types/json-schema": "7.0.15",
               "@types/pg": "8.20.0",
-              "@victframework/contracts": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/control": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/kernel": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/runtime": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/sdk": "0.4.0-r0.alpha.3ab4301a",
+              "@victframework/contracts": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/control": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/kernel": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/runtime": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/sdk": "0.4.0-r0.alpha.35d00e18",
               "pg": "8.22.0",
-              "zod": "^3.25.76"
+              "zod": "4.6.7",
+              "@mastra/mcp": "2.13.0"
             },
             "devDependencies": {
-              "@victframework/store-postgres": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/store-sqlite": "0.4.0-r0.alpha.3ab4301a"
+              "@victframework/store-postgres": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/store-sqlite": "0.4.0-r0.alpha.35d00e18"
             },
             "engines": {
               "node": "^22.16.0 || >=23.11.0"
@@ -7361,10 +7510,10 @@
     },
     {
       "name": "@victframework/server",
-      "filename": "victframework-server-0.4.0-r0.alpha.3ab4301a.tgz",
-      "sha256": "620ab4ab820675dd623c0b4b7b3f74b3ba4665de7e078a0e3c8b7c9f8e7c02fa",
-      "integrity": "sha512-+3a5OzgkgKzChLPV8CW9+OrMp+w08RgiW6eKxARpRqPvzjxVXcpYCbnnksQWgMIDcBigb5D3NhZW4210At8D4w==",
-      "memberDigest": "a452f9476b74f4a3dc429d81aba7ad5c66bf1300f484aa96537e4808899fac0f",
+      "filename": "victframework-server-0.4.0-r0.alpha.35d00e18.tgz",
+      "sha256": "47e8449ad24a28b6958cba68474966545e8fbed5c05ea8ae2060c59eab80bc7d",
+      "integrity": "sha512-YnvwuXZsD4nhWpr3B42TeTBUW963XT80Inq0ZilgMMFJMFdbTBb5GYccK1EQw/JkHY0BlFCxdFgrUrpSZFQ1ag==",
+      "memberDigest": "c1acd6489567d06759b523b3c69cda36912bf5c38308dd31475ac0f58c718040",
       "members": [
         {
           "path": "package/dist/app-remote.d.ts",
@@ -7405,20 +7554,20 @@
         {
           "path": "package/dist/commands.d.ts",
           "mode": 420,
-          "bytes": 15766,
-          "sha256": "4c6c0551f04f5edd6b716d176e2496e9a7fa8152fe678205583fce8c3c6e8682"
+          "bytes": 15878,
+          "sha256": "c20a55e6b17c809fc0ddf75104a92ca8f2edd1ef458cad4ebd74b3e268df3d2b"
         },
         {
           "path": "package/dist/commands.js",
           "mode": 420,
-          "bytes": 117814,
-          "sha256": "fe1568a5f7e752907db8d89ce451650c7c48848c754b3317c140ee7f98e7eb8f"
+          "bytes": 118259,
+          "sha256": "b425d8d629aca065c36b16ca5b966a662d3e2d33b3e2bdb0db46b852021a2833"
         },
         {
           "path": "package/dist/commands.js.map",
           "mode": 420,
-          "bytes": 78953,
-          "sha256": "21c702f1d936c6ac1c972a45f2eff4162e30e1acedd673b80f885e7eb9351aef"
+          "bytes": 79303,
+          "sha256": "5b6d4271dafcb801d6a2fa16900b7b6e2ccd0f8d7f8dd6261c9d704f1672bbcb"
         },
         {
           "path": "package/dist/draft-operator.d.ts",
@@ -7478,10 +7627,10 @@
           "path": "package/package.json",
           "mode": 420,
           "bytes": 1356,
-          "sha256": "41e2f614e23bcdb7692799d9eeb62fe7d03a0c3b89dc9e184cbc21f252772f40",
+          "sha256": "d4abe470c8f173b5e45644f145e8844337e57c9c767362be0777c47167dbe4c3",
           "manifest": {
             "name": "@victframework/server",
-            "version": "0.4.0-r0.alpha.3ab4301a",
+            "version": "0.4.0-r0.alpha.35d00e18",
             "type": "module",
             "description": "Vict server boundary (Stage 06B): authenticated actor composition, versioned HTTP commands, resumable SSE for vict.agent-stream@1, and the remote Application data/action adapter. Consumes neutral runtime/control/application ports; exposes no privileged agent-framework route.",
             "exports": {
@@ -7499,11 +7648,11 @@
               "build": "tsc -p tsconfig.json"
             },
             "dependencies": {
-              "@victframework/application": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/contracts": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/control": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/runtime": "0.4.0-r0.alpha.3ab4301a",
-              "@victframework/store-sqlite": "0.4.0-r0.alpha.3ab4301a"
+              "@victframework/application": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/contracts": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/control": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/runtime": "0.4.0-r0.alpha.35d00e18",
+              "@victframework/store-sqlite": "0.4.0-r0.alpha.35d00e18"
             },
             "license": "Apache-2.0",
             "publishConfig": {

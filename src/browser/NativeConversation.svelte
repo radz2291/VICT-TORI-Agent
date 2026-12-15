@@ -40,6 +40,8 @@
     readonly agents?: readonly { id: string; title: string }[];
     readonly onAgentChoice?: (id: string) => void;
     readonly modelChoice?: OneMessageModelChoice;
+    readonly attachmentBlocked?:boolean;
+    readonly fileAttemptKey?:string;
     readonly setupRequired?: boolean;
     readonly oneMessageModels?: ModelSelectionView;
     readonly conversationModel?:Readonly<{id:string|null}>;
@@ -56,7 +58,7 @@
     readonly onChatExtensionAnswer?:(input:{sessionId:string;answer:ChatExtensionAnswer})=>Promise<boolean>;
   }
 
-  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, initialDraft='', onDraftChange, onChatExtensionAnswer, feedTail, orderedRows = new Map(), replyThinking = new Map() }: Props = $props();
+  let { release, document, projection, agentId, agents = [], onAgentChoice, hostDispatch, modelChoice, attachmentBlocked, fileAttemptKey, setupRequired, oneMessageModels, conversationModel, modelChanging, onModelChoice, onModelUsed, onInlineVersion, initialDraft='', onDraftChange, onChatExtensionAnswer, feedTail, orderedRows = new Map(), replyThinking = new Map() }: Props = $props();
 
   const exact = new Set(['vict.ai.transcript@1', 'vict.ai.prompt-input@3', 'vict.ai.model-selector@1','tori.composer-options@1']);
   const descriptors = [...aiAuthoringDescriptors.filter(({ id, revision }) => exact.has(id + '@' + revision)), composerOptionsDescriptor];
@@ -157,7 +159,7 @@
     transcriptData: presentChatExtensionCards(presentTrace(presentReplyThinking(selected?.projection.transcriptData ?? '{"version":1,"messages":[]}',replyThinking),orderedRows),cards),
     message:currentDraft,
     running: typeof selected?.projection.activeRunId === 'string' && selected.projection.activeRunId.length > 0,
-    sendEnabled: !!(hostDispatch && agentId && selected?.projection.sessionId && !selected.projection.activeRunId &&
+    sendEnabled: !!(!attachmentBlocked && hostDispatch && agentId && selected?.projection.sessionId && !selected.projection.activeRunId &&
       (selected.projection.canSend || (modelChoice && selected.projection.canChooseModel)) && !pendingScopes.has(scopeKey)),
     stopEnabled: !!(hostDispatch && agentId && selected?.projection.sessionId && selected.projection.activeRunId &&
       selected.projection.canStop && !pendingScopes.has(scopeKey)),
@@ -175,7 +177,7 @@
     if (actionId === 'tori.conversation.send' && stateValues.sendEnabled &&
         input && typeof input === 'object' && Object.keys(input).length === 1 &&
         'text' in input && typeof input.text === 'string' && input.text.trim().length > 0) {
-      attempt = JSON.stringify([occurrence, input.text, modelChoice ?? null]);
+      attempt = JSON.stringify([occurrence, input.text, modelChoice ?? null, fileAttemptKey ?? null]);
       const requestId = sendAttempts.get(attempt) ?? crypto.randomUUID();
       sendAttempts.set(attempt, requestId);
       intent = { ...binding, actionId, text: input.text, requestId, ...(modelChoice ? {modelChoice} : {}) };
@@ -304,6 +306,16 @@
   {/if}
 {/snippet}
 {#snippet userActions(message:{id:string;text:string})}
+  {@const recorded=projection&&Object.hasOwn(projection.recordedFiles??{},message.id)?projection.recordedFiles?.[message.id]:undefined}
+  {#if recorded && projection}
+    <span class="tori-version-actions recorded-files" aria-label="Attachments shared in this message">
+      {#each recorded.files as file (file.fileId+file.revision)}
+        <a href={'/api/environment/'+(file.mediaType==='image/png'?'images':file.mediaType==='application/pdf'?'documents':'files')+'/recorded-revision?'+new URLSearchParams({
+          sessionId:projection.sessionId,turnId:recorded.turnId,fileId:file.fileId,revision:file.revision,
+        })} aria-label={'Download recorded revision of '+file.name}>{file.name}</a>
+      {/each}
+    </span>
+  {/if}
   {@const item=available?.items.find(row=>row.messageId===message.id)}
   {#if item && projection && onInlineVersion}
     <Button.Root variant="ghost" size="icon" type="button" aria-label="Edit message" disabled={editBusy}
@@ -323,6 +335,8 @@
   {/if}
 {/snippet}
 <style>
+  .recorded-files{flex-wrap:wrap}
+  .recorded-files a{font-size:.8125rem;text-decoration:underline;text-underline-offset:.16em;overflow-wrap:anywhere}
   .chat-tool-call{display:flex;align-items:center;gap:.45rem;color:var(--tori-muted-ink);font-size:.8125rem;overflow-wrap:anywhere}
   .chat-tool-call :global(svg){flex:none}
   .tori-edit-message{display:flex;flex-direction:column;box-sizing:border-box;inline-size:100%;min-inline-size:0}

@@ -32,7 +32,7 @@ export function createProviderConnectionsPort(settings:Settings, options:Readonl
     const {routes,modes}=settings.catalog();
     return {
       revision:state.revision,
-      routes:routes.map(({id,models,label,probesWithModel,customEndpoint})=>({id,...(label?{label}:{}),...(probesWithModel?{probesWithModel}:{}),...(customEndpoint?{customEndpoint}:{}),models:models.map(({id,thinking})=>({id,thinking})),
+      routes:routes.map(({id,models,label,probesWithModel,customEndpoint})=>({id,...(label?{label}:{}),...(probesWithModel?{probesWithModel}:{}),...(customEndpoint?{customEndpoint}:{}),models:models.map(({id,thinking,purpose,admission})=>({id,thinking,...(purpose?{purpose}:{}),...(admission?{admission}:{})})),
         ...(consentRoutes.has(id)?{authorization:'sign-in' as const}:{})})),
       modes:modes.map(({id,capabilities})=>({id,capabilities:capabilities.map(({capabilityId,capabilityRevision})=>({capabilityId,capabilityRevision}))})),
       connections:state.connections.map(connection=>{

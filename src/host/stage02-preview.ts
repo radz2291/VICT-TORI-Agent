@@ -1,3 +1,8 @@
+import {openMcpFixtureCatalog,type McpFixtureCatalogOwnerPort} from './mcp-fixture-catalog.ts';
+import {fixedMcpInventoryPack,probeFixedMcpInventory} from './fixed-mcp-receipt-pilot.ts';
+import {openReviewedMcpConnectionSettings,describeFixedMcpConnection,reviewedMcpConnectionView,reviewedMcpFixtureId,type ReviewedMcpOwnerPort} from './reviewed-mcp-connection.ts';
+import {createToolSettingsCatalog,openToolAssignments,type ToolSettingsCatalog,TORI_SCENE_READ_TOOL} from './tool-assignments.ts';
+import type {DatabaseSync} from 'node:sqlite';
 import {createChatExtensionCards} from './chat-extension-cards.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
@@ -6,6 +11,9 @@ import {rm} from 'node:fs/promises';
 import {existsSync,mkdtempSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import * as installedMastra from '@victframework/mastra';
+import {composeToolSettingsCatalog,createNativeHelperGrants} from './native-helper-tool-grants.ts';
+import type { ToolRelease } from './tool-assignments.ts';
 import {createInMemoryStores,createRuntime,readDescriptionActivation,readDescriptionDefault,authenticatedActorContext,type ActorScope} from '@victframework/runtime';
 import {createSqliteAgentControlStores,createSqliteStores} from '@victframework/store-sqlite';
 import {ControlPlaneService,createControlPlaneSandboxSimulator} from '@victframework/control';
@@ -15,17 +23,17 @@ import {loadExtensionPackage,resolveExtensionCandidate,type RegisteredContributi
 import {openWorkspaceStore} from '../workspace/store.ts';
 import {createWorkspacePorts} from './workspace-projection.ts';
 import {startLocalWorkspaceServer} from './local-http.ts';
-import {openOwnerConfiguredNativeConversation,type NativeWorkspaceExtensions,type NativeWorkspaceExtensionCandidate} from './native-fixture.ts';
+import {openOwnerConfiguredNativeConversation,type NativeWorkspaceExtensions,type NativeWorkspaceExtensionCandidate,type NativeChatModelAdmission} from './native-fixture.ts';
 import {openStage02Environment,type Stage02Selection,type SelectedStage02Package} from './stage02-environment.ts';
 import {openStage02ScheduleJournal} from './stage02-schedule-journal.ts';
 import {createStage02Dispatch} from './stage02-dispatch.ts';
 import {createStage02PreviewPorts} from './stage02-preview-ports.ts';
-import {stage03DevelopmentProvider} from './stage03-development-provider.ts';
+import {stage03DevelopmentGlm,stage03DevelopmentProvider} from './stage03-development-provider.ts';
 import {Stage02Error} from './stage02-http.ts';
 import {openWorkspaceExtensions} from './workspace-extensions.ts';
 import type {ExtensionActivation,TrustedWorkspaceExtension} from '../extensions/ui-contract.ts';
 import {summarizeInStage02Model,type SelectedStage02Model} from './stage02-model.ts';
-import {DAILY_BRIEF,dailyBriefInput,dailyBriefOutput,type DailyBriefModelRequest} from '../../extensions/daily-brief/daily-brief.ts';
+import {DAILY_BRIEF,dailyBriefChatTool,dailyBriefInput,dailyBriefOutput,type DailyBriefModelRequest} from '../../extensions/daily-brief/daily-brief.ts';
 import {scheduledJobCheckBindings,scheduledJobCheckId,scheduledJobCheckActionId,scheduledJobCheckInput,scheduledJobCheckOutput} from '../../extensions/scheduled-job-check/capability.ts';
 
 const appId='tori.stage01-native-conversation',previewRouteId='stage02-generated-preview',modeId='chat-only';
@@ -34,7 +42,7 @@ const digest=(path:string)=>'sha256:'+createHash('sha256').update(readFileSync(p
 const actor=(id:string,scopes:ActorScope[])=>authenticatedActorContext({actorId:id,scopes,createdAt:0,roles:[],status:'active'},id);
 type Workspace=Awaited<ReturnType<typeof openOwnerConfiguredNativeConversation>>;
 type ExtensionMount=NonNullable<Workspace['extensionNative']>;
-type BriefModelPort=Readonly<{resolveBriefModel?:(input:{actorId:string;workspaceId:string})=>Promise<SelectedStage02Model|undefined>}>;
+type BriefModelPort=Readonly<{resolveBriefModel?:(input:{actorId:string;workspaceId:string;authorizes:()=>Promise<boolean>;chatModel?:NativeChatModelAdmission})=>Promise<SelectedStage02Model|undefined>}>;
 const stagedOnly=new Error('STAGE02_PREVIEW_STAGED_NOT_SELECTED');
 
 /** Opt-in generated local preview, never opened on a serving owner workspace.
@@ -46,9 +54,10 @@ type GuardedComposition=Readonly<{
   freeze():Promise<void>;
 }>;
 type StandardLocal = Pick<Parameters<typeof openOwnerConfiguredNativeConversation>[0],
-  'adapters'|'providerApprovedSummary'|'nativeThinking'>;
-type CoordinatorInput={standardLocal?:StandardLocal;directory:string;vaultKey:Uint8Array;now?:()=>Date;guarded?:GuardedComposition;
+  'adapters'|'providerApprovedSummary'|'nativeThinking'|'fileAttachmentStore'|'pngAttachmentStore'|'pdfAttachmentStore'>;
+type CoordinatorInput={standardLocal?:StandardLocal; toolAssignmentsDb?:DatabaseSync;directory:string;vaultKey:Uint8Array;now?:()=>Date;guarded?:GuardedComposition;
   workspaceExtensions?:readonly TrustedWorkspaceExtension[];
+  staticReadRoutes?:readonly import('./static-extension-read.ts').StaticReadModelRoute[];
   generatedChatCard?:Readonly<{actionId:string;beforeContinuation?:(signal:AbortSignal|undefined)=>Promise<void>}>;
   generatedExtensionModel?:Readonly<{text:string;beforeStream?:(signal:AbortSignal|undefined)=>Promise<void>}>;
   bootstrapGeneratedExtensions?:readonly string[];
@@ -63,7 +72,10 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     throw Error('TORI_STANDARD_LOCAL_FIXTURE_FORBIDDEN');
   const privateManifest='vendor/r0/manifest.json';
   const manifestPath=standard||existsSync(privateManifest)?privateManifest:'vendor/stage02/manifest.json';
-  const kit=JSON.parse(execFileSync(process.execPath,['scripts/verify-stage02-package-pins.mjs',manifestPath,'package-lock.json'],
+  const disposableMcpPilot=manifestPath===privateManifest&&
+    JSON.parse(readFileSync(privateManifest,'utf8')).experimentalProfile==='tori-private-manifest-consumer@1';
+  const pinVerifier=disposableMcpPilot?'scripts/verify-mcp-pilot-launch-pins.mjs':'scripts/verify-stage02-package-pins.mjs';
+  const kit=JSON.parse(execFileSync(process.execPath,[pinVerifier,manifestPath,'package-lock.json'],
     {encoding:'utf8'})) as {packageSetDigest:string};
   const activeKit=manifestPath===privateManifest?JSON.parse(readFileSync(privateManifest,'utf8')) as {
     frameworkReleaseVersion?:unknown;packages:Array<{name:string;version:string}>;
@@ -98,7 +110,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   const builtinPackages=[
     {id:DAILY_BRIEF.id,dir:'extensions/daily-brief',effect:DAILY_BRIEF.actionId,adapter:'daily-brief.ts',
       title:'Daily Brief',description:'Summarizes approved workspace activity.',scheduleLabel:'08:30 MYT daily'},
-    {id:DAILY_BRIEF.id,dir:'extensions/daily-brief/releases/1.1.0',effect:DAILY_BRIEF.actionId,adapter:'daily-brief.ts',adapterRoot:'extensions/daily-brief',
+    {id:DAILY_BRIEF.id,dir:'extensions/daily-brief/releases/1.1.1',effect:DAILY_BRIEF.actionId,adapter:'daily-brief.ts',adapterRoot:'extensions/daily-brief',
       title:'Daily Brief',description:'Summarizes approved workspace activity.',scheduleLabel:'08:32 MYT daily'},
     {id:scheduledJobCheckId,dir:'extensions/scheduled-job-check',effect:scheduledJobCheckActionId,adapter:'capability.ts',
       title:'Scheduled Job Check',description:'Flags missed or unsettled jobs without retrying them.',scheduleLabel:'08:35 MYT daily'},
@@ -112,8 +124,19 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   let workspaceId:string;
   try{workspaceId=workspaceStore.ensureDefaultWorkspace(generatedActor).id;}finally{workspaceStore.close();}
   let workspace:Workspace|undefined,activeSelection:Stage02Selection|undefined;
+  let toolCatalog:ToolSettingsCatalog|undefined, selectionChanging=false;
+  let helpers:ReturnType<typeof createNativeHelperGrants>|undefined;
+  let helperAuthority:(()=>Readonly<ToolRelease & {stillAuthorized():Promise<boolean>}>|undefined)|undefined;
+  const features=installedMastra as {governedToolSearchTools?:readonly string[];governedSkillToolNames?:readonly string[]};
+  const supportsHelper=(group:'discovery'|'skills')=>group==='discovery'?
+    features.governedToolSearchTools?.join(',')==='search_tools,load_tool':
+    features.governedSkillToolNames?.join(',')==='search_skills,load_skill,skill_read';
+  const toolProfiles=()=>[{id:'tori',title:'Tori',available:true},{id:'tori.reviewer',title:'Reviewer',available:true}];
+  const toolStore=standard&&input.toolAssignmentsDb?openToolAssignments(input.toolAssignmentsDb,workspaceId):undefined;
+  const sceneExtensionId='tori.scene-review';
   let installed:readonly SelectedStage02Package[]=[];
   let closing=false;
+  let activeStaticReads:NonNullable<NativeWorkspaceExtensions['staticReads']>=[];
   const portSwitch=createStage02PreviewPorts();
   const loadPort=()=> {
     const ext=workspace?.extensionNative;
@@ -121,13 +144,25 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       ext.selection.releaseVersion===activeSelection.releaseVersion?
       {selection:activeSelection,generation:ext.selection.generation,workspaceId,appId,host:ext.host}:undefined;
   };
+  let review:ReturnType<typeof openReviewedMcpConnectionSettings>|undefined;
+  const reviewedScope=()=>{
+    const active=loadPort();
+    const epoch=policyEpoch?.(reviewedMcpFixtureId);
+    if(!active||selectionChanging||epoch===undefined||!installed.some(x=>x.id===reviewedMcpFixtureId))return;
+    return {workspace:workspaceId,release:active.selection.releaseVersion,occurrence:active.selection.occurrence,epoch};
+  };
+  const reviewReceipts=new WeakMap<object,Readonly<{seal:string;stillOwner:()=>boolean}>>();
+  const reviewedConnection=()=>{
+    const active=review?.snapshot();
+    return active&&reviewedMcpConnectionView(active);
+  };
   const extensionTurnScope=new AsyncLocalStorage<ExtensionActivation>();
   const extensionTurnActive=()=>!!extensionTurnScope.getStore();
   let policyEpoch:((id:string)=>number|undefined)|undefined;
   let chatCards:ReturnType<typeof createChatExtensionCards>|undefined;
   const authorizeSession=async(actorId:string,workspaceId:string,sessionId:string)=>workspace?.extensionNative?.readExtensionSession({actorId,workspaceId,sessionId});
   const extensionUi=await openWorkspaceExtensions({
-    definitions:input.workspaceExtensions??[],directory:input.directory,ownerActorId:ownerId,workspaceId,now,
+    definitions:input.workspaceExtensions??[],staticReadRoutes:input.staticReadRoutes,reviewedMcpConnection:reviewedConnection,directory:input.directory,ownerActorId:ownerId,workspaceId,now,
     mount:loadPort,selected:()=>installed,policyEpoch:id=>policyEpoch?.(id),readSelection:readRelease,
     authorizeSession,
     async readMountedDocument(id,revision){return workspace?.extensionNative?.readExtensionDocument(id,revision);},
@@ -153,6 +188,15 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     try{journal.close();}finally{try{durable.close();}finally{vaultKey.fill(0);}}
     throw error;
   });
+  if(standard&&input.toolAssignmentsDb&&extensionUi.rows.some(row=>row.id===reviewedMcpFixtureId&&
+    row.staticRead?.actionId===reviewedMcpFixtureId+'.read-checklist'))review=openReviewedMcpConnectionSettings(input.toolAssignmentsDb,workspaceId,{
+    current:reviewedScope,
+    verifyFreshApproval(receipt,pending){
+      if(!receipt||typeof receipt!=='object')return false;
+      const verified=reviewReceipts.get(receipt);
+      return !!verified&&verified.stillOwner()&&verified.seal===JSON.stringify(pending);
+    },
+  },()=>now().getTime());
   if(extensionUi.cards.length)chatCards=createChatExtensionCards({
     storePath:join(input.directory,'chat-extension-cards.sqlite'),lifecycle:extensionUi.lifecycle,registrations:extensionUi.cards,
     current:loadPort,authorizeSession,questionLifetimeMs:30*60*1000,now:()=>now().getTime(),
@@ -161,7 +205,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
   const packages=[...builtinPackages,...extensionUi.rows.map(row=>({
     id:row.id,snapshot:row.snapshot,dir:row.definition.directory,effect:undefined,
     title:row.definition.title,description:row.definition.description,scheduleLabel:undefined,
-    implementationDigest:row.definition.implementationDigest,
+    implementationDigest:row.implementationDigest,
   }))];
   function scopeFor(s:NativeScheduleDeclaration){return {workspaceId,appId,scheduleId:s.id};}
   function inCurrentSelection(s:Stage02Selection){
@@ -169,7 +213,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     return !!a&&s.releaseVersion===a.releaseVersion&&s.occurrence===a.occurrence;
   }
   const dispatch=createStage02Dispatch({
-    current:loadPort,now,journal,
+    current:loadPort,now,journal,policyEpoch:id=>environment.extensionEpoch(id),
     async canDispatch(scope){
       const selected=await readRelease();
       return !!selected&&selected.releaseVersion===scope.active.selection.releaseVersion&&
@@ -183,7 +227,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       if(scope!==workspaceId)throw new Stage02Error('DENIED');
       if(standard){
         const rows=(await environment.read()).activity;
-        return rows.filter(row=>row.at>=window.since&&row.at<=window.through&&row.status!=='uncertain').map(row=>({
+        return rows.filter(row=>row.at>window.since&&row.at<=window.through&&row.status!=='uncertain').map(row=>({
           workspaceId,kind:'run' as const,label:row.title,occurredAt:row.at,
           status:row.status==='paused'?'waiting' as const:row.status as 'completed'|'missed'|'failed',
         }));
@@ -192,9 +236,9 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       const sample=new Date(Date.parse(window.through)-60000).toISOString();
       return [{workspaceId,kind:'task',label:'Generated rehearsal note',status:'waiting',occurredAt:sample}];
     },
-    async summarize(scope,request:DailyBriefModelRequest,runId,signal){
+    async summarize(scope,request:DailyBriefModelRequest,runId,authorizes,signal){
       const ext=workspace?.extensionNative as (ExtensionMount&BriefModelPort)|undefined;
-      const model=await ext?.resolveBriefModel?.({actorId:ownerId,workspaceId:scope.active.workspaceId});
+      const model=await ext?.resolveBriefModel?.({actorId:ownerId,workspaceId:scope.active.workspaceId,authorizes,chatModel:scope.chatModel});
       if(!model)throw new Stage02Error('UNAVAILABLE');
       return summarizeInStage02Model(model,request,runId,signal);
     },
@@ -220,7 +264,24 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     isActive:extensionTurnActive,...input.generatedExtensionModel,
   }:undefined,input.generatedChatCard);
   const baseOptions={directory:input.directory,vaultKey,sharedConversation:true,modeId,
-    ...(standard?{...standard,standardOwnerLocal:true as const}:{
+    ...(standard?{...standard,standardOwnerLocal:true as const,
+      assignedSkillHelperRevision(profileId:string,helperName:string,releaseVersion:string,occurrence:number){
+        return helpers?.assigned(profileId,helperName,'skills',releaseVersion,occurrence);
+      },
+      assignedDiscoveryHelperRevision(profileId:string,helperName:string,releaseVersion:string,occurrence:number){
+        return helpers?.assigned(profileId,helperName,'discovery',releaseVersion,occurrence);
+      },
+      assignedToolRevision(profileId:string,toolId:string,nativeRevision:string,releaseVersion:string,occurrence:number){
+        const gate=toolCatalog;
+        if(!gate||selectionChanging||activeSelection?.releaseVersion!==releaseVersion||activeSelection.occurrence!==occurrence||
+          nativeRevision!=='1'||(toolId!==TORI_SCENE_READ_TOOL&&toolId!==DAILY_BRIEF.actionId&&
+            !activeStaticReads.some(row=>row.id===toolId&&row.revision===nativeRevision&&row.profiles.some(p=>p===profileId))))return;
+        try{
+          const view=gate.view(),tool=view.tools.find(row=>row.id===toolId);
+          if(tool&&gate.allows({toolId,toolRevision:tool.revision,profileId}))return view.revision;
+        }catch{/* Ordinary read capability is unavailable when its authority cannot be read. */}
+      },
+    }:{
       experimentalInlineVersionReview:live?'approved-development-glm' as const:true as const,
       adapters:[live?stage03DevelopmentProvider():offlineAdapter!],
     })};
@@ -229,6 +290,20 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       adapter.routeId===route.routeId&&adapter.providerId===route.providerId&&
       (adapter.normalizeEndpoint!==undefined||adapter.models.some(model=>model.id===route.modelId))):
       route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID;
+  // A route that can summarize a brief is not necessarily allowed to expose a
+  // workflow tool in chat. Qualify only the exact already-supported GLM route.
+  const supportsBriefChat:typeof supportsBrief=route=>{
+    if(!standard)return supportsBrief(route);
+    const pinned=stage03DevelopmentGlm;
+    if(route.routeId!==pinned.routeId||route.providerId!==pinned.providerId||route.modelId!==pinned.modelId)
+      return false;
+    return standard.adapters.some(adapter=>adapter.routeId===pinned.routeId&&adapter.providerId===pinned.providerId&&
+      adapter.models.some(model=>model.id===pinned.modelId)&&adapter.describeModel?.(pinned.modelId)?.nativeTools==='supported');
+  };
+  const briefChatEpoch=()=>{
+    const epoch=policyEpoch?.(DAILY_BRIEF.id);
+    return epoch===undefined?undefined:String(epoch);
+  };
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
     scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants}));
   const refs=(items:readonly {id:string;revision:string}[])=>items.map(({id,revision})=>({id,revision}));
@@ -265,18 +340,23 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       ...(workspaceUi.agentActions.length?{extensionAgentTurns:{registrations:workspaceUi.agentActions,active:extensionTurnActive,
         within:<T>(run:()=>T)=>run()}}:{}),
       contributionSetDigest:set.lockDigest,
-      chatTools:workspaceUi.chatTools,
+      chatTools:workspaceUi.chatTools,staticReads:workspaceUi.staticReads,
       briefModelRouteSupported:supportsBrief,
       ...(enabled.some(x=>x.id===DAILY_BRIEF.id)?{chatTool:{
         actionId:DAILY_BRIEF.actionId,description:'Run Daily Brief for the authorized workspace.',
-        modelRouteSupported:route=>!standard&&supportsBrief(route),
+        modelRouteSupported:supportsBriefChat,
+        ...(standard?{bindChatModel:true as const,admissionEpoch:briefChatEpoch}:{}),
         async eligible(subject){
           const current=await readRelease();
-          return !!current&&subject.actorId===ownerId&&subject.workspaceId===workspaceId&&subject.profileId==='tori'&&
+          return !!current&&subject.actorId===ownerId&&subject.workspaceId===workspaceId&&(standard||subject.profileId==='tori')&&
             subject.releaseVersion===current.releaseVersion&&subject.selectionRevision===current.occurrence&&
             installed.some(p=>p.id===DAILY_BRIEF.id)&&environment.extensionEnabled(DAILY_BRIEF.id);
         },
-        invoke:subject=>dispatch.run(DAILY_BRIEF.id,subject.actorId,'chat',subject.signal),
+        invoke(subject){
+          if(standard&&(!subject.chatModel||subject.stillToolCurrent?.()!==true||
+            subject.epoch===undefined||subject.epoch!==briefChatEpoch()))throw new Stage02Error('DENIED');
+          return dispatch.run(DAILY_BRIEF.id,subject.actorId,'chat',subject.signal,subject.chatModel);
+        },
       }}:{}),
       capturePrepared(candidate){capture?.(candidate);},
       async authorizeSelection(candidate){
@@ -345,10 +425,10 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     // No side-by-side writers on one workspace DB; dispose old host before mount.
     const previous=workspace;
     const priorSchedules=previous?.extensionNative?.host.current()?.assembly?.schedules??[];
-    workspace=undefined;activeSelection=undefined;
+    workspace=undefined;activeSelection=undefined;toolCatalog=undefined;helpers=undefined;helperAuthority=undefined;
     await previous?.close();
-    const next=await openOwnerConfiguredNativeConversation({...baseOptions,
-      ...(selection?{extensions:await assemble(enabled,selection)}:{})});
+    const extensions=selection?await assemble(enabled,selection):undefined;
+    const next=await openOwnerConfiguredNativeConversation({...baseOptions,...(extensions?{extensions}:{})});
     try{
       if(!live&&!standard)await chooseFixtureProvider(next);
       const schedules=next.extensionNative?.host.current()?.assembly?.schedules??[];
@@ -364,6 +444,46 @@ export async function openStage02Coordinator(input:CoordinatorInput){
         }
       }
       workspace=next;activeSelection=selection;installed=enabled;
+      activeStaticReads=extensions?.staticReads??[];
+      const helperHost=next as Workspace & {helperCatalogBinding?():Readonly<ToolRelease & {stillAuthorized():Promise<boolean>}>|undefined};
+      const helperBinding=helperHost.helperCatalogBinding?.();
+      if(standard&&input.toolAssignmentsDb&&helperBinding&&await helperBinding.stillAuthorized()){
+        let initializing=true;
+        helperAuthority=()=>workspace===next&&!closing&&(initializing||!selectionChanging)?helperHost.helperCatalogBinding?.():undefined;
+        helpers=createNativeHelperGrants({db:input.toolAssignmentsDb,workspaceId,frameworkIdentity:kit.packageSetDigest,
+          profiles:toolProfiles,supported:supportsHelper,activeSelection:helperAuthority});
+        try{helpers.mount();}finally{initializing=false;}
+      }
+      if(selection&&toolStore&&next.extensionNative){
+        const exact={releaseVersion:selection.releaseVersion,occurrence:selection.occurrence};
+        const mounted=()=>workspace===next&&!closing&&next.extensionNative?.selection.releaseVersion===exact.releaseVersion&&
+          next.extensionNative.selection.selectionRevision===exact.occurrence&&inCurrentSelection(exact);
+        const current=await readRelease();
+        if(!current||!inCurrentSelection(current)||!mounted())throw Error('TORI_TOOL_SELECTION_UNVERIFIED');
+        toolStore.observeSelection(exact,mounted);
+        const scene=packages.find(p=>p.id===sceneExtensionId&&enabled.some(entry=>entry.id===p.id&&entry.version===p.snapshot.manifest.version));
+        const registered=extensions?.chatTools?.find(tool=>tool.actionId===TORI_SCENE_READ_TOOL);
+        const schema=registered?.input?.descriptiveJsonSchema;
+        const brief=packages.find(p=>p.id===DAILY_BRIEF.id&&enabled.some(entry=>entry.id===p.id&&entry.version===p.snapshot.manifest.version));
+        const briefTool=extensions?.chatTool;
+
+        toolCatalog=createToolSettingsCatalog(toolStore,{selection:exact,stillCurrent:()=>mounted()&&!selectionChanging,
+          profiles:toolProfiles,
+          tools:()=>[...(scene&&registered&&schema&&typeof schema==='object'?[{
+            id:registered.actionId,revision:'1@'+scene.snapshot.digest+'@'+scene.implementationDigest,
+            title:'Scene Review',description:registered.description,source:'Scene Review',effect:'read',inputSchema:schema,
+            available:!!extensionUi.lifecycle.capture(sceneExtensionId)} as const]:[]),
+            ...(brief&&briefTool?.actionId===DAILY_BRIEF.actionId?[{
+              id:briefTool.actionId,revision:'1@'+brief.snapshot.digest+'@'+brief.implementationDigest,
+              title:'Daily Brief',description:'Read approved workspace activity and summarize it using the selected chat provider; save a result in Activity.',
+              source:'Daily Brief',effect:'read',inputSchema:dailyBriefChatTool.inputSchema,
+              available:environment.extensionEnabled(DAILY_BRIEF.id)} as const]:[]),
+            ...activeStaticReads.map(row=>({id:row.id,revision:row.revision+'@'+row.digest+(row.extensionId===reviewedMcpFixtureId?'@'+(reviewedConnection()?.revision??'review-required'):''),title:row.title,
+              description:row.description,source:row.title,effect:'read' as const,inputSchema:row.inputSchema,
+              profileIds:row.profiles,available:!!extensionUi.lifecycle.capture(row.extensionId)&&
+                (row.extensionId!==reviewedMcpFixtureId||!!reviewedConnection())}))],
+        });
+      }
       await extensionUi.reconcile();
       await portSwitch.switchTo(createWorkspacePorts(next,{...(standard?{}:{qualificationMode:live?'development-glm' as const:'synthetic' as const}),installedConversation:next.installedConversation,
         ...(input.workspaceExtensions?.length?{extensionUi:extensionUi.project}:{}),
@@ -373,7 +493,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
           subscribe:chatCards.subscribe,
         }}:{}),
       }));
-    }catch(error){workspace=undefined;activeSelection=undefined;await next.close();throw error;}
+    }catch(error){workspace=undefined;activeSelection=undefined;toolCatalog=undefined;helpers=undefined;helperAuthority=undefined;await next.close();throw error;}
   };
   const environment=openStage02Environment({
     file:join(input.directory,'extension-ui.sqlite'),appId,catalog:offers,operator,builder,owner,installer,
@@ -457,12 +577,99 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     const stage02={
       async read(){return {...await environment.read(),...(restartRequired?{restartRequired:true}:{})};},
       async command(intent:Parameters<typeof environment.command>[0]){
-        if(restartRequired)throw new Stage02Error('BUSY');
-        return {...await environment.command(intent),...(restartRequired?{restartRequired:true}:{})};
+        if(restartRequired||selectionChanging)throw new Stage02Error('BUSY');
+        if(intent.kind!=='approve')return {...await environment.command(intent),...(restartRequired?{restartRequired:true}:{})};
+        selectionChanging=true;
+        try{return {...await environment.command(intent),...(restartRequired?{restartRequired:true}:{})};}
+        finally{selectionChanging=false;}
       },
     };
-    return {stage02,extensionUi,environment,tick:runClock,inspect:()=>workspace?.extensionNative?.inspect(),close,
+    // Optional inventory attached only to the reviewed fixture's validated host instance.
+    // It cannot register a model tool or accept commands, URLs, credentials, or server-provided schemas.
+    const inventory=review&&input.toolAssignmentsDb?openMcpFixtureCatalog(input.toolAssignmentsDb,workspaceId,[
+      {connectionId:'fixture-local-process',title:'Fictional local process',probe:'stdio'},
+      {connectionId:'fixture-local-loopback',title:'Fictional local loopback',probe:'loopback'},
+    ],{packIdentity:fixedMcpInventoryPack(),now:()=>now().getTime(),currentScope:reviewedScope,async probe(transport){
+      const selected=reviewedScope();
+      const before=await readRelease();
+      if(!selected||before?.releaseVersion!==selected.release||before.occurrence!==selected.occurrence||
+        !reviewedScope()||reviewedScope()?.epoch!==selected.epoch)throw new Stage02Error('STALE');
+      const result=await probeFixedMcpInventory(transport);
+      const after=await readRelease(),fresh=reviewedScope();
+      if(!fresh||fresh.release!==selected.release||fresh.occurrence!==selected.occurrence||fresh.epoch!==selected.epoch||
+        after?.releaseVersion!==fresh.release||after.occurrence!==fresh.occurrence)throw new Stage02Error('STALE');
+      return result;
+    }}):undefined;
+    const mcpFixtureCatalog: McpFixtureCatalogOwnerPort|undefined=inventory?{
+      async read(){return inventory.read();},
+      async command(intent,stillOwner){
+        const selected=await readRelease(),scope=reviewedScope();
+        if(!stillOwner()||!scope||scope.release!==selected?.releaseVersion||scope.occurrence!==selected?.occurrence)
+          throw new Stage02Error('DENIED');
+        try{return await inventory.command(intent,stillOwner);}
+        catch(error){
+          if(error instanceof Stage02Error)throw error;
+          const code=error instanceof Error?error.message:'';
+          switch(code){
+            case 'MCP_REVIEW_INVALID':throw new Stage02Error('INVALID');
+            case 'MCP_REVIEW_DENIED':throw new Stage02Error('DENIED');
+            case 'MCP_REVIEW_STALE':throw new Stage02Error('STALE');
+            case 'MCP_REVIEW_BUSY':throw new Stage02Error('BUSY');
+            default:throw new Stage02Error('UNAVAILABLE');
+          }
+        }
+      },
+    }:undefined;
+    const reviewView=()=>{
+      const active=review?.snapshot(),pending=review?.pending();
+      return {revision:review?.lastRevision()??0,active:active&&describeFixedMcpConnection(active),
+        pending:pending&&describeFixedMcpConnection(pending)};
+    };
+    const reviewedMcpOwner:ReviewedMcpOwnerPort|undefined=review?{
+      async read(){return reviewView();},
+      async command(intent,stillOwner){
+        const durableSelection=await readRelease(),scope=reviewedScope();
+        if(!stillOwner()||!scope||scope.release!==durableSelection?.releaseVersion||scope.occurrence!==durableSelection?.occurrence)
+          throw new Stage02Error('DENIED');
+        try{
+          if(intent.kind==='prepare-reviewed-mcp')review.prepare({expectedRevision:intent.expectedRevision,target:intent.target});
+          else{
+            const pending=review.pending();
+            if(pending?.nonce!==intent.candidateId)throw new Stage02Error('STALE');
+            const receipt=Object.freeze({});
+            reviewReceipts.set(receipt,{seal:JSON.stringify(pending),stillOwner});
+            try{review.approve(intent.candidateId,receipt);}finally{reviewReceipts.delete(receipt);}
+          }
+          return reviewView();
+        }catch(error){
+          if(error instanceof Stage02Error)throw error;
+          const code=error instanceof Error?error.message:'';
+          if(code==='MCP_DORMANT_STALE')throw new Stage02Error('STALE');
+          if(code==='MCP_DORMANT_INVALID')throw new Stage02Error('INVALID');
+          if(code==='MCP_DORMANT_APPROVAL_REQUIRED')throw new Stage02Error('DENIED');
+          throw error;
+        }
+      },
+    }:undefined;
+    return {stage02,reviewedMcpOwner,mcpFixtureCatalog,extensionUi,environment,tick:runClock,inspect:()=>workspace?.extensionNative?.inspect(),close,
       get workspace(){return workspace;},createWorkspacePort:portSwitch.create,
+      async readToolCatalog(){
+        const gate=toolCatalog,nativeHelpers=helpers,subject=workspace;
+        if((!gate&&!nativeHelpers)||!subject||selectionChanging||closing)return;
+        const catalogs:ToolSettingsCatalog[]=[];
+        if(gate){
+          const current=await readRelease();
+          if(!current||!inCurrentSelection(current)||gate!==toolCatalog)return;
+          catalogs.push(gate);
+        }
+        if(nativeHelpers){
+          const bound=helperAuthority?.();
+          if(!bound||!await bound.stillAuthorized()||nativeHelpers!==helpers)return;
+          catalogs.push(nativeHelpers.catalog);
+        }
+        if(!catalogs.length||subject!==workspace||selectionChanging||closing)return;
+        return composeToolSettingsCatalog(catalogs,()=>(toolStore?.revision()??0)+(nativeHelpers?.revision()??0));
+      },
       async guardedBoot(prior:string|undefined){
         if(!guarded||!requestedBoot)return;
         const current=requestedBoot.selection;

@@ -1,4 +1,8 @@
 <script lang="ts">
+  import ConversationFiles from './ConversationFiles.svelte';
+  import ConversationPdfFiles from './ConversationPdfFiles.svelte';
+  import ConversationPngFiles from './ConversationPngFiles.svelte';
+  import type {DraftFileAttachment,FileAttachmentChoice} from './port';
   import ArchiveIcon from '@lucide/svelte/icons/archive';
   import { AlertDialog } from '@victframework/ui-svelte/catalog/alert-dialog';
   import type { ArchivedDeleteSelection } from './archived-delete-port';
@@ -30,6 +34,11 @@
   } = $props();
   let view = $state.raw<WorkspaceView>();
   let error = $state('');
+  let fileDialogOpen = $state(false);
+  let fileDialogSession = $state<string>();
+  let fileDialogFrom:HTMLElement|undefined;
+  $effect(()=>{if(fileDialogOpen&&view?.sessionId!==fileDialogSession)fileDialogOpen=false;});
+
   let nativeConversationRequired = $state(false);
   let disconnected = $state(false);
   let draft = $state('');
@@ -368,10 +377,49 @@
     stoppedReasoningTurn=turnId;
     reasoning=undefined;
   }
+  let fileDraft=$state.raw<{choice:FileAttachmentChoice;files:readonly DraftFileAttachment[]}>();
+  let noteDraft=$state.raw<{sessionId:string;ticket:string;label:string}>();
+  const noteChoice=$derived(view?.nativeConversation?.projection?.workingMemoryChoice);
+  const visibleNoteDraft=$derived(noteDraft?.sessionId===view?.sessionId?noteDraft:undefined);
+  const noteBlocked=$derived(!!visibleNoteDraft&&(!!oneMessageChoice||!!visibleFileDraft||noteChoice?.ticket!==visibleNoteDraft.ticket));
+  $effect(()=>{const id=view?.sessionId;if(noteDraft&&noteDraft.sessionId!==id)noteDraft=undefined;});
+  const fileChoice=$derived(view?.nativeConversation?.projection?.fileAttachmentChoice);
+  const pdfChoice=$derived(view?.nativeConversation?.projection?.pdfAttachmentChoice);
+  const pngChoice=$derived(fileChoice?.pngAvailable?{...fileChoice,mode:'image-only' as const}:undefined);
+  const visibleFileDraft=$derived(fileDraft?.choice.sessionId===view?.sessionId?fileDraft:undefined);
+  $effect(()=>{const id=view?.sessionId;if(fileDraft&&fileDraft.choice.sessionId!==id)fileDraft=undefined;});
+  const sameFileChoice=(a:FileAttachmentChoice,b:FileAttachmentChoice|undefined)=>!!b&&
+    a.sessionId===b.sessionId&&a.connectionId===b.connectionId&&a.modelId===b.modelId&&a.settingsRevision===b.settingsRevision&&
+    (a.mode==='document-only'?b.mode==='document-only'&&a.confirmationId===b.confirmationId:a.mode==='file-only'||b.pngAvailable===true);
+  let attachmentBlocked=$derived(!!visibleFileDraft&&(!sameFileChoice(visibleFileDraft.choice,visibleFileDraft.choice.mode==='document-only'?pdfChoice:fileChoice)||!!oneMessageChoice));
+  function toggleAttached(file:DraftFileAttachment,selected:boolean,choice:FileAttachmentChoice){
+    if(!sameFileChoice(choice,choice.mode==='document-only'?pdfChoice:fileChoice)||choice.sessionId!==view?.sessionId||oneMessageChoice||visibleNoteDraft)return;
+    if(visibleFileDraft&&visibleFileDraft.choice.mode!==choice.mode)return;
+    const previous=visibleFileDraft&&sameFileChoice(visibleFileDraft.choice,choice)?visibleFileDraft.files:[];
+    const others=previous.filter(item=>item.fileId!==file.fileId);
+    const files=selected?[...(choice.mode!=='file-only'?[]:others),{fileId:file.fileId,revision:file.revision,name:file.name}]:others;
+    fileDraft=files.length?{choice,files}:undefined;
+  }
   const dispatchNative: NativeConversationDispatch = async intent => {
     const dispatch=port?.dispatchNativeConversation;
     if (!dispatch) return {ok:false};
     if (intent.actionId==='tori.conversation.stop') clearReasoningForStop(intent.runId);
+    if(intent.actionId==='tori.conversation.send'&&visibleFileDraft){
+      const draft=visibleFileDraft;
+      if(attachmentBlocked||intent.modelChoice||intent.sessionId!==draft.choice.sessionId)return {ok:false};
+      const {mode,connectionId,modelId,settingsRevision,confirmationId}=draft.choice;
+      const result=await dispatch({...intent,fileSend:{attachmentConsent:{mode,connectionId,modelId,settingsRevision,...(confirmationId?{confirmationId}:{})},
+        attachments:draft.files.map(({fileId,revision})=>({fileId,revision}))}});
+      if(result.ok&&fileDraft===draft)fileDraft=undefined;
+      return result;
+    }
+    if(intent.actionId==='tori.conversation.send'&&visibleNoteDraft){
+      const draft=visibleNoteDraft;
+      if(noteBlocked||intent.modelChoice||intent.sessionId!==draft.sessionId)return {ok:false};
+      const result=await dispatch({...intent,workingMemoryTicket:draft.ticket});
+      if(result.ok&&noteDraft===draft)noteDraft=undefined;
+      return result;
+    }
     return dispatch(intent);
   };
   function stop() {
@@ -490,6 +538,9 @@
         {#if hasSettings && openedEnvironment}
           <div class="settings-page" hidden={!showEnvironment}>
             <Environment {stage02} active={showEnvironment} onExtensionActivation={() => activationSettled?.()} providerConnections={port.providerConnections} port={port.instructions}
+              toolSettings={view.qualificationMode?undefined:port.toolSettings}
+              skillInventory={view.qualificationMode?undefined:port.skillInventory}
+              workingMemory={view.qualificationMode||!view.sessionId||!view.agentId?undefined:port.workingMemory} memorySession={view.sessionId??undefined} memoryAgent={view.agentId??undefined}
               agentProfiles={view.responderRevision===undefined?undefined:view.agents}
               agentInstructions={view.responderRevision===undefined?undefined:port.agentInstructions}
               agentManagement={view.responderRevision===undefined?undefined:port.agentManagement}
@@ -509,6 +560,11 @@
           </section>
         {:else}
         <div class="chat-page" class:setup-required={setupRequired} class:chat-empty={!view.messages.length} hidden={showSecondary}>
+          {#if port?.conversationFiles && view.sessionId && !view.qualificationMode && !showSecondary}
+            <div class="chat-extension-links"><Button.Root type="button" variant="outline" aria-label="Open conversation files"
+              onclick={event=>{fileDialogFrom=event.currentTarget;fileDialogSession=view?.sessionId??undefined;fileDialogOpen=!!fileDialogSession;}}>Files</Button.Root></div>
+          {/if}
+
           {#if linkedExtensions.length && !showSecondary}
             <div class="chat-extension-links" aria-label="Linked workspace items">
               {#each linkedExtensions as item (item.surface.id + ':' + item.reference.artifactId)}
@@ -574,11 +630,33 @@
                 native.projection.activeRunId === (running ? view.run?.id : null)
                 ? native.projection : undefined}
               {@const draftSessionId = view.sessionId}
+              {#if visibleFileDraft}
+                <p class="workspace-message" role="status">
+                  {#if attachmentBlocked}The file choice is no longer available. Clear it or select the file again before sending.
+                  {:else}Next reply only: {visibleFileDraft.files.map(file=>file.name).join(', ')} will be shared with {visibleFileDraft.choice.label}.{/if}
+                  <button type="button" onclick={()=>{fileDraft=undefined;}}>Clear file selection</button>
+                </p>
+              {/if}
+              {#if noteChoice||visibleNoteDraft}
+                <div class="workspace-message">
+                  <label>
+                    <input type="checkbox" checked={!!visibleNoteDraft}
+                      disabled={!visibleNoteDraft&&(!noteChoice||!!visibleFileDraft||!!oneMessageChoice)}
+                      onchange={event=>{noteDraft=event.currentTarget.checked&&noteChoice?{...noteChoice}:undefined;}} />
+                    Share my local note for this reply only
+                  </label>
+                  {#if noteBlocked}
+                    <p role="status">The note choice changed. Clear it and select it again before sending.</p>
+                  {:else if visibleNoteDraft}
+                    <p role="status">The note will be sent to {visibleNoteDraft.label}, without tools, files or Thinking.</p>
+                  {/if}
+                </div>
+              {/if}
               <NativeConversation initialDraft={draftSessionId ? nativeDrafts.get(draftSessionId) : undefined}
                 onDraftChange={text => { if (draftSessionId) rememberDraft(draftSessionId, text); }}
                 onChatExtensionAnswer={port.chatExtensionAnswer} feedTail={responseTail} onInlineVersion={port.inlineVersion} release={native?.release} document={native?.document} {projection}
                 replyThinking={visibleThinking} {orderedRows} agents={view.agents} onAgentChoice={id=>select('agent',id)}
-                agentId={agentUnavailable?null:view.agentId} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
+                agentId={agentUnavailable?null:view.agentId} attachmentBlocked={attachmentBlocked||noteBlocked} fileAttemptKey={visibleFileDraft?JSON.stringify(visibleFileDraft):visibleNoteDraft?.ticket} hostDispatch={port.dispatchNativeConversation ? dispatchNative : undefined} modelChoice={oneMessageChoice}
                 oneMessageModels={view.oneMessageModels} onModelChoice={chooseComposerModel} {setupRequired}
                 conversationModel={view.conversationModel} modelChanging={pending}
                 onModelUsed={choice=>{if(oneMessageChoice?.id===choice.id&&oneMessageChoice.settingsRevision===choice.settingsRevision)oneMessageChoice=undefined;}} />
@@ -628,6 +706,30 @@
       {/if}
     </main>
   </div>
+  {#if port?.conversationFiles && fileDialogSession && !view?.qualificationMode}
+    <Dialog.Root bind:open={fileDialogOpen}>
+      <Dialog.Portal><Dialog.Overlay />
+        <Dialog.Content class="archived-chats-dialog" onCloseAutoFocus={event=>{event.preventDefault();fileDialogFrom?.focus();}}>
+          <Dialog.Title>Conversation files</Dialog.Title>
+          <Dialog.Description>Files stay local unless you choose to share a revision for the next reply.</Dialog.Description>
+          <ConversationFiles port={port.conversationFiles} sessionId={fileDialogSession} active={fileDialogOpen}
+            attachmentChoice={fileChoice} selectedFiles={visibleFileDraft?.choice.mode==='file-only'?visibleFileDraft.files:undefined}
+            attachmentBlocked={!!oneMessageChoice||!!visibleNoteDraft||(!!visibleFileDraft&&visibleFileDraft.choice.mode!=='file-only')} onToggleAttachment={toggleAttached} />
+          {#if port.conversationImages}
+            <ConversationPngFiles port={port.conversationImages} sessionId={fileDialogSession} active={fileDialogOpen} choice={pngChoice}
+              selection={visibleFileDraft?.choice.mode==='image-only'?visibleFileDraft.files[0]:undefined}
+              blocked={!!oneMessageChoice||!!visibleNoteDraft||(!!visibleFileDraft&&visibleFileDraft.choice.mode!=='image-only')} onToggle={toggleAttached} />
+          {/if}
+          {#if port.conversationDocuments}
+            <ConversationPdfFiles port={port.conversationDocuments} sessionId={fileDialogSession} active={fileDialogOpen} choice={pdfChoice}
+              selection={visibleFileDraft?.choice.mode==='document-only'?visibleFileDraft.files[0]:undefined}
+              blocked={!!oneMessageChoice||!!visibleNoteDraft||(!!visibleFileDraft&&visibleFileDraft.choice.mode!=='document-only')} onToggle={toggleAttached} />
+          {/if}
+          <div class="archived-footer"><Dialog.Close>Done</Dialog.Close></div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  {/if}
   <Dialog.Root bind:open={archiveOpen}>
     <Dialog.Portal><Dialog.Overlay />
       <Dialog.Content class="archived-chats-dialog" onCloseAutoFocus={(event)=>{event.preventDefault();archiveFrom?.focus();}}>

@@ -1,3 +1,9 @@
+import {createConversationDocumentsPort} from './conversation-documents-port';
+import {createConversationImagesPort} from './conversation-images-port.ts';
+import {createToolSettingsPort} from './tool-settings-port.ts';
+import {createSkillInventoryPort} from './skill-inventory-port.ts';
+import {createConversationFilesPort} from './conversation-files-port.ts';
+import {createWorkingMemoryPort} from './working-memory-port.ts';
 import {createStage02HttpPort} from './stage02-port.ts';
 import type { InlineVersionCommand } from './inline-version-port.ts';
 import { archivedDeleteEndpoint,type ArchivedDeleteRequest,type ArchivedDeleteResult,type ArchivedDeleteSelection } from './archived-delete-port.ts';
@@ -15,7 +21,7 @@ type Action = ChatCardAnswerAction | ({action:'inline-version'} & InlineVersionC
   { action: 'select-conversation-model'; sessionId:string;id:string|null;settingsRevision:number;projectionRevision:number } |
   { action: 'select-session'; id: string } |
   { action: 'select-agent'; id: string;sessionId?:string;responderRevision?:number } |
-  ({ action: 'send'; text: string } & Partial<TurnSendRequest>) | { action: 'stop' } | ({ action: 'native-conversation' } & NativeConversationRequest);
+  ({ action: 'send'; text: string } & Partial<TurnSendRequest>) | { action: 'stop' } | ({ action: 'native-conversation' } & NativeConversationRequest & Partial<import('../host/file-attachment-admission').ConversationFileSend>);
 export class WorkspaceDisconnected extends Error {
   constructor() { super('Workspace not connected'); this.name = 'WorkspaceDisconnected'; }
 }
@@ -98,6 +104,12 @@ export function createHttpWorkspacePort(): WorkspacePort {
       },
     },
     agentManagement: createAgentManagementPort(disconnect),
+    workingMemory: createWorkingMemoryPort(disconnect),
+    toolSettings: createToolSettingsPort(disconnect),
+    skillInventory: createSkillInventoryPort(disconnect),
+    conversationDocuments:createConversationDocumentsPort(disconnect),
+    conversationImages:createConversationImagesPort(disconnect),
+    conversationFiles: createConversationFilesPort(disconnect),
     instructions: createInstructionsPort(disconnect),
     agentInstructions: profileId=>createInstructionsPort(disconnect,profileId),
     providerConnections: createProviderConnectionsPort(disconnect),
@@ -129,7 +141,10 @@ export function createHttpWorkspacePort(): WorkspacePort {
     stop: () => mutate({ action: 'stop' }),
     async dispatchNativeConversation(request) {
       try {
-        await mutate({ action: 'native-conversation', ...request });
+        if(request.actionId==='tori.conversation.send'&&request.fileSend){
+          const {fileSend,...intent}=request;
+          await mutate({action:'native-conversation',...intent,...fileSend});
+        }else await mutate({ action: 'native-conversation', ...request });
         return { ok: true };
       } catch(error) {
         if(error instanceof WorkspaceRequestTooLarge)return {ok:false,code:'BODY_TOO_LARGE'};

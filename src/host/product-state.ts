@@ -1,3 +1,4 @@
+import {openSkillLibrary} from '../settings/skill-library.ts';
 import { lstatSync, mkdirSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -19,6 +20,7 @@ export function openToriProductState(options:{
   readonly directory:string;
   readonly ownerActorId:string;
   readonly sharedConversation?:boolean;
+  readonly localSkillLibrary?:true;
   readonly dedicatedDeletionStartup?:DedicatedDeletionStartupPermit;
   readonly guardedBranchTreeReview?:true;
   readonly retainDisplayDiagnostics?:true;
@@ -72,6 +74,7 @@ export function openToriProductState(options:{
       ...(options.onRemove===undefined?{}:{onRemove:options.onRemove}),
     });
     const profiles=options.sharedConversation?openAgentManagement(metadata,personal.id):undefined;
+    const skills=options.localSkillLibrary?openSkillLibrary(metadata,personal.id):undefined;
     const perAgent=new Map<string, ReturnType<typeof createOwnerSettings>>();
     let closed=false;
     function assertOwner(actor:WorkspaceActor){
@@ -82,6 +85,7 @@ export function openToriProductState(options:{
         assertOwner(actor);
         return Object.freeze({workspace:personal,settings,
           readSettingsRevision:()=>{assertOwner(actor);return repository.readRevision();},
+          skills:skills?()=>{assertOwner(actor);return skills;}:undefined,
           profiles:profiles?()=>{assertOwner(actor);return profiles;}:undefined,
           readThinking:(sessionId:string,replies:Parameters<typeof abc.readThinking>[2])=>{
             assertOwner(actor);return abc.readThinking(actor,{workspaceId:personal.id,sessionId},replies);

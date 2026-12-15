@@ -1,3 +1,5 @@
+import type {ReviewedMcpConnectionAuthority} from './reviewed-mcp-connection.ts';
+import {bindStaticExtensionRead,openStaticExtensionRead,type StaticReadModelRoute} from './static-extension-read.ts';
 import {loadExtensionPackage,type ResolvedExtensionCandidate} from '../extensions/index.ts';
 import {sameExtensionActivation,type ExtensionActivation,type ExtensionLifecycle,type ExtensionSurfaceResponse,
   type ExtensionSurfaceRequest,type TrustedWorkspaceExtension,type WorkspaceExtensionHost,type WorkspaceExtensionRuntime,
@@ -7,6 +9,8 @@ import type {Stage02Selection,SelectedStage02Package} from './stage02-environmen
 type CoreContext=Omit<WorkspaceExtensionHost,'extensionId'|'lifecycle'|'current'|'readDocument'|'startAgentTurn'>;
 type Options=CoreContext&{
   definitions:readonly TrustedWorkspaceExtension[];
+  staticReadRoutes?:readonly StaticReadModelRoute[];
+  reviewedMcpConnection?:ReviewedMcpConnectionAuthority;
   mount():WorkspaceExtensionMount|undefined;
   selected():readonly SelectedStage02Package[];
   policyEpoch(extensionId:string):number|undefined;
@@ -17,21 +21,59 @@ type Options=CoreContext&{
 const denied={status:404,body:{ok:false,code:'EXTENSION_UNAVAILABLE'}} as const;
 const stale={status:409,body:{ok:false,code:'EXTENSION_STALE'}} as const;
 export async function openWorkspaceExtensions(options:Options){
+  const staticReadRoutes=Object.freeze((options.staticReadRoutes??[]).map(route=>Object.freeze({...route})));
   const rows=options.definitions.map(definition=>{
     const snapshot=loadExtensionPackage(definition.directory);
-    return {definition,snapshot,id:snapshot.manifest.id,version:snapshot.manifest.version};
+    const data=Object.getOwnPropertyDescriptor(definition,'staticRead');
+    if(data&&(!('value' in data)||'open' in definition))throw Error('TORI_STATIC_EXTENSION_READ_INVALID');
+    const staticRead=data&&bindStaticExtensionRead(data.value,snapshot,definition.implementationDigest);
+    return {definition,snapshot,id:snapshot.manifest.id,version:snapshot.manifest.version,staticRead,
+      implementationDigest:staticRead?.digest??definition.implementationDigest};
   });
-  if(new Set(rows.map(row=>row.id)).size!==rows.length)throw new Error('TORI_DUPLICATE_WORKSPACE_EXTENSION');
+  const providerKey=(id:string,version:string)=>JSON.stringify([id,version]);
+  const families=new Map<string,typeof rows>();
+  const exactKeys=new Set<string>();
+  for(const row of rows){
+    const key=providerKey(row.id,row.version);
+    if(exactKeys.has(key))throw new Error('TORI_DUPLICATE_WORKSPACE_EXTENSION');
+    exactKeys.add(key);
+    const family=families.get(row.id)??[];
+    family.push(row);families.set(row.id,family);
+  }
+  const coVersioned=new Set([...families].filter(([,family])=>family.length>1).map(([id])=>id));
+  for(const id of coVersioned){
+    let prior:readonly bigint[]|undefined;
+    for(const member of families.get(id)??[]){
+      if(!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/u.test(member.version))
+        throw new Error('TORI_WORKSPACE_EXTENSION_VERSION_ORDER_INVALID');
+      const next=member.version.split('.').map(n=>BigInt(n));
+      const index=prior?next.findIndex((n,i)=>n!==prior![i]):-1;
+      if(prior&&(index<0||next[index]!<=prior[index]!))throw new Error('TORI_WORKSPACE_EXTENSION_VERSION_ORDER_INVALID');
+      prior=next;
+    }
+  }
+  for(const row of rows){
+    const manifest=row.snapshot.manifest;
+    if(coVersioned.has(row.id)&&(manifest.grants.length||manifest.secretSlots.length||
+       manifest.contributions.some(entry=>entry.effect!=='read'||(entry.kind!=='route'&&entry.kind!=='ui'))))
+      throw new Error('TORI_WORKSPACE_EXTENSION_VERSIONS_REQUIRE_PASSIVE_UI');
+  }
   const selectedRoutesByRelease=new Map<string,ReadonlySet<string>>();
   const routeKey=(extensionId:string,surfaceId:string)=>extensionId+'\n'+surfaceId;
   const routeSelected=(a:ExtensionActivation,surfaceId:string)=>
     selectedRoutesByRelease.get(a.releaseVersion)?.has(routeKey(a.extensionId,surfaceId))===true;
-  const opened=new Map<string,WorkspaceExtensionRuntime>();
+  const opened=new Map<string,{id:string;version:string;runtime:WorkspaceExtensionRuntime}>();
+  function selectedEntry(id:string){
+    const choices=options.selected().filter(row=>row.id===id);
+    if(choices.length===1&&choices[0])return opened.get(providerKey(id,choices[0].version));
+  }
+  const activeEntry=(id:string)=>selectedEntry(id)?.runtime;
+  const unavailableWork=async():Promise<never>=>{throw new Error('TORI_EXTENSION_UNAVAILABLE');};
   type Lease={activation:ExtensionActivation;mounted:WorkspaceExtensionMount;current:WorkspaceExtensionMount};
   const leases=new Map<string,Lease>();
   function capture(extensionId:string):ExtensionActivation|undefined{
     const epoch=options.policyEpoch(extensionId),mount=options.mount();
-    if(epoch===undefined||!mount||!opened.has(extensionId)||!options.selected().some(row=>row.id===extensionId))return;
+    if(epoch===undefined||!mount||!activeEntry(extensionId))return;
     return Object.freeze({extensionId,releaseVersion:mount.selection.releaseVersion,selectionOccurrence:mount.selection.occurrence,epoch});
   }
   const lifecycle:ExtensionLifecycle={
@@ -60,26 +102,47 @@ export async function openWorkspaceExtensions(options:Options){
   }
   try{
     for(const row of rows){
-      const extensionId=row.id;
-      const entry=await row.definition.open({
+      const extensionId=row.id,key=providerKey(extensionId,row.version);
+      const readOnlyVersioned=coVersioned.has(extensionId);
+      const isExact=(activation?:ExtensionActivation)=>{
+        const chosen=selectedEntry(extensionId);
+        return chosen!==undefined&&providerKey(chosen.id,chosen.version)===key&&
+          (activation===undefined||activation.extensionId===extensionId&&lifecycle.isCurrent(activation));
+      };
+      const exactLifecycle:ExtensionLifecycle={
+        capture:id=>id===extensionId&&isExact()?capture(id):undefined,
+        isCurrent:activation=>isExact(activation),
+        async authorizes(activation){return isExact(activation)&&await lifecycle.authorizes(activation)&&isExact(activation);},
+      };
+      const host:WorkspaceExtensionHost={
         directory:options.directory,ownerActorId:options.ownerActorId,workspaceId:options.workspaceId,now:options.now,
-        authorizeSession:options.authorizeSession,stopAgentTurn:options.stopAgentTurn,readAgentTurn:options.readAgentTurn,
-        readTurnReply:options.readTurnReply,authorizeChatAnswer:options.authorizeChatAnswer,
-        recordChatOffer:options.recordChatOffer,commitChatAnswer:options.commitChatAnswer,
-        extensionId,lifecycle,current:()=>current(extensionId),
+        authorizeSession:readOnlyVersioned?async(...args)=>{
+          if(!isExact())return;
+          const scope=await options.authorizeSession(...args);
+          return isExact()?scope:undefined;
+        }:options.authorizeSession,
+        stopAgentTurn:readOnlyVersioned?unavailableWork:options.stopAgentTurn,
+        readAgentTurn:readOnlyVersioned?async()=>undefined:options.readAgentTurn,
+        readTurnReply:readOnlyVersioned?async()=>undefined:options.readTurnReply,
+        authorizeChatAnswer:readOnlyVersioned?async()=>undefined:options.authorizeChatAnswer,
+        recordChatOffer:readOnlyVersioned?unavailableWork:options.recordChatOffer,
+        commitChatAnswer:readOnlyVersioned?unavailableWork:options.commitChatAnswer,
+        extensionId,lifecycle:exactLifecycle,current:()=>!readOnlyVersioned&&isExact()?current(extensionId):undefined,
         async readDocument(id,revision){
-          const activation=capture(extensionId);
-          const entry=opened.get(extensionId);
-          if(!activation||!entry?.documents.some(x=>x.id===id&&x.revision===revision)||!await lifecycle.authorizes(activation))return;
+          const activation=exactLifecycle.capture(extensionId);
+          const entry=opened.get(key)?.runtime;
+          if(!activation||!entry?.documents.some(x=>x.id===id&&x.revision===revision)||!await exactLifecycle.authorizes(activation))return;
           const result=await options.readMountedDocument(id,revision);
-          return lifecycle.isCurrent(activation)?result:undefined;
+          return exactLifecycle.isCurrent(activation)?result:undefined;
         },
         async startAgentTurn(...args){
-          const activation=capture(extensionId);
-          if(!activation||!await lifecycle.authorizes(activation))throw new Error('TORI_EXTENSION_UNAVAILABLE');
+          if(readOnlyVersioned)throw new Error('TORI_EXTENSION_UNAVAILABLE');
+          const activation=exactLifecycle.capture(extensionId);
+          if(!activation||!await exactLifecycle.authorizes(activation))throw new Error('TORI_EXTENSION_UNAVAILABLE');
           return options.startScopedAgentTurn(activation,...args);
         },
-      });
+      };
+      const entry=row.staticRead?openStaticExtensionRead(row.staticRead,host,staticReadRoutes,options.reviewedMcpConnection):await row.definition.open!(host);
       function exact(kind:'route'|'ui'|'action',id:string,revision:string,module?:string){
         return row.snapshot.manifest.contributions.some(value=>value.kind===kind&&value.id===id&&value.revision===revision&&
           (module===undefined||value.module===module));
@@ -89,16 +152,28 @@ export async function openWorkspaceExtensions(options:Options){
         await entry.close?.();
         throw new Error('TORI_EXTENSION_UI_REGISTRATION_MISMATCH');
       }
-      opened.set(extensionId,entry);
+      if(readOnlyVersioned&&(entry.chatCards?.length||entry.chatTools?.length||entry.agentActions?.length||
+        entry.capabilities?.length||entry.compilerCapabilities?.length||entry.authorizeDispatch||entry.reconcile||
+        entry.deactivated||entry.artifactReference)){
+        await entry.close?.();
+        throw new Error('TORI_WORKSPACE_EXTENSION_VERSIONS_REQUIRE_PASSIVE_UI');
+      }
+      opened.set(key,{id:extensionId,version:row.version,runtime:entry});
     }
     return {
       rows,lifecycle,
-      cards:[...opened.values()].flatMap(x=>x.chatCards??[]),
+      cards:[...opened.values()].flatMap(x=>x.runtime.chatCards??[]),
       installed(set:ResolvedExtensionCandidate,releaseVersion:string){
         selectedRoutesByRelease.set(releaseVersion,new Set(set.contributions.filter(x=>x.kind==='route').map(x=>routeKey(x.extensionId,x.id))));
         const has=(extensionId:string,kind:string,id:string,revision:string)=>set.contributions.some(x=>
           x.extensionId===extensionId&&x.kind===kind&&x.id===id&&x.revision===revision);
-        const installed=[...opened].filter(([id])=>set.lock.packages.some(pkg=>pkg.id===id));
+        const installed=set.lock.packages.flatMap(pkg=>{
+          if(!families.has(pkg.id))return [];
+          const registered=opened.get(providerKey(pkg.id,pkg.version));
+          const descriptor=families.get(pkg.id)?.find(row=>row.version===pkg.version);
+          if(!registered||descriptor?.snapshot.digest!==pkg.digest)throw new Error('TORI_EXTENSION_UI_REGISTRATION_MISMATCH');
+          return [[registered.id,registered.runtime] as const];
+        });
         const names=new Map<string,WorkspaceExtensionRuntime>();
         const documents=installed.flatMap(([extensionId,entry])=>entry.documents.filter(row=>has(extensionId,'ui',row.id,row.revision))
           .map(row=>({...row,extensionId})));
@@ -116,6 +191,13 @@ export async function openWorkspaceExtensions(options:Options){
           descriptors.set(key,descriptor);
         }
         return {
+          staticReads:set.lock.packages.flatMap(pkg=>{
+            const row=families.get(pkg.id)?.find(row=>row.version===pkg.version);
+            const s=row?.staticRead;
+            return s&&has(pkg.id,'action',s.actionId,s.revision)?[{id:s.actionId,extensionId:pkg.id,revision:s.revision,
+              profiles:s.profiles,digest:s.digest,title:row.definition.title,description:s.description,
+              inputSchema:{type:'object',properties:{},additionalProperties:false}}]:[];
+          }),
           documents,capabilities,agentActions,
           chatTools:installed.flatMap(([id,x])=>(x.chatTools??[]).filter(tool=>has(id,'action',tool.actionId,'1'))),
           contracts:installed.flatMap(([,x])=>x.contracts??[]),
@@ -130,9 +212,10 @@ export async function openWorkspaceExtensions(options:Options){
       },
       async project(sessionId:string){
         const surfaces:WorkspaceExtensionSurface[]=[],references:WorkspaceExtensionReference[]=[];
-        for(const [extensionId,entry] of opened){
+        for(const extensionId of families.keys()){
+          const entry=activeEntry(extensionId);
           const activation=capture(extensionId);
-          if(!activation||!await lifecycle.authorizes(activation)||
+          if(!entry||!activation||!await lifecycle.authorizes(activation)||
             !await options.authorizeSession(options.ownerActorId,options.workspaceId,sessionId)||!lifecycle.isCurrent(activation))continue;
           const reference=await entry.artifactReference?.(sessionId);
           if(!lifecycle.isCurrent(activation))continue;
@@ -144,7 +227,7 @@ export async function openWorkspaceExtensions(options:Options){
       async handle(extensionId:string,surfaceId:string,sessionId:string,request:Omit<ExtensionSurfaceRequest,'activation'|'sessionId'>,
         binding:{occurrence:number;epoch:number},expected?:ExtensionActivation):Promise<ExtensionSurfaceResponse>{
         const activation=capture(extensionId);
-        const registration=opened.get(extensionId)?.surfaces.find(s=>s.id===surfaceId);
+        const registration=activeEntry(extensionId)?.surfaces.find(s=>s.id===surfaceId);
         if(!activation||!registration||!routeSelected(activation,surfaceId)||!await lifecycle.authorizes(activation)||
            !await options.authorizeSession(options.ownerActorId,options.workspaceId,sessionId)||!lifecycle.isCurrent(activation))return denied;
         if(binding.occurrence!==activation.selectionOccurrence||binding.epoch!==activation.epoch)return stale;
@@ -157,10 +240,10 @@ export async function openWorkspaceExtensions(options:Options){
       },
       async deactivated(id:string){
         leases.delete(id);
-        await opened.get(id)?.deactivated?.();
+        await activeEntry(id)?.deactivated?.();
       },
-      async reconcile(){for(const [id,entry] of opened)if(capture(id))await entry.reconcile?.();},
-      async close(){await Promise.allSettled([...opened.values()].map(async entry=>await entry.close?.()));},
+      async reconcile(){for(const id of families.keys())if(capture(id))await activeEntry(id)?.reconcile?.();},
+      async close(){await Promise.allSettled([...opened.values()].map(async entry=>await entry.runtime.close?.()));},
     };
-  }catch(error){await Promise.allSettled([...opened.values()].map(async entry=>await entry.close?.()));throw error;}
+  }catch(error){await Promise.allSettled([...opened.values()].map(async entry=>await entry.runtime.close?.()));throw error;}
 }

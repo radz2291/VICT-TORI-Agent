@@ -7,7 +7,8 @@ type Route = Readonly<{
   label?: string;
   probesWithModel?: boolean;
   customEndpoint?: boolean;
-  models: readonly Readonly<{ id: string; thinking?: readonly Thinking[] }>[];
+  nativeRegistry?: boolean;
+  models: readonly Readonly<{ id: string; purpose?: 'embedding'|'unknown'; admission?: 'unsupported-id'; thinking?: readonly Thinking[] }>[];
 }>;
 type Mode = Readonly<{ id: string; capabilities: readonly Capability[] }>;
 export type SettingsCatalog = Readonly<{ routes: readonly Route[]; modes: readonly Mode[] }>;
@@ -52,6 +53,13 @@ function fail(code: SettingsErrorCode): never { throw new SettingsError(code); }
 const base: SettingsRecord = Object.freeze({ revision: 0, instructions: '', connections: Object.freeze([]) });
 export const isOwnerSettingsIdentifier = (s: unknown): s is string => typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9./:_-]{0,127}$/.test(s);
 const validId = isOwnerSettingsIdentifier;
+/** Model ids are not resource identifiers. The native turn admission grammar
+ * allows @ and +, and this field is still checked against the exact route. */
+export const isOwnerModelIdentifier=(s:unknown):s is string=>
+  typeof s==='string'&&/^[A-Za-z0-9@][A-Za-z0-9./:@_+-]{0,127}$/.test(s);
+/** Wire shape only. A tilde-bearing ID still requires exact membership of a trusted installed registry route. */
+export const isNativeRegistryModelIdentifier=(s:unknown):s is string=>
+  typeof s==='string'&&/^[A-Za-z0-9@~][A-Za-z0-9./:@_+~-]{0,127}$/.test(s);
 const key = (c: Capability) => JSON.stringify([c.capabilityId, c.capabilityRevision]);
 const known = new Set(['off', 'on', 'low', 'medium', 'high']);
 function strict(raw: unknown, allowed: string[]): asserts raw is Record<string, unknown> {
@@ -61,7 +69,7 @@ function strict(raw: unknown, allowed: string[]): asserts raw is Record<string, 
 function selectionInput(raw: unknown): Selection {
   strict(raw, ['connectionId', 'modelId', 'modeId', 'thinking', 'tools']);
   const { connectionId, modelId, modeId, thinking, tools } = raw;
-  if (!validId(connectionId) || !validId(modelId) || !validId(modeId) ||
+  if (!validId(connectionId) || !isNativeRegistryModelIdentifier(modelId) || !validId(modeId) ||
     (thinking !== undefined && (typeof thinking !== 'string' || !known.has(thinking))) ||
     !Array.isArray(tools) || tools.length > 256) fail('TORI_SETTINGS_INVALID');
   const normalized = tools.map((tool: unknown) => {
@@ -103,12 +111,14 @@ type Options = Readonly<{
 /** Invoke behind VICT's authenticated owner action/host boundary, never as an HTTP router. */
 export function createOwnerSettings({ repository, credentials, catalog, probe, normalizeEndpoint, onRemove }: Options) {
   const stableCatalog = structuredClone(catalog);
+  let writeFence=Symbol(),writesPending=0;
   const route = (id: string) => stableCatalog.routes.find(r => r.id === id);
   function candidateModel(connection:Connection, id:string):Route['models'][number]|undefined {
     const config=route(connection.routeId);
     if(config?.customEndpoint)
-      return connection.endpoint && connection.modelIds.includes(id)? {id} : undefined;
-    return config?.models.find(model=>model.id===id);
+      return validId(id) && connection.endpoint && connection.modelIds.includes(id)? {id} : undefined;
+    if(!config || !(config.nativeRegistry?isNativeRegistryModelIdentifier(id):isOwnerModelIdentifier(id))) return undefined;
+    return config.models.find(model=>model.id===id);
   }
   async function read() {
     try { return (await repository.load()) ?? base; }
@@ -127,7 +137,7 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, n
     const chosen = connection(state, choice.connectionId);
     const model = candidateModel(chosen, choice.modelId);
     const mode = stableCatalog.modes.find(m => m.id === choice.modeId);
-    if (!chosen.enabled || !chosen.modelIds.includes(choice.modelId) || !model || !mode ||
+    if (!chosen.enabled || !chosen.modelIds.includes(choice.modelId) || !model || model.admission==='unsupported-id' || model.purpose==='embedding' || !mode ||
         (choice.thinking !== undefined && !model.thinking?.includes(choice.thinking)) ||
         choice.tools.some(t => !mode.capabilities.some(c => key(c) === key(t)))) {
       fail('TORI_SELECTION_UNAVAILABLE');
@@ -139,8 +149,10 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, n
     if (!Number.isSafeInteger(revision)) fail('TORI_SETTINGS_STORE_UNAVAILABLE');
     const candidate = { ...next, revision };
     let ok: boolean;
+    writeFence=Symbol();writesPending++;
     try { ok = await repository.compareAndSet(state.revision, candidate, apply); }
     catch { return fail('TORI_SETTINGS_STORE_UNAVAILABLE'); }
+    finally { writesPending--; }
     if (!ok) fail('TORI_SETTINGS_STALE');
     return publicSettings(candidate);
   }
@@ -164,20 +176,24 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, n
   const newRef = () => 'tori_provider_' + randomUUID().replaceAll('-', '');
   return {
     async view() { return publicSettings(await read()); },
+    /** Local per-host guard for already-authorized short-lived model egress. */
+    currentWriteFence() { return writesPending ? undefined : writeFence; },
     catalog() { return structuredClone(stableCatalog); },
     async add(expected: number, input: unknown, secret: unknown) {
       strict(input, ['label', 'routeId', 'modelIds', 'endpoint']);
       const { label, routeId, modelIds, endpoint: rawEndpoint } = input;
       if (!bounded(label, 100) || typeof label !== 'string' || !validId(routeId) ||
           !sensitive(secret) || !Array.isArray(modelIds) || !modelIds.length ||
-          modelIds.length > 128 || !modelIds.every(validId) || new Set(modelIds).size !== modelIds.length ||
+          modelIds.length > 128 || !modelIds.every(isNativeRegistryModelIdentifier) || new Set(modelIds).size !== modelIds.length ||
           !route(routeId)) fail('TORI_SETTINGS_INVALID');
       const config=route(routeId)!;
       let endpoint:string|undefined;
       if(config.customEndpoint){
-        if(typeof rawEndpoint!=='string'||!normalizeEndpoint||modelIds.length!==1) fail('TORI_SETTINGS_INVALID');
+        if(typeof rawEndpoint!=='string'||!normalizeEndpoint||modelIds.length!==1||!modelIds.every(validId)) fail('TORI_SETTINGS_INVALID');
         try { endpoint=normalizeEndpoint(routeId,rawEndpoint); } catch { fail('TORI_SETTINGS_INVALID'); }
-      } else if(rawEndpoint!==undefined||modelIds.some(id=>!config.models.some(m=>m.id===id))) {
+      } else if(rawEndpoint!==undefined||modelIds.some(id=>
+        !(config.nativeRegistry?isNativeRegistryModelIdentifier(id):isOwnerModelIdentifier(id)) ||
+        !config.models.some(m=>m.id===id&&m.admission!=='unsupported-id'))) {
         fail('TORI_SETTINGS_INVALID');
       }
       const state = await read();
@@ -203,11 +219,11 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, n
     },
     async setModels(expected: number, id: string, modelIds: unknown) {
       if (!Array.isArray(modelIds) || modelIds.length === 0 || modelIds.length > 128 ||
-          !modelIds.every(validId) || new Set(modelIds).size !== modelIds.length) fail('TORI_SETTINGS_INVALID');
+          !modelIds.every(isNativeRegistryModelIdentifier) || new Set(modelIds).size !== modelIds.length) fail('TORI_SETTINGS_INVALID');
       const state = await read();
       assertRevision(expected, state);
       const current = connection(state, id);
-      if (route(current.routeId)?.customEndpoint || modelIds.some(modelId => !candidateModel(current,modelId))) fail('TORI_SETTINGS_INVALID');
+      if (route(current.routeId)?.customEndpoint || modelIds.some(modelId => {const model=candidateModel(current,modelId);return !model||model.admission==='unsupported-id';})) fail('TORI_SETTINGS_INVALID');
       const fallback = state.defaultSelection?.connectionId === id && !modelIds.includes(state.defaultSelection.modelId)
         ? clearDefault(state, id) : state;
       return save(state, {
@@ -245,7 +261,8 @@ export function createOwnerSettings({ repository, credentials, catalog, probe, n
       const state = await read();
       assertRevision(expected, state);
       const current = connection(state, id);
-      if (!current.modelIds.includes(modelId) || !candidateModel(current,modelId)) return 'unsupported';
+      const model=candidateModel(current,modelId);
+      if (!current.modelIds.includes(modelId) || !model || model.admission==='unsupported-id' || model.purpose==='embedding') return 'unsupported';
       if (!probe) return 'unsupported';
       let outcome: CredentialCheck;
       try {

@@ -69,13 +69,18 @@ export interface WorkspaceExtensionRuntime {
   reconcile?():Promise<void>;
   close?():Promise<void>|void;
 }
-export interface TrustedWorkspaceExtension {
+export type StaticExtensionRead = Readonly<{
+  actionId:string; description:string; profiles:readonly ('tori'|'tori.reviewer')[];
+  checklist:readonly string[];
+}>;
+export type TrustedWorkspaceExtension = Readonly<{
   readonly directory:string;
   readonly implementationDigest:string;
   readonly title:string;
   readonly description:string;
+}>&({readonly staticRead:StaticExtensionRead;readonly open?:never}|{readonly staticRead?:never;
   open(host:WorkspaceExtensionHost):WorkspaceExtensionRuntime|Promise<WorkspaceExtensionRuntime>;
-}
+});
 export const extensionSurfacePrefix='/api/extensions/surfaces/';
 export function extensionSurfaceEndpoint(surface:Pick<WorkspaceExtensionSurface,'id'|'activation'>,tail=''){
   return extensionSurfacePrefix+encodeURIComponent(surface.activation.extensionId)+'/'+encodeURIComponent(surface.id)+'/'+surface.activation.selectionOccurrence+'/'+surface.activation.epoch+tail;

@@ -3,8 +3,10 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Puzzle from '@lucide/svelte/icons/puzzle';
   import { tick } from 'svelte';
+  import McpFixtureCatalog from './McpFixtureCatalog.svelte';
+  import type { McpReviewCommand } from '../host/mcp-fixture-catalog';
   import { Button } from '@victframework/ui-svelte/catalog/button';
-  import type { Stage02Intent, Stage02Port, Stage02View } from './stage02-port';
+  import type { ReviewedMcpIntent, Stage02Intent, Stage02Port, Stage02View } from './stage02-port';
 
   type Entry = Stage02View['entries'][number];
   type Intent = Stage02Intent extends infer T ? T extends { expectedRevision: number } ? Omit<T, 'expectedRevision'> : never : never;
@@ -21,6 +23,8 @@
   let detailHeading = $state<HTMLHeadingElement>();
   let listRoot = $state<HTMLUListElement>();
   let reviewHeading = $state<HTMLHeadingElement>();
+  let mcpReviewHeading = $state<HTMLHeadingElement>();
+  let mcpPanelHeading = $state<HTMLHeadingElement>();
   let reviewTrigger: HTMLElement | undefined;
   let sequence = 0;
   let lastPort: Stage02Port | undefined;
@@ -70,6 +74,65 @@
     await tick();
     const row = previous && listRoot?.querySelector<HTMLElement>(`[data-extension="${CSS.escape(previous)}"]`);
     if (row) row.focus(); else listHeading?.focus();
+  }
+  function fixedTargetName(target: 'a' | 'b') {
+    return target === 'a' ? 'Fixture A: local process' : 'Fixture B: local loopback';
+  }
+  async function reviewMcp(intent: ReviewedMcpIntent) {
+    const host = port;
+    const current = view;
+    if (!current?.reviewedMcp || !host.reviewMcpConnection || current.restartRequired || busy || loading ||
+        selected?.id !== 'tori.mcp-fictional-reviewed-pilot' || selected.state !== 'enabled') return;
+    busy = true;
+    error = '';
+    notice = '';
+    try {
+      const next = await host.reviewMcpConnection(intent);
+      if (host !== port) return;
+      accept(next);
+      if (intent.kind === 'prepare-reviewed-mcp' && next.reviewedMcp?.pending) {
+        await tick();
+        mcpReviewHeading?.focus();
+      } else if (intent.kind === 'approve-reviewed-mcp' && next.reviewedMcp?.active) {
+        notice = 'Fictional connection approved. Tool access still requires a separate grant.';
+        onActivation?.();
+        await tick();
+        mcpPanelHeading?.focus();
+      }
+    } catch (failure) {
+      if (host !== port) return;
+      const code = failure instanceof Error ? (failure as Error & {code?: string}).code : undefined;
+      error = code === 'STALE' ? 'This connection review is stale. Review the refreshed state before approving.'
+        : 'Could not confirm the fictional connection change. Check the refreshed state.';
+      await refresh(host, false);
+    } finally {
+      busy = false;
+    }
+  }
+  async function catalogCommand(intent: McpReviewCommand) {
+    const host = port;
+    if (!view?.mcpFixtureCatalog || !host.commandMcpFixtureCatalog || view.restartRequired || busy || loading ||
+        selected?.id !== 'tori.mcp-fictional-reviewed-pilot' || selected.state !== 'enabled') return;
+    busy = true;
+    error = '';
+    notice = '';
+    try {
+      const next = await host.commandMcpFixtureCatalog(intent);
+      if (host !== port) return;
+      accept(next);
+      notice = intent.kind === 'prepare' ? 'Review the connection before approving it.'
+        : intent.kind === 'approve' ? 'Connection approved. No test was run and no tool access was granted.'
+        : intent.kind === 'test' ? 'The fixture connection test passed.'
+        : 'Connection disconnected.';
+    } catch (failure) {
+      if (host !== port) return;
+      const code = failure instanceof Error ? (failure as Error & {code?: string}).code : undefined;
+      error = code === 'STALE' ? 'This connection review changed. Check the latest revision.'
+        : 'Could not confirm the fixture connection request.';
+      await refresh(host, false);
+    } finally {
+      busy = false;
+    }
   }
   async function command(intent: Intent, trigger?: EventTarget | null) {
     if (!view || view.restartRequired || busy || loading) return;
@@ -176,6 +239,53 @@
       <dt>{installed ? 'Approved access' : 'Requested access'}</dt>
       <dd>{entry.access.length ? entry.access.join(', ') : 'None'}</dd>
     </dl>
+    {#if entry.id === 'tori.mcp-fictional-reviewed-pilot' && entry.state === 'enabled' && view?.reviewedMcp && port.reviewMcpConnection}
+      {@const connection = view.reviewedMcp}
+      <section class="review" aria-labelledby="fictional-mcp-title">
+        <h3 id="fictional-mcp-title" tabindex="-1" bind:this={mcpPanelHeading}>Fictional MCP connection</h3>
+        <p>Development fixture only. These are fixed local targets. No passwords or addresses can be entered here.</p>
+        {#if connection.active}
+          <dl>
+            <dt>Active target</dt><dd>{fixedTargetName(connection.active.target)}</dd>
+            <dt>Active connection revision</dt><dd>{connection.active.revision}</dd>
+          </dl>
+        {:else}
+          <p>No connection is approved for this activation.</p>
+        {/if}
+        <p>Connection approval does not grant any agent access. After a change, grant access separately in Settings → Tools.</p>
+        <div class="actions">
+          {#if connection.active?.target !== 'a'}
+            <Button.Root type="button" variant="outline" disabled={locked}
+              onclick={() => void reviewMcp({kind:'prepare-reviewed-mcp',expectedRevision:connection.revision,target:'a'})}>Review Fixture A</Button.Root>
+          {/if}
+          {#if connection.active?.target !== 'b'}
+            <Button.Root type="button" variant="outline" disabled={locked}
+              onclick={() => void reviewMcp({kind:'prepare-reviewed-mcp',expectedRevision:connection.revision,target:'b'})}>Review Fixture B</Button.Root>
+          {/if}
+        </div>
+        {#if connection.pending}
+          {@const pending = connection.pending}
+          <section aria-labelledby="fictional-mcp-candidate">
+            <h4 id="fictional-mcp-candidate" tabindex="-1" bind:this={mcpReviewHeading}>Review {fixedTargetName(pending.target)}</h4>
+            <p>The current connection and grants stay unchanged until you approve this exact review.</p>
+            <dl>
+              <dt>Proposed connection revision</dt><dd>{pending.revision}</dd>
+              <dt>Protocol</dt><dd>MCP {pending.descriptor.protocol}</dd>
+              <dt>Allowed operation</dt><dd>Read one fictional status marker</dd>
+              <dt>Connection fingerprint</dt><dd><code>{pending.fingerprint}</code></dd>
+              <dt>VICT release</dt><dd><code>{pending.release}</code></dd>
+              <dt>Selection occurrence</dt><dd>{pending.occurrence}</dd>
+              <dt>Approval expires</dt><dd>{new Date(pending.expiresAt).toLocaleString()}</dd>
+            </dl>
+            <Button.Root type="button" disabled={locked}
+              onclick={() => void reviewMcp({kind:'approve-reviewed-mcp',candidateId:pending.nonce})}>Approve {fixedTargetName(pending.target)}</Button.Root>
+          </section>
+        {/if}
+      </section>
+    {/if}
+    {#if entry.id === 'tori.mcp-fictional-reviewed-pilot' && entry.state === 'enabled' && view?.mcpFixtureCatalog?.entries.length && port.commandMcpFixtureCatalog}
+      <McpFixtureCatalog catalog={view.mcpFixtureCatalog} disabled={locked} command={catalogCommand} />
+    {/if}
     <div class="actions">
       {#if entry.state === 'available' || entry.state === 'removed'}
         <Button.Root type="button" variant="outline" aria-label={'Review enable for ' + entry.title}

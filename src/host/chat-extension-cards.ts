@@ -110,7 +110,7 @@ export function createChatExtensionCards(options:Options){
   return Object.freeze({
     subscribe(notify:()=>void){if(open)listeners.add(notify);return ()=>listeners.delete(notify);},
     notify(){if(open)broadcast();},
-    async recordOffer(input:Scope & {registration:RegisteredChatCard;activation:ExtensionActivation;turnId:string;nativeRunId:string;value:unknown;signal?:AbortSignal}){
+    async recordOffer(input:Scope & {registration:RegisteredChatCard;activation:ExtensionActivation;turnId:string;nativeRunId:string;value:unknown;signal?:AbortSignal;stillToolCurrent?:()=>boolean}){
       const registration=input.registration,m=options.current();
       const a=input.activation;
       const choice=normalize(registration,input.value);
@@ -121,6 +121,7 @@ export function createChatExtensionCards(options:Options){
       if(!options.document(registration.documentId,registration.documentRevision))return false;
       const expiresAt=now()+options.questionLifetimeMs;
       if(!Number.isSafeInteger(expiresAt))return false;
+      if(input.stillToolCurrent?.()===false)return false;
       const inserted=db.prepare(`INSERT OR IGNORE INTO tori_chat_extension_card
         (id,actor_id,workspace_id,session_id,thread_id,extension_id,release_version,occurrence,epoch,
          contribution_id,contribution_revision,turn_id,offer_run_id,payload,expires_at,revision)

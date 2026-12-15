@@ -101,6 +101,11 @@ test('ordinary GLM receives the admitted Scene Review tool and retains approved 
     e=await browser.json(er,{kind:'prepare',action:'enable',extensionId:'tori.scene-review',expectedRevision:e.revision});
     e=await browser.json(er,{kind:'approve',candidateId:e.candidate.id,expectedRevision:e.revision});
     assert(e.entries.some(({id,state})=>id==='tori.scene-review'&&state==='enabled'));
+    const toolSettings='/api/environment/tools';
+    const view=await browser.json(toolSettings);
+    const scene=view.tools.find(tool=>tool.id==='tori.scene-review.card.offer');assert(scene);
+    await browser.json(toolSettings,{action:'set-agent-grant',revision:view.revision,toolId:scene.id,
+      toolRevision:scene.revision,profileId:'tori',enabled:true});
     await browser.view({action:'create-conversation'});
     const result=await send(browser,longText);
     assert.equal(mockedRequests,1);

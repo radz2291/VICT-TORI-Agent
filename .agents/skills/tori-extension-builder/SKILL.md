@@ -5,7 +5,7 @@ description: Build, revise, or verify an extension for VICT-TORI-Agent. Use for 
 
 # Build an extension for Tori
 
-Start at this repo's [AGENTS.md](../../../AGENTS.md), [STATE.md](../../../STATE.md) and active stage. Load [VICT App Foundry at CF03 4bfac026](https://github.com/radz2291/vict-02/tree/4bfac02691539cb9f02aef3b7753a1030e99b2cf/.agents/skills/vict-app-foundry) alongside this skill. The [consumer pin receipt](../../../vendor/stage02/README.md) identifies the installed overlay sources and archives. If the stage selects a different pin, follow its matching Foundry source and update affected guidance with the contract change. Do not assume an installed local skill or current VICT main matches the application.
+Start at this repo's [AGENTS.md](../../../AGENTS.md), [STATE.md](../../../STATE.md) and active stage. Identify the exact installed framework from [the private package manifest](../../../vendor/r0/manifest.json) and [build receipt](../../../vendor/r0/framework-package-receipt.json). Verify it with npm run verify:r0-packages and use the installed VICT Foundry CLI under node_modules/@victframework/scaffolder. Read the matching Foundry skill source at the recorded VICT source commit when available. If that source is unavailable, use the matching CLI discovery and record the gap instead of substituting CF03, current VICT main, or an unrelated installed skill.
 
 1. **Write the user proof first.** In the [Foundry stage brief](../../../docs/architecture/FOUNDRY-STAGE-GATE.md), identify where the user finds the feature, what it does, what happens when authority is missing, and what must survive a restart. Trace the proposed stock VICT control or trigger to the declared typed action, admitted native run and durable result. Use installed discovery, scaffolder and inspector against the exact checkout; record commands and what each can prove. If a seam is missing, record the unsupported export, proper ownership and required proof before implementing. Do not hide the gap with a private hook, custom look-alike, or second runtime.
 2. **Author the package.** Use [the intake contract](../../../src/extensions/README.md) and [master spec](../../../docs/architecture/MASTER-SPEC.md#tori-owned-extension-builder-skill). A trusted local package under `extensions/` includes a namespaced `extension.yaml`, modular native YAML, schema/revisions, named secret slots where needed, and narrowly scoped requested grants. Author modules with pinned Foundry. Put domain code and UI composition in the package; put generic shell, settings, identity, authority and lifecycle in Tori; leave agent execution to VICT–Mastra. A model or client must not supply executable markup, an implementation path, or its own authority.
@@ -29,6 +29,11 @@ Start at this repo's [AGENTS.md](../../../AGENTS.md), [STATE.md](../../../STATE.
   and versioned remove commands; repeat across a cold restart. Refuse the previous
   activation or stale action, and verify that regular chat still opens. Verify the
   selected declaration through the existing authenticated read-only inspection.
+- For passive read-only UI upgrades, reviewers can register both immutable versions
+  in ascending stable version order. Only the selected exact package may serve a
+  document. Verify explicit upgrade approval, old surface refusal, and cold reopen.
+  The ordinary host refuses co-versioned packages with effects, grants, secrets,
+  or chat integration until a separately qualified versioned lifecycle exists.
 - Do not add a runtime module path, dynamic user uploads, generated in-chat code, or
   an internal Builder. Nothing in the workspace settings or an extension manifest
   can add a trusted import. Preserve the owner workspace until separately authorized.
@@ -43,12 +48,11 @@ Start at this repo's [AGENTS.md](../../../AGENTS.md), [STATE.md](../../../STATE.
 From the repository root with the Node version in the active evidence:
 
 ```sh
-node scripts/verify-stage02-package-pins.mjs vendor/stage02/manifest.json package-lock.json
+# First generate or obtain the exact private archives named by vendor/r0/manifest.json.
 npm ci
+npm run verify:r0-packages
 npm run build
-node scripts/verify-stage02-composer.mjs candidate
 node --disable-warning=ExperimentalWarning --test test/extensions/resolver.test.ts test/extensions/scheduled-job-check.test.mts
-python scripts/verify-stage02-browser.py
 ```
 
 Use the browser proof prerequisites in the installed evidence. This is trusted explicit registration, not automatic discovery, arbitrary ZIP installation, or permission to execute third-party packages. Maintain this skill, runnable references, and affected tests with extension contract or pin changes. Qualification requires two fresh extension builds with real installed proof, plus an unsupported request reported without a bypass; the existence of this file is not that verdict.

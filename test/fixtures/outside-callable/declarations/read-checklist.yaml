@@ -1,0 +1,33 @@
+id: outside-rushes-static-read
+actions:
+  - id: outside.rushes.read-checklist
+    revision: "1"
+    kind: capability
+    capabilityId: outside.rushes.read-checklist.effect
+    capabilityRevision: "1"
+    inputContractId: outside.rushes.read-checklist.input
+    inputContractRevision: "1"
+    outputContractId: outside.rushes.read-checklist.result
+    outputContractRevision: "1"
+workflows:
+  - id: outside.rushes.read-checklist.workflow
+    revision: "1"
+    actionId: outside.rushes.read-checklist
+    agent:
+      id: tori
+      revision: "1"
+    graph:
+      id: outside.rushes.read-checklist.workflow
+      entry: read
+      nodes:
+        - id: read
+          capability: outside.rushes.read-checklist.effect
+      edges: []
+contractRefs:
+  - id: outside.rushes.read-checklist.input
+    revision: "1"
+  - id: outside.rushes.read-checklist.result
+    revision: "1"
+capabilityRefs:
+  - id: outside.rushes.read-checklist.effect
+    revision: "1"

@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {parse} from 'yaml';
 import {MASTRA_ADAPTER_COMPATIBILITY,mastraProviderMeetsRequirements} from '@victframework/mastra';
+import {isOwnerSettingsIdentifier} from '../../src/settings/owner-settings.ts';
 import {createOwnerProviderSetup} from '../../src/host/owner-provider-setup.ts';
 import {createProviderCapabilityProjection} from '../../src/host/provider-capabilities.ts';
 import {createChatGptPlanProvider,PLAN_SIGN_IN_ROUTE} from '../../src/host/chatgpt-plan-provider.ts';
@@ -31,12 +32,12 @@ function installed(mount:'registered'|'none'|'different'='registered'){
   });
   return {resolve,adapters};
 }
-test('all 317 accepted provider routes and exact model identifiers survive',()=>{
+test('all 317 previously accepted routes and exact model identifiers survive alongside newly restored candidates',()=>{
   const {adapters}=installed();
   const rows=Array.from(adapters.values()).map(adapter=>({id:adapter.routeId,
     label:'label'in adapter?adapter.label??null:null,authorization:'authorization'in adapter?adapter.authorization:'api-key',
     customEndpoint:'normalizeEndpoint'in adapter,probesWithModel:'probesWithModel'in adapter&&!!adapter.probesWithModel,
-    models:adapter.models.map(model=>({id:model.id,thinking:'thinking'in model?model.thinking??null:null}))}));
+    models:adapter.models.filter(model=>isOwnerSettingsIdentifier(model.id)).map(model=>({id:model.id,thinking:'thinking'in model?model.thinking??null:null}))})).filter(row=>row.customEndpoint||row.models.length);
   assert.equal(rows.length,317);
   assert.equal(createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
     '1622b360fad8baa96bb9797e6aaccc95f20cb4793838807f6c0fd1df428a1e25');

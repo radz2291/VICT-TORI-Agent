@@ -10,8 +10,15 @@ export function createOwnerProviderAdapters<Plan extends {routeId:string}>(
 }
 
 /** Ordinary owner setup uses the installed registry and the existing app-specific consent. */
-export function createOwnerProviderSetup(){
+export function createOwnerProviderSetup(options:Readonly<{allowPlan?:boolean}>={}){
   const {provider,providerApprovedSummary}=createQualifiedPlanSummaryProvider({requireTurnAuthorization:true});
   const nativeThinking=getMastraZaiCodingPlanReasoning();
-  return {provider,providerApprovedSummary,adapters:createOwnerProviderAdapters(provider.adapter,nativeThinking),nativeThinking};
+  const enabled=options.allowPlan!==false;
+  const plan=enabled?provider.adapter:Object.freeze({...provider.adapter,
+    describeModel:()=>undefined,
+    probe:async()=> 'unavailable' as const,
+    prepare:()=>{throw Error('TORI_CHATGPT_PLAN_HOST_ID_UNAVAILABLE');},
+  });
+  return {provider,providerApprovedSummary:enabled?providerApprovedSummary:undefined,
+    adapters:createOwnerProviderAdapters(plan,nativeThinking),nativeThinking};
 }

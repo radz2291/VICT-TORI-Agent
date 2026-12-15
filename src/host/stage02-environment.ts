@@ -39,6 +39,24 @@ type Options=Readonly<{
   approvalValidityMs:number;
 }>;
 
+/** Shared immutable Stage02 packaging projection. This never sets the native
+ * selected release or issues an approval. Caller must already hold the closed
+ * workspace lease and supply a trusted compiled native release. */
+export function stagePreparedExtensionProjection(
+  db:DatabaseSync,release:Readonly<Pick<Release,'releaseVersion'|'activationBinding'>>,
+  packages:readonly SelectedStage02Package[],
+){
+  if(!release.releaseVersion||!release.activationBinding||new Set(packages.map(({id})=>id)).size!==packages.length)
+    throw new Stage02Error('INVALID');
+  const bytes=JSON.stringify([...packages].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
+  const result=db.prepare('INSERT OR IGNORE INTO stage02_package_set VALUES (?,?,?)')
+    .run(release.releaseVersion,release.activationBinding,bytes);
+  if(result.changes===0){
+    const prior=db.prepare('SELECT composition,packages FROM stage02_package_set WHERE release=?').get(release.releaseVersion);
+    if(prior?.composition!==release.activationBinding||prior.packages!==bytes)throw new Stage02Error('UNAVAILABLE');
+  }
+}
+
 /** A one-workspace owner-facing extension controller. VICT owns all release
  * selection and run authority. This store contains only presentation revision,
  * metadata for immutable install artifacts, and scoped observed Activity. */
@@ -82,9 +100,6 @@ export function openStage02Environment(options:Options):Stage02Port&{
     if(!row||!record||record.applicationId!==options.appId||record.activationBinding!==row.composition)
       throw new Stage02Error('UNAVAILABLE');
     return {current,packages:JSON.parse(row.packages) as readonly SelectedStage02Package[]};
-  }
-  function packageList(next:readonly SelectedStage02Package[]):string{
-    return JSON.stringify([...next].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
   }
   const readPolicy=db.prepare('SELECT enabled FROM stage02_extension_policy WHERE extension_id=? AND effective_ms<=? ORDER BY effective_ms DESC,sequence DESC LIMIT 1');
   const readCurrentPolicy=db.prepare('SELECT sequence,enabled FROM stage02_extension_policy WHERE extension_id=? ORDER BY sequence DESC LIMIT 1');
@@ -151,14 +166,7 @@ export function openStage02Environment(options:Options):Stage02Port&{
         // The exact trusted compiler candidate can be staged, but not selected,
         // before owner approval. An old selected release keeps serving.
         await options.operator.publishRelease(options.installer,candidate.release);
-        const bytes=packageList(next);
-        const result=db.prepare('INSERT OR IGNORE INTO stage02_package_set VALUES (?,?,?)').run(
-          candidate.release.releaseVersion,candidate.release.activationBinding,bytes);
-        if(result.changes===0){
-          const prior=db.prepare('SELECT composition,packages FROM stage02_package_set WHERE release=?')
-            .get(candidate.release.releaseVersion);
-          if(prior?.composition!==candidate.release.activationBinding||prior.packages!==bytes)throw new Stage02Error('UNAVAILABLE');
-        }
+        stagePreparedExtensionProjection(db,candidate.release,next);
         const changesetId=randomUUID();
         await proposeExtensionRelease({operator:options.operator,durable:{getRelease:options.readPublishedRelease},
           builder:options.builder,candidate:{release:candidate.release,expected:{release:current?.releaseVersion??'none',

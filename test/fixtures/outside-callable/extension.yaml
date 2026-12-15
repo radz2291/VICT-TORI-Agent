@@ -1,0 +1,43 @@
+format: tori.extension@1
+id: outside.rushes
+version: 1.0.0
+requires:
+  extensionApi: "^1.0"
+  vict: "0.4.0-r0.alpha.9c8e164f"
+  renderer: "0.4.0-r0.alpha.9c8e164f"
+modules: [declarations/read-checklist.yaml]
+contributions:
+  - kind: action
+    id: outside.rushes.read-checklist
+    revision: "1"
+    contract: outside.rushes.read-checklist.input@1
+    implementation: outside.rushes.static-read@1
+    effect: read
+    scope: workspace
+    module: declarations/read-checklist.yaml
+  - kind: capability
+    id: outside.rushes.read-checklist.effect
+    revision: "1"
+    contract: outside.rushes.read-checklist.input@1
+    implementation: outside.rushes.static-read@1
+    effect: read
+    scope: workspace
+    module: declarations/read-checklist.yaml
+  - kind: contract
+    id: outside.rushes.read-checklist.input
+    revision: "1"
+    contract: outside.rushes.read-checklist.input@1
+    implementation: outside.rushes.static-read@1
+    effect: read
+    scope: workspace
+    module: declarations/read-checklist.yaml
+  - kind: contract
+    id: outside.rushes.read-checklist.result
+    revision: "1"
+    contract: outside.rushes.read-checklist.result@1
+    implementation: outside.rushes.static-read@1
+    effect: read
+    scope: workspace
+    module: declarations/read-checklist.yaml
+grants: []
+secretSlots: []

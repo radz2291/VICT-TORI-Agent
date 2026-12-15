@@ -42,9 +42,9 @@ export function openSceneCard(host:WorkspaceExtensionHost,beforeOfferResult?:(si
   const ctx=new AsyncLocalStorage<Scope>(),issued=new WeakSet<Scope>();
   const capture=()=>host.lifecycle.capture(host.extensionId);
   async function allowed(s:Scope){
-    if(!issued.has(s)||s.subject.signal?.aborted||!await host.lifecycle.authorizes(s.activation))return false;
+    if(!issued.has(s)||s.subject.signal?.aborted||s.subject.stillToolCurrent?.()===false||!await host.lifecycle.authorizes(s.activation))return false;
     const session=await host.authorizeSession(s.subject.actorId,s.subject.workspaceId,s.subject.sessionId);
-    return !!session&&session.threadId===s.subject.threadId&&issued.has(s)&&!s.subject.signal?.aborted&&host.lifecycle.isCurrent(s.activation);
+    return !!session&&session.threadId===s.subject.threadId&&issued.has(s)&&!s.subject.signal?.aborted&&host.lifecycle.isCurrent(s.activation)&&s.subject.stillToolCurrent?.()!==false;
   }
   const tool:NativeWorkspaceChatTool={
     actionId:offer,description:'Offer a Scene Review direction choice in this conversation. Supply the scene note. Only a successful offer creates UI. If offered is true, direct the owner to the displayed card. If mentioning choices, use only the exact returned option labels. Do not invent choices or ask for a typed answer to the card.',
@@ -52,7 +52,7 @@ export function openSceneCard(host:WorkspaceExtensionHost,beforeOfferResult?:(si
     modelRouteSupported:route=>routes.some(allowed=>route.routeId===allowed.routeId&&
       route.providerId===allowed.providerId&&route.modelId===allowed.modelId),
     admissionEpoch(){const a=capture();return a&&epoch(a);},
-    async eligible(s){const a=capture();return !!a&&s.actorId===host.ownerActorId&&s.workspaceId===host.workspaceId&&s.profileId==='tori'&&
+    async eligible(s){const a=capture();return !!a&&s.actorId===host.ownerActorId&&s.workspaceId===host.workspaceId&&(s.profileId==='tori'||(s.profileId==='tori.reviewer'&&s.stillToolCurrent?.()===true))&&s.stillToolCurrent?.()!==false&&
       s.releaseVersion===a.releaseVersion&&s.selectionRevision===a.selectionOccurrence&&await host.lifecycle.authorizes(a);},
     async invoke(subject,value):Promise<NativeActionResult>{
       const parsed=offerInput.parse(value),a=capture(),m=host.current();
@@ -70,7 +70,7 @@ export function openSceneCard(host:WorkspaceExtensionHost,beforeOfferResult?:(si
       const a=capture();
       const offered=!!(a&&subject.epoch===epoch(a)&&result.ok&&result.receipt?.runId&&await host.recordChatOffer({
         registration,activation:a,actorId:subject.actorId,workspaceId:subject.workspaceId,sessionId:subject.sessionId,threadId:subject.threadId,
-        turnId:subject.turnId,nativeRunId:result.receipt.runId,value:result.value,signal:subject.signal,
+        turnId:subject.turnId,nativeRunId:result.receipt.runId,value:result.value,signal:subject.signal,stillToolCurrent:subject.stillToolCurrent,
       }));
       return offered ? {offered:true,options:choice.options.map(option=>option.label)} : {offered:false};
     },

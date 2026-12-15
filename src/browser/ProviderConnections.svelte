@@ -77,13 +77,19 @@
   const manualRoutes=$derived(view?.routes.filter(route=>route.authorization!=='sign-in')??[]);
   const addRoute = $derived(manualRoutes.find(route => route.id === addRouteId));
   const connection = $derived(view?.connections.find(item => item.id === selectedId));
-  const selectedCapabilities = $derived(connection?.capabilities?.[testModel || defaultModel]);
+  const detailModel = $derived(testModel || defaultModel);
+  const selectedCapabilities = $derived(connection?.capabilities?.[detailModel]);
   const connectionRoute = $derived(view?.routes.find(route => route.id === connection?.routeId));
   const mode = $derived(view?.modes.find(item => item.id === modeId));
+  const purposeFor = (id:string) => connectionRoute?.models.find(model=>model.id===id)?.purpose;
+  const unavailableId = (id:string) => connectionRoute?.models.find(model=>model.id===id)?.admission==='unsupported-id';
+  const chatModelIds = $derived(connection?.modelIds.filter(id=>purposeFor(id)!=='embedding'&&!unavailableId(id)) ?? []);
+  const modelLabel = (id:string,purpose?:'embedding'|'unknown',blocked=false)=>
+    id+(purpose==='embedding'?' · Embedding':'')+(blocked?' · Not available in this build':'');
   const defaultModelSpec = $derived(connectionRoute?.customEndpoint&&connection?.modelIds.includes(defaultModel) ? {id:defaultModel,thinking:undefined} : connectionRoute?.models.find(model => model.id === defaultModel));
   const providerLabel = (routeId: string) => view?.routes.find(route=>route.id===routeId)?.label ?? (routeId==='openai-api'?'OpenAI API key':routeId);
   const providerOptions = $derived(manualRoutes.map(route => ({value: route.id, label: providerLabel(route.id)})));
-  const modelOptions = $derived(addRoute?.models.map(model => ({value: model.id, label: model.id})) ?? []);
+  const modelOptions = $derived(addRoute?.models.map(model => ({value: model.id, label: modelLabel(model.id,model.purpose,model.admission==='unsupported-id'),disabled:model.admission==='unsupported-id'})) ?? []);
   const matches = (item: {label: string; value: string}, query: string) =>
     (item.label + ' ' + item.value).toLowerCase().includes(query.trim().toLowerCase());
   const normalizeSearch = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -128,8 +134,10 @@
     selectedId = selected?.id ?? '';
     editModels = [...(selected?.modelIds ?? [])];
     const chosen = from?.defaultSelection?.connectionId === id ? from?.defaultSelection : undefined;
-    testModel = chosen?.modelId ?? selected?.modelIds[0] ?? '';
-    defaultModel = chosen?.modelId ?? (selected?.modelIds.length === 1 ? selected.modelIds[0]! : '');
+    const models=from?.routes.find(route=>route.id===selected?.routeId)?.models;
+    const chatCandidates=selected?.modelIds.filter(id=>{const m=models?.find(model=>model.id===id);return m?.purpose!=='embedding'&&m?.admission!=='unsupported-id';})??[];
+    testModel = chosen?.modelId ?? chatCandidates[0] ?? selected?.modelIds[0] ?? '';
+    defaultModel = chosen?.modelId ?? (chatCandidates.length === 1 ? chatCandidates[0]! : '');
     modeId = chosen?.modeId ?? (from?.modes.length === 1 ? from.modes[0]!.id : '');
     thinking = chosen?.thinking ?? '';
     tools = [...(chosen?.tools ?? [])];
@@ -350,11 +358,11 @@
                             </div>
                               <Combobox.ContentStatic class="provider-picker">
                                 {#each visibleModels as item (item.value)}
-                                  <Combobox.Item value={item.value} label={item.label}>{item.label}</Combobox.Item>
+                                  <Combobox.Item value={item.value} label={item.label} disabled={item.disabled}>{item.label}</Combobox.Item>
                                 {:else}<p class="picker-empty">No models match.</p>{/each}
                               </Combobox.ContentStatic>
                           </Combobox.Root>
-                          <p aria-live="polite">{addModels.length ? `${addModels.length} selected: ${addModels.join(', ')}` : 'Choose one or more models that support chat.'}</p>
+                          <p aria-live="polite">{addModels.length ? `${addModels.length} selected: ${addModels.join(', ')}` : 'Choose models to save. Known embedding models cannot be used for chat.'}</p>
                         </div>
                       {/if}
                       <div class="field">
@@ -406,12 +414,14 @@
 
         {#if connection.enabled && view.modes.length}
           <section class="setting-row" aria-labelledby="connection-default-title">
-            <div><h3 id="connection-default-title">Default for new messages</h3><p>{view.defaultSelection?.connectionId===connection.id ? 'Current default: '+view.defaultSelection.modelId : 'Choose the model Tori should use.'}</p></div>
+            <div><h3 id="connection-default-title">Default for new messages</h3><p>{view.defaultSelection?.connectionId===connection.id ? 'Saved default: '+view.defaultSelection.modelId : 'Choose the model Tori should use.'}</p>
+              {#if view.defaultSelection?.connectionId===connection.id && purposeFor(view.defaultSelection.modelId)==='embedding'}<p>The saved model is for embeddings, not chat. Choose a chat model to replace it.</p>{/if}
+            </div>
             <div class="setting-input">
             <label for="provider-default-model">Model</label>
             <Select.Root type="single" value={defaultModel} onValueChange={(id) => { defaultModel=id; thinking=''; }} disabled={busy}>
               <Select.Trigger id="provider-default-model" aria-label="Default model"><span class="select-value">{defaultModel || 'Choose a model'}</span><ChevronDown size={15} aria-hidden="true" /></Select.Trigger>
-              <Select.Portal><Select.Content>{#each connection.modelIds as id (id)}
+              <Select.Portal><Select.Content>{#each chatModelIds as id (id)}
                 <Select.Item value={id} label={id}>{id}</Select.Item>
               {/each}</Select.Content></Select.Portal>
             </Select.Root>
@@ -445,7 +455,7 @@
                 {/each}
               </fieldset>
             {/if}
-            <Button.Root type="button" disabled={busy || !mode || !defaultModelSpec || defaultUnchanged} onclick={setDefault} aria-label="Use as default">Use as default</Button.Root>
+            <Button.Root type="button" disabled={busy || !mode || !defaultModelSpec || !chatModelIds.includes(defaultModel) || defaultUnchanged} onclick={setDefault} aria-label="Use as default">Use as default</Button.Root>
             </div>
           </section>
         {/if}
@@ -453,15 +463,23 @@
             <section class="setting-row" aria-label="Model capabilities">
               <div>
                 <h3>Model capabilities</h3>
-                <p>{selectedCapabilities.chat==='supported' ? 'This model supports chat on this route.' : 'Chat support is unverified.'}</p>
+                <p><strong>{modelLabel(detailModel,purposeFor(detailModel),unavailableId(detailModel))}</strong></p>
+                <p>{selectedCapabilities.chat==='supported' ? 'This model supports chat on this route.'
+                  : selectedCapabilities.chat==='unsupported' ? 'This model cannot be used for chat on this route.'
+                  : 'Chat support is unverified for this model.'}</p>
                 <p>{selectedCapabilities.nativeTools==='supported' ? 'This model supports native tools.'
-                  : selectedCapabilities.nativeTools==='unsupported' ? 'This model supports chat only in Tori.'
+                  : selectedCapabilities.nativeTools==='unsupported' ? 'Native tools are unavailable on this route.'
                   : 'Native tool support is unverified for this model.'}</p>
                 <p>{selectedCapabilities.thinkingDisplay?.availability==='tool-free' ? 'Thinking is available on tool-free turns.'
                   : selectedCapabilities.thinkingDisplay?.format==='summary' ? 'This model supports Thinking summaries.'
                   : selectedCapabilities.thinkingDisplay?.format==='reasoning' ? 'Thinking display is supported on this qualified route.'
                   : selectedCapabilities.thinking==='unsupported' ? 'Thinking display is unavailable on this route.'
                   : 'Thinking display is unverified for this model.'}</p>
+                {#if !simulated}
+                  <p>Image input and image or audio generation are unavailable in Tori.</p>
+                  <p>Conversation files and notes are local by default. The qualified GLM‑5.3 Flash Coding Plan route can share selected text for one reply when you opt in.</p>
+                  <p>Embedding, memory observer and memory reflector model roles are not configurable in this build.</p>
+                {/if}
                 {#if selectedCapabilities.connection==='disabled'}<p>Enable this connection before using it.</p>{/if}
               </div>
             </section>
@@ -474,12 +492,13 @@
                 <Select.Root type="single" bind:value={testModel} disabled={busy}>
                   <Select.Trigger id="provider-test-model" aria-label="Model to test"><span class="select-value">{testModel || 'Choose a model'}</span><ChevronDown size={15} aria-hidden="true" /></Select.Trigger>
                   <Select.Portal><Select.Content>{#each connection.modelIds as id (id)}
-                    <Select.Item value={id} label={id}>{id}</Select.Item>
+                    <Select.Item value={id} label={modelLabel(id,purposeFor(id))}>{modelLabel(id,purposeFor(id))}</Select.Item>
                   {/each}</Select.Content></Select.Portal>
                 </Select.Root>
               {:else}<span class="field-value" id="provider-test-model">{testModel}</span>{/if}
-              <Button.Root type="button" disabled={busy || !connection.modelIds.includes(testModel)} onclick={() => connection && connection.modelIds.includes(testModel) &&
+              <Button.Root type="button" disabled={busy || !chatModelIds.includes(testModel)} onclick={() => connection && chatModelIds.includes(testModel) &&
                 mutate({action:'test',connectionId:connection.id,modelId:testModel})}>{testing ? 'Testing connection' : 'Test connection'}</Button.Root>
+              {#if purposeFor(testModel)==='embedding'}<p>The chat connection check does not run embedding models.</p>{/if}
               {#if testing}<p role="status">Testing {testModel}…</p>{:else if currentCheck}<p class="check-result" class:check-good={currentCheck.kind==='passed'} role="status"><span>{checkText[currentCheck.kind]}</span>{#if simulated}<span class="simulated-check">Simulated check</span>{/if} <span class="checked-model">{currentCheck.model}</span></p>{/if}
             </div>
           </section>
@@ -491,7 +510,7 @@
                 <Select.Root type="multiple" bind:value={editModels} disabled={busy}>
                   <Select.Trigger id="provider-edit-models" aria-label="Allowed models"><span class="select-value">{editModels.join(', ') || 'Choose models'}</span><ChevronDown size={15} aria-hidden="true" /></Select.Trigger>
                   <Select.Portal><Select.Content>{#each connectionRoute.models as model (model.id)}
-                    <Select.Item value={model.id} label={model.id}>{model.id}</Select.Item>
+                    <Select.Item value={model.id} label={modelLabel(model.id,model.purpose,model.admission==='unsupported-id')} disabled={model.admission==='unsupported-id'}>{modelLabel(model.id,model.purpose,model.admission==='unsupported-id')}</Select.Item>
                   {/each}</Select.Content></Select.Portal>
                 </Select.Root>
                 <Button.Root type="button" disabled={busy || !editModels.length || !modelsChanged} onclick={() => connection && connectionRoute && editModels.every(id => connectionRoute.models.some(model => model.id === id)) &&

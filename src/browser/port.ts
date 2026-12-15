@@ -18,7 +18,17 @@ export interface NativeConversationDocument {
   readonly localState: Readonly<Record<string, UiLocalStateDecl>>;
 }
 
+export type FileAttachmentChoice = Readonly<import('../host/file-attachment-admission').FileAttachmentConsent & {
+  sessionId:string; label:string; pngAvailable?:true;
+}>;
+export type DraftFileAttachment=Readonly<{fileId:string;revision:string;name:string}>;
+export type RecordedFileReceipt=Readonly<{turnId:string;files:readonly (DraftFileAttachment&{mediaType?:'image/png'|'application/pdf'})[]}>;
+
 export interface NativeConversationProjection {
+  readonly pdfAttachmentChoice?:FileAttachmentChoice;
+  readonly fileAttachmentChoice?:FileAttachmentChoice;
+  readonly recordedFiles?:Readonly<Record<string,RecordedFileReceipt>>;
+  readonly workingMemoryChoice?:Readonly<{sessionId:string;ticket:string;label:string}>;
   readonly inlineVersions?:import('./inline-version-port').InlineVersionView;
   readonly chatExtensionCards?:readonly import('../host/chat-extension-cards').ChatExtensionCardView[];
   readonly release: NativeConversationRelease;
@@ -45,7 +55,7 @@ export interface OneMessageModelChoice {
 }
 
 export type NativeConversationRequest = (
-  | { readonly actionId: 'tori.conversation.send'; readonly text: string; readonly requestId: string; readonly modelChoice?: OneMessageModelChoice }
+  | { readonly actionId: 'tori.conversation.send'; readonly text: string; readonly requestId: string; readonly modelChoice?: OneMessageModelChoice; readonly fileSend?: import('../host/file-attachment-admission').ConversationFileSend; readonly workingMemoryTicket?:string }
   | { readonly actionId: 'tori.conversation.stop'; readonly runId: string }
 ) & {
   readonly release: NativeConversationRelease;
@@ -83,7 +93,7 @@ export interface WorkspaceView {
   /** Owner-only diagnostic presentation, excluded from message text, exports and model context. */
   readonly savedThinking?:readonly ({replyId:string}&import('../workspace/thinking-diagnostics.ts').ThinkingDiagnostic)[];
   readonly liveTrace?:{readonly id:string;readonly parts:readonly import('../host/ordered-turn-trace.ts').TracePart[]};
-  messages: readonly { id: string; role: 'user' | 'assistant'; text: string; author?: string; replyToRun?: string; completion?: 'provider-output-limit' | 'provider-stream-dropped' }[];
+  messages: readonly { id: string; role: 'user' | 'assistant'; text: string; author?: string; replyToRun?: string; recordedFiles?:RecordedFileReceipt; completion?: 'provider-output-limit' | 'provider-stream-dropped' }[];
   run: {
     id: string;
     phase: 'running' | 'completed' | 'cancelled' | 'failed' | 'interrupted';
@@ -101,6 +111,12 @@ export interface WorkspacePort {
   inlineVersion?(input:import('./inline-version-port').InlineVersionCommand):Promise<void>;
   chatExtensionAnswer?(request:{sessionId:string;answer:import('../host/chat-extension-cards').ChatExtensionAnswer}):Promise<boolean>;
   readonly archivedDeletion?:ArchivedDeletePort;
+  readonly conversationDocuments?:import('./conversation-documents-port').ConversationDocumentsPort;
+  readonly conversationImages?:import('./conversation-images-port').ConversationImagesPort;
+  readonly conversationFiles?:import('./conversation-files-port').ConversationFilesPort;
+  readonly toolSettings?:import('./tool-settings-port').ToolSettingsPort;
+  readonly skillInventory?:import('./skill-inventory-port').SkillInventoryPort;
+  readonly workingMemory?:import('./working-memory-port').WorkingMemoryPort;
   readonly agentManagement?:import('./agent-management-port').AgentManagementPort;
   readonly instructions?: InstructionsPort;
   readonly agentInstructions?: (profileId:string)=>InstructionsPort;

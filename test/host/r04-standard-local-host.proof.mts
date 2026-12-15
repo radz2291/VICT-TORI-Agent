@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {readOwnerLocalSettings,startStandardLocalHost} from '../../src/host/standard-local-host.ts';
 import {createDedicatedDeletionWorkspace} from '../../src/host/dedicated-deletion-startup.ts';
+import {listMastraRouterProviders} from '@victframework/mastra';
 import {archivedDeleteEndpoint} from '../../src/browser/archived-delete-port.ts';
 
 test('ordinary loopback profile has one stock conversation/extension host and no fixture provider authority',async(t)=>{
@@ -46,7 +47,7 @@ test('ordinary loopback profile has one stock conversation/extension host and no
     const connections=await get('/api/environment/connections').then(r=>r.json());
     assert.deepEqual(connections.connections,[]);
     assert.equal(connections.canSignIn,true);
-    assert.equal(connections.routes.length,317);
+    assert.equal(connections.routes.length,listMastraRouterProviders().length+2);
     assert.equal(connections.routes.filter((route:{authorization?:string})=>route.authorization==='sign-in').length,1);
     assert(connections.routes.some((route:{id:string})=>route.id==='mastra-api:zai-coding-plan'));
     assert(!JSON.stringify(connections).includes('stage02-generated-preview'));

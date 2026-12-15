@@ -209,3 +209,29 @@ test('only explicit Apply makes a draft available to the next turn; exact privat
     await rmdir(dir);
   }
 });
+
+test('tilde-bearing model requires exact installed registry membership, not a custom or other registered route', async()=>{
+  const f=fixture();
+  const exact='~anthropic/claude-sonnet-latest';
+  const api=createOwnerSettings({...f,catalog:{modes:[{id:'plain',capabilities:[]}],routes:[
+    {id:'installed',nativeRegistry:true,models:[{id:'normal'},{id:exact}]},
+    {id:'other-installed',nativeRegistry:true,models:[{id:'normal'}]},
+    {id:'not-native',models:[{id:exact}]},
+    {id:'custom',customEndpoint:true,models:[]},
+  ]},normalizeEndpoint(_route,input){assert.match(input,/^https:\/\//);return input;}});
+  const aliasFor=(routeId:string)=>({routeId,label:'Fixture account',modelIds:[exact]});
+  for(const routeId of ['not-native','other-installed']){
+    await assert.rejects(api.add(0,aliasFor(routeId),privateText),{code:'TORI_SETTINGS_INVALID'});
+  }
+  await assert.rejects(api.add(0,{...aliasFor('custom'),endpoint:'https://example.invalid/v1'},privateText),
+    {code:'TORI_SETTINGS_INVALID'});
+  assert.equal(f.secrets.size,0);
+  const created=await api.add(0,{...aliasFor('installed'),modelIds:['normal']},privateText);
+  const id=created.connections[0]!.id;
+  await assert.rejects(api.setModels(1,id,[exact+'-unregistered']),{code:'TORI_SETTINGS_INVALID'});
+  await api.setModels(1,id,[exact]);
+  await api.setEnabled(2,id,true);
+  const selection={connectionId:id,modelId:exact,modeId:'plain',tools:[]};
+  assert.deepEqual((await api.setDefault(3,selection)).defaultSelection,selection);
+  assert.equal((await api.resolveAppliedSelection(4)).selection.modelId,exact);
+});

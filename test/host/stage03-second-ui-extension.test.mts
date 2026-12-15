@@ -118,8 +118,10 @@ test('the historical VICT RC fixture keeps failing closed when offered to the R0
   mkdirSync(assetsDir);mkdirSync(join(oldRoot,'declarations'),{recursive:true});
   writeFileSync(join(assetsDir,'index.html'),'<title>Fictional R0 compatibility proof</title>');
   const manifest=readFileSync(join(uiProofExtension.directory,'extension.yaml'),'utf8');
-  assert.equal(manifest.match(/0\.4\.0-r0\.alpha\.3ab4301a/gu)?.length,2);
-  writeFileSync(join(oldRoot,'extension.yaml'),manifest.replaceAll('0.4.0-r0.alpha.3ab4301a','0.4.0-rc.1'));
+  const qualifiedPin=manifest.match(/0\.4\.0-r0\.alpha\.[a-f0-9]{8}/gu);
+  assert.equal(qualifiedPin?.length,2);
+  assert.equal(qualifiedPin?.[0],qualifiedPin?.[1]);
+  writeFileSync(join(oldRoot,'extension.yaml'),manifest.replaceAll(qualifiedPin![0]!,'0.4.0-rc.1'));
   writeFileSync(join(oldRoot,'declarations','panel.yaml'),readFileSync(join(uiProofExtension.directory,'declarations','panel.yaml')));
   const app=await startStage02Preview({directory,assetsDir,vaultKey:new Uint8Array(32).fill(19),
     workspaceExtensions:[{...uiProofExtension,directory:oldRoot}]});

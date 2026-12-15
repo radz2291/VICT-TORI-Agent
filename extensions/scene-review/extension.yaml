@@ -1,10 +1,10 @@
 format: tori.extension@1
 id: tori.scene-review
-version: 1.0.0
+version: 1.0.2
 requires:
   extensionApi: ^1.0
-  vict: 0.4.0-r0.alpha.3ab4301a
-  renderer: 0.4.0-r0.alpha.3ab4301a
+  vict: 0.4.0-r0.alpha.35d00e18
+  renderer: 0.4.0-r0.alpha.35d00e18
   extensions: {}
 modules:
   - declaration/scene-artifacts.yaml
