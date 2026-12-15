@@ -1,0 +1,153 @@
+diff --git a/src/host/local-memory-selected-review.ts b/src/host/local-memory-selected-review.ts
+new file mode 100644
+index 0000000..ce139d9
+--- /dev/null
++++ b/src/host/local-memory-selected-review.ts
+@@ -0,0 +1,77 @@
++/**
++ * Dormant glue between current ordinary owner selection, VICT's native
++ * receipt-filtered snapshot and the settings DB's v2 readback fence.
++ * Nothing here authenticates a browser request, opens a native store, grants
++ * consent, or dispatches inference. Trusted composition must supply the
++ * existing authenticated request and installed native host, never body fields.
++ */
++type CurrentOwnerSelection=Readonly<{
++  // Object identity is internal to the exact installed controller occurrence.
++  controller:object;
++  ownerId:string;workspaceId:string;hostInstanceId:string;ownerSessionId:string;
++  logicalConversationId:string; selectedPhysicalBranchId:string; resourceId:string;
++  selectedAgentId:string; responderRevision:string; releaseVersion:string; releaseOccurrence:string;
++  epoch:number; settingsRevision:number;
++}>;
++type VICTPublicSnapshot=Readonly<{
++  conversationId:string;resourceId:string;digest:string;
++  rows:readonly Readonly<{id:string;sourceConversationId:string}>[];
++}>;
++type TrustedPorts=Readonly<{
++  /** Must fail closed on request expiry/close, host remount, scope changes,
++   * unavailable v2 epoch, and any unparticipating source or authority writer. */
++  readCurrentOwnerSelection():CurrentOwnerSelection|undefined;
++  /** VICT native branch port; authorize every physical lineage node. */
++  readPublicSnapshot(physicalBranchId:string, isStillSelected:(id:string)=>boolean):Promise<VICTPublicSnapshot>;
++}>;
++type ReviewedSource=Readonly<{logicalConversationId:string;sourceId:string;sourceDigest:string}>;
++
++const keys=['ownerId','workspaceId','hostInstanceId','ownerSessionId','logicalConversationId',
++  'selectedPhysicalBranchId','resourceId','selectedAgentId','responderRevision','releaseVersion','releaseOccurrence'] as const;
++const opaqueToken=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u.test(v);
++const sha=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{64}$/u.test(v);
++const pos=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>0;
++
++export function createLocalMemorySelectedReview(ports:TrustedPorts){
++  function current(){
++    try{return ports.readCurrentOwnerSelection();}catch{return;}
++  }
++  return Object.freeze({
++    /** Returns only identifiers and a live witness for v2, never public or
++     * private transcript content. The controller decides authorization. */
++    async resolve(review:ReviewedSource){
++      if(!review||!opaqueToken(review.logicalConversationId)||!opaqueToken(review.sourceId)||!sha(review.sourceDigest))return;
++      const {logicalConversationId,sourceId,sourceDigest}=review;
++      const observed=current();
++      if(!observed||!observed.controller||typeof observed.controller!=='object'||!keys.every(k=>opaqueToken(observed[k]))||
++        observed.logicalConversationId!==logicalConversationId||!pos(observed.epoch)||!pos(observed.settingsRevision))return;
++      const initial=Object.freeze(Object.fromEntries(keys.map(k=>[k,observed[k]]))) as Readonly<Pick<CurrentOwnerSelection,typeof keys[number]>>;
++      const controller=observed.controller, epoch=observed.epoch, settingsRevision=observed.settingsRevision;
++      const stillCurrent=()=>{
++        const actual=current();
++        return !!actual&&actual.controller===controller&&actual.epoch===epoch&&actual.settingsRevision===settingsRevision&&
++          keys.every(k=>initial[k]===actual[k]);
++      };
++      if(!stillCurrent())return;
++      try{
++        const publicSource=await ports.readPublicSnapshot(initial.selectedPhysicalBranchId,
++          id=>id===initial.selectedPhysicalBranchId&&stillCurrent());
++        if(!stillCurrent()||publicSource?.conversationId!==initial.selectedPhysicalBranchId||
++          publicSource.resourceId!==initial.resourceId||publicSource.digest!==sourceDigest||!Array.isArray(publicSource.rows))return;
++        const matches=publicSource.rows.filter(row=>row?.id===sourceId);
++        if(matches.length!==1||!opaqueToken(matches[0]?.sourceConversationId))return;
++        const nativeOrigin=matches[0]!.sourceConversationId;
++        const source=Object.freeze({ownerId:initial.ownerId,workspaceId:initial.workspaceId,agentId:initial.selectedAgentId,
++          branchId:initial.selectedPhysicalBranchId,resourceId:initial.resourceId,sourceId,sourceRevision:sourceDigest});
++        const ownerContext=Object.freeze({
++          ownerId:initial.ownerId,workspaceId:initial.workspaceId,hostInstanceId:initial.hostInstanceId,
++          ownerSessionId:initial.ownerSessionId,logicalConversationId,selectedPhysicalBranchId:initial.selectedPhysicalBranchId,
++          selectedAgentId:initial.selectedAgentId,responderRevision:initial.responderRevision,
++          releaseVersion:initial.releaseVersion,releaseOccurrence:initial.releaseOccurrence,
++        });
++        return Object.freeze({source,nativeOrigin,readback:Object.freeze({epoch,settingsRevision}),
++          currentOwnerContext:()=>stillCurrent()?ownerContext:undefined});
++      }catch{return;}
++    },
++  });
++}
+diff --git a/test/host/local-memory-selected-review.node.test.ts b/test/host/local-memory-selected-review.node.test.ts
+new file mode 100644
+index 0000000..b3be1b9
+--- /dev/null
++++ b/test/host/local-memory-selected-review.node.test.ts
+@@ -0,0 +1,64 @@
++import assert from 'node:assert/strict';
++import {test} from 'node:test';
++import {createLocalMemorySelectedReview} from '../../src/host/local-memory-selected-review.ts';
++
++const digest='a'.repeat(64);
++const initial=Object.freeze({
++  controller:{},ownerId:'fictional-owner',workspaceId:'fictional-workspace',hostInstanceId:'fictional-launch',
++  ownerSessionId:'fictional-owner-session',logicalConversationId:'logical-chat',selectedPhysicalBranchId:'selected-child',
++  resourceId:'resource-native',selectedAgentId:'tori',responderRevision:'1',releaseVersion:'fictional-release',
++  releaseOccurrence:'1',epoch:1,settingsRevision:1,
++});
++type Selection={-readonly [K in keyof typeof initial]:typeof initial[K] extends string?string:typeof initial[K] extends number?number:object};
++const selected={logicalConversationId:initial.logicalConversationId,sourceId:'saved-visible-message',sourceDigest:digest};
++const snapshot={conversationId:initial.selectedPhysicalBranchId,resourceId:initial.resourceId,digest,
++  rows:[{id:selected.sourceId,sourceConversationId:'authorized-parent',text:'PRIVATE INPUT MUST NEVER BE RETURNED'}]};
++test('only selected immutable receipt-filtered message is bound; expired or replaced owner controller cannot use witness',async()=>{
++  let current:Selection|undefined=initial, seen=0;
++  const port=createLocalMemorySelectedReview({readCurrentOwnerSelection:()=>current,async readPublicSnapshot(id,check){
++    seen++;assert.equal(id,initial.selectedPhysicalBranchId);
++    assert.equal(check(id),true);assert.equal(check('sibling'),false);return snapshot;
++  }});
++  current=undefined;
++  assert.equal(await port.resolve(selected),undefined);
++  current=initial;
++  assert.equal(await port.resolve({...selected,logicalConversationId:'other-claimed-conversation'}),undefined);
++  assert.equal(await port.resolve({...selected,sourceId:'../not-a-source'}),undefined);
++  assert.equal(seen,0);
++  const held=await port.resolve(selected);
++  assert.ok(held);
++  assert.equal(held.source.branchId,initial.selectedPhysicalBranchId);
++  assert.equal(held.nativeOrigin,'authorized-parent');
++  assert.doesNotMatch(JSON.stringify(held),/PRIVATE INPUT/);
++  assert.equal(held.currentOwnerContext()?.ownerSessionId,initial.ownerSessionId);
++  current={...initial,controller:{}}; // A replacement controller with equal strings is not the same installed mount.
++  assert.equal(held.currentOwnerContext(),undefined);
++  current={...initial,epoch:2}; // Cooperating mutator retains denial after path ABA.
++  assert.equal(held.currentOwnerContext(),undefined);
++});
++test('expiry or mutation during native read and wrong snapshot scope/digest/receipt fail closed',async()=>{
++  for(const patch of [
++    {ownerId:'different-owner'}, {workspaceId:'different-workspace'}, {controller:{}},
++    {selectedPhysicalBranchId:'sibling'}, {selectedAgentId:'reviewer'}, {ownerSessionId:'expired'},
++    {hostInstanceId:'remounted'}, {responderRevision:'2'}, {releaseOccurrence:'2'},
++    {epoch:2},{settingsRevision:2},
++  ]){
++    let live:Selection=initial;
++    const port=createLocalMemorySelectedReview({readCurrentOwnerSelection:()=>live,async readPublicSnapshot(_,check){
++      await Promise.resolve();
++      live={...initial,...patch};
++      assert.equal(check(initial.selectedPhysicalBranchId),false);
++      // Even if the transport still answers, no witness is issued.
++      return snapshot;
++    }});
++    assert.equal(await port.resolve(selected),undefined);
++  }
++  for(const unqualified of [
++    {...snapshot,digest:'b'.repeat(64)}, {...snapshot,resourceId:'foreign'},
++    {...snapshot,conversationId:'sibling'}, {...snapshot,rows:[]},
++    {...snapshot,rows:[snapshot.rows[0]!,snapshot.rows[0]!]},
++  ]){
++    const port=createLocalMemorySelectedReview({readCurrentOwnerSelection:()=>initial,async readPublicSnapshot(){return unqualified;}});
++    assert.equal(await port.resolve(selected),undefined);
++  }
++});

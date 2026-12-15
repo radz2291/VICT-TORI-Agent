@@ -1,0 +1,149 @@
+diff --git a/test/host/alpha-native-memory-revocation-bridge.proof.mts b/test/host/alpha-native-memory-revocation-bridge.proof.mts
+new file mode 100644
+index 0000000..7516c81
+--- /dev/null
++++ b/test/host/alpha-native-memory-revocation-bridge.proof.mts
+@@ -0,0 +1,143 @@
++import assert from 'node:assert/strict';
++import {createHash} from 'node:crypto';
++import {mkdtemp,realpath,rm} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {pathToFileURL} from 'node:url';
++import {DatabaseSync} from 'node:sqlite';
++import {test} from 'node:test';
++import {LibSQLStore,LibSQLVector,MemoryLibSQL} from '@mastra/libsql';
++import {createSqliteSettingsRepository} from '../../src/settings/sqlite-settings-repository.ts';
++import {prepareLocalMemoryAuthorityV2} from '../../src/settings/local-memory-authority-v2.ts';
++import {createLocalDerivedObservationPort,localDerivedObservationIdentity} from '../../packages/mastra/src/local-derived-observation.ts';
++
++const ownerId='fixture-owner', workspaceId='fixture-workspace';
++const selected={ownerId,workspaceId,agentId:'tori',branchId:'selected-branch',resourceId:'shared-mastra-resource',
++  sourceId:'fictional-reviewed-message',sourceRevision:'source-r1'};
++const sibling={...selected,branchId:'unselected-sibling'};
++const oneTurn={...selected,sourceId:'fictional-one-turn',sourceRevision:'expired-r1'};
++const role=<R extends 'observer'|'reflector'|'embedding'>(role:R)=>({role,connectionId:role,
++  providerId:'fixture-no-provider',modelId:role==='embedding'?'pinned-vector':'pinned-same-model',
++  routeId:'pinned-route',routeRevision:'1',credentialRevision:'1'});
++const pins={source:selected,observer:role('observer'),reflector:role('reflector'),embedding:role('embedding'),
++  consent:'explicit-owner-opt-in' as const,consentRevision:'fixture-reviewed-consent-1'};
++const witness=Object.freeze({ownerId,workspaceId,hostInstanceId:'fixture-host',ownerSessionId:'fixture-owner-session',
++  logicalConversationId:'fixture-chat',selectedPhysicalBranchId:selected.branchId,selectedAgentId:selected.agentId,
++  responderRevision:'1',releaseVersion:'fixture-release',releaseOccurrence:'1'});
++const indexName='fixture_derived_summary';
++const vectorId=(source:typeof selected)=>createHash('sha256').update(JSON.stringify([
++  'fixture-exact-index@1',source.ownerId,source.workspaceId,source.agentId,source.branchId,source.resourceId,
++  source.sourceId,source.sourceRevision,...Object.values(pins.embedding),
++])).digest('hex');
++const distinctSummary='Fictional standing note: prefer warm lighting.';
++const siblingSummary='Fictional sibling-only note: use cool lighting.';
++const expiredSummary='Fictional expired one-turn note: only answer in rhyme.';
++const equivalent=(lhs:typeof selected,rhs:typeof selected)=>Object.keys(selected).every(k=>lhs[k as keyof typeof selected]===rhs[k as keyof typeof selected]);
++
++test('durable reviewed epoch withholds actual stale native summary and vector across separate settings/native reopen',async t=>{
++  t.mock.method(globalThis,'fetch',()=>{throw Error('fixture must not call network');});
++  const root=await mkdtemp(join(await realpath(tmpdir()),'tori-alpha-native-consent-revoke-'));
++  const settingsFile=join(root,'settings.sqlite');
++  const summaryFile=pathToFileURL(join(root,'derived-summary.sqlite')).href;
++  const vectorFile=pathToFileURL(join(root,'derived-vector.sqlite')).href;
++  const open=async()=>{
++    const settings=new DatabaseSync(settingsFile);
++    const nativeStore=new LibSQLStore({id:'fictional-native-om',url:summaryFile});
++    await nativeStore.init();
++    const memory=await nativeStore.getStore('memory');
++    assert.ok(memory instanceof MemoryLibSQL);
++    const vectors=new LibSQLVector({id:'fictional-native-vector',url:vectorFile});
++    const coordinator=prepareLocalMemoryAuthorityV2(settings,ownerId,workspaceId,{current:()=>witness});
++    return {settings,memory,vectors,coordinator,async close(){
++      await vectors.close();await nativeStore.close();settings.close();
++    }};
++  };
++  const seed=async(live:Awaited<ReturnType<typeof open>>,source:typeof selected,summary:string)=>{
++    const identity=localDerivedObservationIdentity(source);
++    const native=await live.memory.initializeObservationalMemory({...identity,scope:'thread',config:{}});
++    await live.memory.updateActiveObservations({id:native.id,observations:summary,tokenCount:4,lastObservedAt:new Date()});
++    const id=vectorId(source);
++    // No text stored in the vector index. Native rank is not the final authority.
++    await live.vectors.upsert({indexName,ids:[id],vectors:[[1,0,0]],metadata:[{kind:'fictional-derived-source',id}]});
++    return id;
++  };
++  let live:Awaited<ReturnType<typeof open>>|undefined, peer:DatabaseSync|undefined;
++  try{
++    const bootstrap=new DatabaseSync(settingsFile);
++    try{assert.ok(await createSqliteSettingsRepository(bootstrap,workspaceId).compareAndSet(0,{revision:1,instructions:'',connections:[]}));}
++    finally{bootstrap.close();}
++    live=await open();
++    const first=live.coordinator;
++    assert.ok(first.settleMutation(first.beginMutation('source')));
++    const epoch=first.captureReadback();
++    assert.ok(epoch);
++    assert.equal(first.prepare(epoch,pins,'recall','no-consent'),undefined);
++    const review=first.issueOwnerReview(epoch,pins);
++    assert.ok(review);
++    assert.ok(first.confirmOwnerReview(epoch,pins,review.challenge,'approve-local-memory'));
++    await live.vectors.createIndex({indexName,dimension:3,metric:'cosine'});
++    const selectedVector=await seed(live,selected,distinctSummary);
++    await seed(live,sibling,siblingSummary);
++    await seed(live,oneTurn,expiredSummary);
++    let nativeReads=0;
++    const recall=async(
++      shared:Awaited<ReturnType<typeof open>>,
++      source:typeof selected,id:string,
++      afterRead?:()=>Promise<void>,
++    )=>{
++      const c=shared.coordinator;
++      const permit=c.prepare(epoch,{...pins,source},'recall',id);
++      if(!permit)return;
++      const candidate=await c.runLocal(permit,async()=>{
++        nativeReads++;
++        // Package-level adapter uses its own exact canonical namespace and checks
++        // the resource in the native response. No raw thread from a fixture caller.
++        let check=0;
++        const native=createLocalDerivedObservationPort(shared.memory,{
++          async authorize(request,action){
++            if(action!=='read'||!equivalent(request,source)||
++              !c.prepare(epoch,{...pins,source},'recall',id+'-native-check-'+(++check)))return;
++            return {source,action,revision:epoch.epoch.toString()};
++          },
++        });
++        const found=await shared.vectors.query({indexName,queryVector:[1,0,0],topK:10,
++          filter:{kind:'fictional-derived-source',id:vectorId(source)}});
++        if(found.length!==1||found[0]?.id!==vectorId(source)||found[0]?.metadata?.id!==found[0].id)
++          throw Error('No exact synthetic vector');
++        const text=await native.read(source);
++        if(!text)throw Error('No exact native derived summary');
++        await afterRead?.();
++        return text;
++      });
++      if(candidate)return c.finishCurrent(candidate);
++    };
++    assert.equal(await recall(live,selected,'visible'),distinctSummary);
++    assert.equal(await recall(live,sibling,'deny-sibling'),undefined);
++    assert.equal(await recall(live,oneTurn,'deny-expired-one-turn-source'),undefined);
++    assert.equal(nativeReads,1,'unsafe source tuples denied before any native retrieval');
++    peer=new DatabaseSync(settingsFile);
++    const revoker=prepareLocalMemoryAuthorityV2(peer,ownerId,workspaceId,{current:()=>witness});
++    assert.equal(await recall(live,selected,'during-revocation',async()=>{
++      // Actual local native value was just read. A separate physical SQLite
++      // handle advances authority before the operation can return any value.
++      const ticket=revoker.beginMutation('revoke');
++      assert.ok(revoker.settleMutation(ticket));
++    }),undefined,'cannot return a native value captured before revoke');
++    await live.close();live=undefined;
++    peer.close();peer=undefined;
++
++    live=await open();
++    const raw=await live.memory.getObservationalMemory(...Object.values(localDerivedObservationIdentity(selected)) as [string,string]);
++    assert.equal(raw?.activeObservations,distinctSummary,'native summary bytes still present; no false erasure claim');
++    const rawVectors=await live.vectors.query({indexName,queryVector:[1,0,0],topK:10});
++    assert.ok(rawVectors.some(row=>row.id===selectedVector),'stale native index row remains, no false erasure claim');
++    assert.equal(rawVectors.length,3);
++    assert.equal(await recall(live,selected,'cold-after-revoke'),undefined);
++    assert.equal(nativeReads,2,'cold revocation proof denies before native calls');
++    const state=live.coordinator.captureReadback();
++    assert.ok(state&&state.epoch>epoch.epoch);
++    assert.equal(live.coordinator.issueOwnerReview(state,pins),undefined,'cannot review revoked consent again');
++    assert.deepEqual(live.settings.prepare("SELECT operation_id,payload FROM tori_local_memory_receipts_v2 ORDER BY operation_id")
++      .all().map(row=>[row.operation_id,row.payload]),[['during-revocation',null],['visible',null]]);
++  }finally{peer?.close();await live?.close();await rm(root,{recursive:true,force:true});}
++});

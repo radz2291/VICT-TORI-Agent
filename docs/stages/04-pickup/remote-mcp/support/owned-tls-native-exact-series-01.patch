@@ -1,0 +1,294 @@
+diff --git a/src/host/mcp-fixture-catalog.ts b/src/host/mcp-fixture-catalog.ts
+index 21241e4..5109f3d 100644
+--- a/src/host/mcp-fixture-catalog.ts
++++ b/src/host/mcp-fixture-catalog.ts
+@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
+ import {isDeepStrictEqual} from 'node:util';
+ import type {DatabaseSync} from 'node:sqlite';
+ 
+-export type ProbeKind='stdio'|'loopback';
++export type ProbeKind='stdio'|'loopback'|'owned-tls';
+ export type McpFixtureRegistration=Readonly<{connectionId:string;title:string;probe:ProbeKind}>;
+ export type McpReviewCommand=
+   |Readonly<{kind:'prepare';connectionId:string;expectedRevision:number}>
+@@ -32,8 +32,9 @@ export function parseMcpFixtureReview(value:unknown):McpReviewCommand|undefined{
+ }
+ function descriptor(reg:McpFixtureRegistration,packIdentity:string){
+   return Object.freeze({namespace:reg.connectionId,title:reg.title,endpointIdentity:reg.probe==='stdio'?
+-      'host-owned-fixed-node-fixture':'host-owned-ephemeral-127.0.0.1-fixture',
+-    transport:reg.probe,credentialRevision:'none@1',protocol,packIdentity,
++      'host-owned-fixed-node-fixture':reg.probe==='owned-tls'?
++      'host-owned-ephemeral-127.0.0.1-tls-fixture':'host-owned-ephemeral-127.0.0.1-fixture',
++    transport:reg.probe,credentialRevision:reg.probe==='owned-tls'?'synthetic-fixture@1':'none@1',protocol,packIdentity,
+     tool:Object.freeze({id:reg.connectionId+'.status',remoteName:'status',effect:'read',inputSchema:contract,outputSchema:outputContract})});
+ }
+ type Descriptor=ReturnType<typeof descriptor>;
+@@ -60,7 +61,7 @@ export function openMcpFixtureCatalog(db:DatabaseSync,workspace:string,registrat
+   const registry=new Map<string,Readonly<{descriptor:Descriptor;fingerprint:string}>>();
+   for(const value of registrations){
+     if(!exact(value,['connectionId','title','probe'])||!id(value.connectionId)||registry.has(value.connectionId)||
+-       typeof value.title!=='string'||!value.title.trim()||(value.probe!=='stdio'&&value.probe!=='loopback'))return stop('INVALID');
++       typeof value.title!=='string'||!value.title.trim()||(value.probe!=='stdio'&&value.probe!=='loopback'&&value.probe!=='owned-tls'))return stop('INVALID');
+     const entry=descriptor(value,options.packIdentity);
+     registry.set(value.connectionId,Object.freeze({descriptor:entry,fingerprint:sha(entry)}));
+   }
+diff --git a/src/host/stage02-preview.ts b/src/host/stage02-preview.ts
+index 78c3733..41ebf94 100644
+--- a/src/host/stage02-preview.ts
++++ b/src/host/stage02-preview.ts
+@@ -594,6 +594,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
+       const before=await readRelease();
+       if(!selected||before?.releaseVersion!==selected.release||before.occurrence!==selected.occurrence||
+         !reviewedScope()||reviewedScope()?.epoch!==selected.epoch)throw new Stage02Error('STALE');
++      if(transport==='owned-tls')throw new Stage02Error('UNAVAILABLE'); // no production TLS fixture registration
+       const result=await probeFixedMcpInventory(transport);
+       const after=await readRelease(),fresh=reviewedScope();
+       if(!fresh||fresh.release!==selected.release||fresh.occurrence!==selected.occurrence||fresh.epoch!==selected.epoch||
+diff --git a/test/fixtures/mcp-tls-settings/owned-peer.mjs b/test/fixtures/mcp-tls-settings/owned-peer.mjs
+new file mode 100644
+index 0000000..b1aee39
+--- /dev/null
++++ b/test/fixtures/mcp-tls-settings/owned-peer.mjs
+@@ -0,0 +1,136 @@
++import assert from 'node:assert/strict';
++import { readFile } from 'node:fs/promises';
++import { join } from 'node:path';
++import { once } from 'node:events';
++import { randomBytes } from 'node:crypto';
++import { createServer, request } from 'node:https';
++import { Readable } from 'node:stream';
++import { MCPClient, MCPServer } from '@mastra/mcp';
++import { createTool } from '@mastra/core/tools';
++import { z } from 'zod';
++
++const protocolVersion = '2026-07-28';
++const name = 'owned-fictional-https-mcp';
++const version = '1.0.0';
++const description = 'Read one fictional marker';
++const schema = (key, value) => ({ $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties: { [key]: { type: 'string', const: value } }, required: [key], additionalProperties: false });
++const read = name => readFile(join(process.env.TORI_TEST_TLS_MATERIAL, name));
++const maxBytes = 65536;
++const refused = () => new Error('MCP_BOUND_FIXTURE_REFUSED');
++const requestHeaders = new Set(['accept','content-type','mcp-protocol-version','mcp-method','mcp-name','mcp-session-id','last-event-id']);
++function ownedFetch(url, ca, bearer, stats, shutdown) {
++  const exact = url.href;
++  return async (input, init = {}) => {
++    if (String(input) !== exact) throw refused();
++    const { method = 'GET', body, signal } = init;
++    if (!['GET','POST','DELETE'].includes(method) || (body != null && (method !== 'POST' || typeof body !== 'string' || Buffer.byteLength(body) > maxBytes))) throw refused();
++    const headers = {};
++    for (const [name, value] of new Headers(init.headers)) {
++      if (!requestHeaders.has(name)) {
++        console.log(JSON.stringify({ refusedSdkHeaderName: name }));
++        throw refused();
++      }
++      headers[name] = value;
++    }
++    headers.authorization = 'Bearer ' + bearer;
++    const deadline = AbortSignal.any([AbortSignal.timeout(3000), shutdown, ...(signal ? [signal] : [])]);
++    return new Promise((resolve, reject) => {
++      const req = request({ hostname:'127.0.0.1', port:Number(url.port), path:'/mcp', method, headers,
++        agent:false, ca, rejectUnauthorized:true, signal:deadline }, res => {
++        const status = res.statusCode ?? 0;
++        if (status < 200 || status > 599 || (status >= 300 && status < 400) || res.headers.location || res.headers['set-cookie']) {
++          if (status >= 300 && status < 400) stats.refusedRedirects++;
++          res.destroy();
++          reject(refused());
++          return;
++        }
++        const out = new Headers();
++        for (const key of ['content-type','mcp-session-id','mcp-protocol-version']) {
++          if (typeof res.headers[key] === 'string') out.set(key,res.headers[key]);
++        }
++        if ([204,205].includes(status)) { res.destroy(); resolve(new Response(null,{status,headers:out})); return; }
++        const limited = async function*() {
++          let bytes = 0;
++          for await (const chunk of res) {
++            bytes += chunk.length;
++            if (bytes > maxBytes) { res.destroy(); throw refused(); }
++            yield new Uint8Array(chunk);
++          }
++        };
++        resolve(new Response(Readable.toWeb(Readable.from(limited())), {status,headers:out}));
++      });
++      req.once('error', error => {
++        if (['UNABLE_TO_VERIFY_LEAF_SIGNATURE','UNABLE_TO_GET_ISSUER_CERT_LOCALLY','SELF_SIGNED_CERT_IN_CHAIN'].includes(error.code)) stats.caDenials++;
++        if (error.code === 'ERR_TLS_CERT_ALTNAME_INVALID') stats.sanDenials++;
++        reject(refused());
++      });
++      req.end(body ?? undefined);
++    });
++  };
++}
++
++export async function probeOwnedTlsSettings({scenario='valid', hold}={}) {
++  const stats = { tlsHttpRequests:0, authorized:false, authDenials:0, caDenials:0, sanDenials:0, refusedRedirects:0, handlerCalls:0, forwarded:0, tlsProtocol:null, protocol:null };
++  const registry = new Map([['fixture@1',randomBytes(32).toString('hex')],['fixture-invalid@1',randomBytes(32).toString('hex')]]);
++  const targetCredential = registry.get('fixture@1');
++  const tool = createTool({ id:'status', description, inputSchema:z.object({id:z.literal('sample')}).strict(), outputSchema:z.object({marker:z.literal('fixture-only')}).strict(),
++    execute: async () => { stats.handlerCalls++; await hold?.(); return {marker:'fixture-only'}; } });
++  const peer = new MCPServer({ id:name,name,version,tools:{status:tool} });
++  const material = scenario === 'wrong-san' ? 'wrongsan' : 'valid';
++  const server = createServer({ key:await read(material+'.key'), cert:await read(material+'.pem') }, (req,res) => {
++    stats.tlsHttpRequests++;
++    assert.equal(req.socket.encrypted,true);
++    stats.tlsProtocol = req.socket.getProtocol();
++    assert.match(stats.tlsProtocol, /^TLSv1\.[23]$/);
++    if (req.url === '/must-not-follow') stats.forwarded++;
++    if (req.url !== '/mcp' || req.headers.host !== '127.0.0.1:' + server.address().port || req.headers.cookie || req.headers['proxy-authorization']) { res.writeHead(404).end(); return; }
++    if (req.headers.authorization !== 'Bearer ' + targetCredential) { stats.authDenials++; res.writeHead(401).end(); return; }
++    stats.authorized = true;
++    if (scenario === 'redirect') { res.writeHead(307,{Location:'/must-not-follow'}).end(); return; }
++    void peer.startHTTP({url,httpPath:'/mcp',req,res}).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
++  });
++  server.listen(0,'127.0.0.1');
++  await once(server,'listening');
++  const {address,port} = server.address();
++  assert.equal(address,'127.0.0.1');
++  const url = new URL('https://127.0.0.1:'+port+'/mcp');
++  const abort = new AbortController();
++  const client = new MCPClient({ servers:{ owned:{url,protocolVersion,allowedHosts:[url.host],fetch:ownedFetch(url,await read(scenario === 'wrong-ca' ? 'wrongca.pem':'goodca.pem'),registry.get(scenario === 'wrong-auth' ? 'fixture-invalid@1':'fixture@1'),stats,abort.signal)}}, timeout:4000,registerProcessHooks:false });
++  try {
++    const {definitions,errors,errorDetails} = await client.listToolDefinitionsWithErrors({serverNames:['owned']});
++    const exposed = definitions.owned?.status;
++    if (scenario === 'valid') {
++      assert.deepEqual(Object.keys(errors),[]);
++      assert.deepEqual(Object.keys(errorDetails),[]);
++      assert.deepEqual(Object.keys(definitions),['owned']);
++      assert.deepEqual(Object.keys(definitions.owned),['status']);
++      assert.equal(exposed.name,'status');
++      assert.equal(exposed.description,description);
++      assert.equal(exposed.annotations,undefined);
++      assert.equal(exposed._meta,undefined);
++      assert.deepEqual(exposed.inputSchema,schema('id','sample'));
++      assert.deepEqual(exposed.outputSchema,schema('marker','fixture-only'));
++      assert.equal(client.getServerInfo().owned?.name,name);
++      assert.equal(client.getServerInfo().owned?.version,version);
++      stats.protocol = client.getServerProtocolVersions().owned;
++      assert.equal(stats.protocol,protocolVersion);
++      const callable = await client.toolFromDefinition({serverName:'owned',definition:exposed});
++      assert.equal(client.getServerProtocolVersions().owned,protocolVersion);
++      assert.deepEqual(await callable.execute({id:'sample'}),{marker:'fixture-only'});
++      assert.equal(client.getServerProtocolVersions().owned,protocolVersion);
++    } else {
++      assert.equal(exposed,undefined);
++      assert.ok(Object.keys(errors).length || Object.keys(errorDetails).length);
++    }
++  } finally {
++    try { await client.disconnect(); } finally { abort.abort(); server.closeAllConnections(); await new Promise(r=>server.close(r)); }
++  }
++  assert.equal(stats.handlerCalls,scenario === 'valid' ? 1 : 0);
++  assert.equal(stats.forwarded,0);
++  if (scenario === 'valid') assert.ok(stats.authorized);
++  if (scenario === 'wrong-ca') { assert.ok(stats.caDenials); assert.equal(stats.tlsHttpRequests,0); }
++  if (scenario === 'wrong-san') { assert.ok(stats.sanDenials); assert.equal(stats.tlsHttpRequests,0); }
++  if (scenario === 'wrong-auth') { assert.ok(stats.authDenials); assert.equal(stats.authorized,false); }
++  if (scenario === 'redirect') assert.ok(stats.refusedRedirects);
++  return {observation:Object.freeze({transport:'owned-tls',tool:'status',protocolVersion,marker:'fixture-only'}),stats};
++}
+diff --git a/test/fixtures/mcp-tls-settings/run.sh b/test/fixtures/mcp-tls-settings/run.sh
+new file mode 100644
+index 0000000..d7d3d2a
+--- /dev/null
++++ b/test/fixtures/mcp-tls-settings/run.sh
+@@ -0,0 +1,17 @@
++#!/usr/bin/env bash
++set -euo pipefail
++umask 077
++cd "$(dirname "$0")"
++tmp=$(mktemp -d)
++trap 'rm -rf "$tmp"' EXIT
++for ca in goodca wrongca; do
++ openssl req -x509 -newkey rsa:2048 -days 1 -nodes -keyout "$tmp/$ca.key" -out "$tmp/$ca.pem" -subj "/CN=Isolated MCP $ca" 2>/dev/null
++done
++for peer in valid wrongsan; do
++ openssl req -new -newkey rsa:2048 -nodes -keyout "$tmp/$peer.key" -out "$tmp/$peer.csr" -subj '/CN=Owned MCP fixture' 2>/dev/null
++ case "$peer" in valid) san='IP:127.0.0.1';; wrongsan) san='DNS:wrong.fixture.invalid';; esac
++ printf 'subjectAltName=%s\n' "$san" > "$tmp/$peer.cnf"
++ openssl x509 -req -in "$tmp/$peer.csr" -CA "$tmp/goodca.pem" -CAkey "$tmp/goodca.key" -CAcreateserial -out "$tmp/$peer.pem" -days 1 -extfile "$tmp/$peer.cnf" 2>/dev/null
++done
++cd ../../..
++TORI_TEST_TLS_MATERIAL="$tmp" node --experimental-transform-types --test test/host/mcp-tls-settings-http.proof.mjs
+diff --git a/test/host/mcp-tls-settings-http.proof.mjs b/test/host/mcp-tls-settings-http.proof.mjs
+new file mode 100644
+index 0000000..33790dd
+--- /dev/null
++++ b/test/host/mcp-tls-settings-http.proof.mjs
+@@ -0,0 +1,77 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {DatabaseSync} from 'node:sqlite';
++import {mkdtemp,rm} from 'node:fs/promises';
++import {join} from 'node:path';
++import {tmpdir} from 'node:os';
++import {setTimeout as delay} from 'node:timers/promises';
++import {startLocalWorkspaceServer} from '../../src/host/local-http.ts';
++import {Stage02Error} from '../../src/host/stage02-http.ts';
++import {openMcpFixtureCatalog} from '../../src/host/mcp-fixture-catalog.ts';
++import {probeOwnedTlsSettings} from '../fixtures/mcp-tls-settings/owned-peer.mjs';
++
++test('real ordinary Settings HTTP authorization and CAS drop a held owned TLS diagnostic',async()=>{
++  const assetsDir=await mkdtemp(join(tmpdir(),'tori-tls-http-fixture-'));
++  const db=new DatabaseSync(':memory:');
++  const connectionId='fictional-owned-tls';
++  const workspace='fictional-owner';
++  const scope=Object.freeze({workspace,release:'test-owned-host-composition',occurrence:1,epoch:0});
++  const stage=Object.freeze({entries:[],activity:[],revision:0});
++  const observed=[];
++  let hold,calls=0,host;
++  const catalog=openMcpFixtureCatalog(db,workspace,[{connectionId,title:'Fictional owned TLS only',probe:'owned-tls'}],{
++    packIdentity:'sha256:'+'f'.repeat(64),now:()=>Date.now(),currentScope:()=>scope,
++    async probe(kind){
++      assert.equal(kind,'owned-tls');calls++;
++      const result=await probeOwnedTlsSettings({hold});
++      observed.push(result.stats);
++      return result.observation;
++    },
++  });
++  try {
++    host=await startLocalWorkspaceServer({assetsDir,createWorkspacePort:()=>({}),
++      stage02:{read:async()=>stage,command:async()=>{throw new Stage02Error('DENIED');}},
++      mcpFixtureCatalog:{read:async()=>catalog.read(),async command(intent,owner){
++        try{return await catalog.command(intent,owner);}
++        catch(e){if(e?.message==='MCP_REVIEW_STALE')throw new Stage02Error('STALE');throw new Stage02Error('UNAVAILABLE');}
++      }},
++    });
++    const boot=await fetch(host.bootstrapUrl,{redirect:'manual'});assert.equal(boot.status,303);
++    const cookie=boot.headers.getSetCookie()[0].split(';')[0];
++    const route='/api/environment/extensions';
++    async function req(op,{auth=true,origin=host.origin}={}){
++      const res=await fetch(host.origin+route,{headers:{origin,...(auth?{cookie}:{}),'content-type':'application/json'},
++        ...(op?{method:'POST',body:JSON.stringify({kind:'mcp-fixture-catalog',operation:{connectionId,...op}})}:{})});
++      return {status:res.status,body:await res.json()};
++    }
++    const row=async ()=> (await req()).body.mcpFixtureCatalog.entries[0];
++    assert.equal((await req(undefined,{auth:false})).status,401);
++    assert.equal((await req({kind:'prepare',expectedRevision:0},{origin:'https://outside.invalid'})).status,403);
++    assert.equal((await req({kind:'prepare',expectedRevision:0,url:'https://outside.invalid'})).status,400);
++    assert.equal((await req({kind:'test',expectedRevision:0})).status,409);
++    assert.equal((await req({kind:'prepare',expectedRevision:0})).status,200);
++    const preview=await row();
++    assert.equal(preview.descriptor.credentialRevision,'synthetic-fixture@1');
++    assert.equal(preview.descriptor.endpointIdentity,'host-owned-ephemeral-127.0.0.1-tls-fixture');
++    assert.equal((await req({kind:'approve',candidateId:preview.pending.id})).status,200);
++    assert.equal(calls,0);assert.equal((await row()).receipt,undefined);
++    const valid=await req({kind:'test',expectedRevision:1});
++    assert.equal(valid.status,200);assert.equal((await row()).receipt.kind,'connection-test');
++    assert.equal(observed[0].handlerCalls,1);assert.equal(observed[0].tlsProtocol,'TLSv1.3');
++    const entered=Promise.withResolvers(),resume=Promise.withResolvers();
++    hold=()=>{entered.resolve();return resume.promise;};
++    const pending=req({kind:'test',expectedRevision:1});
++    try{
++      await Promise.race([entered.promise,delay(2000,undefined,{ref:false}).then(()=>assert.fail('native handler not entered'))]);
++      assert.equal((await req({kind:'disconnect',expectedRevision:1})).status,200);
++    }finally{resume.resolve();}
++    assert.equal((await pending).status,409);
++    assert.equal(observed[1].handlerCalls,1);
++    assert.equal((await row()).state,'disconnected');
++    assert.equal((await row()).receipt,undefined);
++    assert.equal((await req({kind:'test',expectedRevision:1})).status,409);
++    assert.equal(calls,2);
++    console.log(JSON.stringify({actualOwnedTls:true,ordinarySettingsHttp:true,syntheticTestComposition:true,
++      approvedReceipt:true,heldMcpResponseRejected:true,staleAndOutsideDenied:true,probeCalls:calls,nativeAppReceipts:0}));
++  } finally { await host?.close();db.close();await rm(assetsDir,{recursive:true,force:true}); }
++});

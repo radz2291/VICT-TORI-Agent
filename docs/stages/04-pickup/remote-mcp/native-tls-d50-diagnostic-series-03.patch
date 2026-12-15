@@ -1,0 +1,476 @@
+diff --git a/src/host/owned-tls-native-fixture.ts b/src/host/owned-tls-native-fixture.ts
+new file mode 100644
+index 0000000..6034ab3
+--- /dev/null
++++ b/src/host/owned-tls-native-fixture.ts
+@@ -0,0 +1,7 @@
++/** Frozen reserved fixture identity. Stock builds refuse the fixture even if
++ * a package with this identity appears; no URL, credentials, or port here. */
++export const ownedTlsNativeId='tori.mcp-fictional-owned-tls';
++export function ownedTlsNativeFingerprint():string{throw Error('TORI_OWNED_TLS_SCOPE_UNAVAILABLE');}
++export async function readOwnedTlsNative(_fingerprint:string,_authorized:()=>Promise<boolean>,_signal?:AbortSignal):Promise<readonly string[]>{
++  throw Error('TORI_OWNED_TLS_SCOPE_UNAVAILABLE');
++}
+diff --git a/src/host/static-extension-read.ts b/src/host/static-extension-read.ts
+index d4b7b18..842cce9 100644
+--- a/src/host/static-extension-read.ts
++++ b/src/host/static-extension-read.ts
+@@ -1,3 +1,4 @@
++import {ownedTlsNativeId,ownedTlsNativeFingerprint,readOwnedTlsNative} from './owned-tls-native-fixture.ts';
+ import {isFixedMcpFixtureId,fixedMcpFixtureFingerprint,fixedMcpChecklist,readFixedMcpFixture} from './fixed-mcp-receipt-pilot.ts';
+ import {reviewedMcpFixtureId,type ReviewedMcpConnectionAuthority} from './reviewed-mcp-connection.ts';
+ import {AsyncLocalStorage} from 'node:async_hooks';
+@@ -10,7 +11,7 @@ import type {ExtensionSnapshot} from '../extensions/index.ts';
+ import type {ExtensionActivation,StaticExtensionRead,WorkspaceExtensionHost,WorkspaceExtensionRuntime} from '../extensions/ui-contract.ts';
+ import type {NativeWorkspaceChatTool} from './native-fixture.ts';
+ 
+-type Binding=StaticExtensionRead&Readonly<{revision:'1'; digest:string;fixedMcpFingerprint?:string}>;
++type Binding=StaticExtensionRead&Readonly<{revision:'1'; digest:string;fixedMcpFingerprint?:string;ownedTlsFingerprint?:string}>;
+ type Subject=Parameters<NativeWorkspaceChatTool['invoke']>[0];
+ export type StaticReadModelRoute=Parameters<NativeWorkspaceChatTool['modelRouteSupported']>[0];
+ const invalid=()=>{throw Error('TORI_STATIC_EXTENSION_READ_INVALID');};
+@@ -58,10 +59,11 @@ export function bindStaticExtensionRead(value:unknown,snapshot:ExtensionSnapshot
+     ref.implementation===m.id+'.static-read@1'&&ref.module===module.path&&!ref.whenDependency))||
+     !isDeepStrictEqual(parse(module.source,{uniqueKeys:true,maxAliasCount:0}),staticReadDescription(m.id,actionId)))return invalid();
+   const fixedMcpFingerprint=isFixedMcpFixtureId(m.id)?fixedMcpFixtureFingerprint(m.id):undefined;
+-  if(fixedMcpFingerprint&&!isDeepStrictEqual(value.checklist,fixedMcpChecklist))return invalid();
++  const ownedTlsFingerprint=m.id===ownedTlsNativeId?ownedTlsNativeFingerprint():undefined;
++  if((fixedMcpFingerprint||ownedTlsFingerprint)&&!isDeepStrictEqual(value.checklist,fixedMcpChecklist))return invalid();
+   const descriptor={actionId,description:value.description,profiles:Object.freeze([...value.profiles]) as StaticExtensionRead['profiles'],
+     checklist:Object.freeze([...value.checklist]),revision:'1' as const,
+-    ...(fixedMcpFingerprint?{fixedMcpFingerprint}:{})};
++    ...(fixedMcpFingerprint?{fixedMcpFingerprint}:{}),...(ownedTlsFingerprint?{ownedTlsFingerprint}:{})};
+   return Object.freeze({...descriptor,digest:'sha256:'+createHash('sha256').update(JSON.stringify([implementationDigest,snapshot.digest,descriptor])).digest('hex')});
+ }
+ function fixedContract<T>(id:string,expected:string,validate:(value:unknown)=>value is T):Contract<T>{
+@@ -115,6 +117,13 @@ export function openStaticExtensionRead(binding:Binding,host:WorkspaceExtensionH
+     async invoke(){
+       const scope=effectScope.getStore();
+       if(!scope||!issued.has(scope)||!await allowed(scope.subject,scope.activation))throw Error('Read-only extension tool unavailable.');
++      if(binding.ownedTlsFingerprint){
++        const active=()=>issued.has(scope)&&scope.subject.epoch===token(scope.activation)&&allowed(scope.subject,scope.activation);
++        const authorized=async()=>await active()===true;
++        const observed=await readOwnedTlsNative(binding.ownedTlsFingerprint,authorized,scope.subject.signal);
++        if(!await authorized())throw Error('Owned TLS read unavailable.');
++        return {checklist:observed};
++      }
+       if(!binding.fixedMcpFingerprint)return {checklist};
+       const current=reviewed();
+       if(requiresReview&&!current)throw Error('MCP connection review unavailable.');
+diff --git a/test/fixtures/mcp-owned-tls-native/declarations/read.yaml b/test/fixtures/mcp-owned-tls-native/declarations/read.yaml
+new file mode 100644
+index 0000000..f213f9d
+--- /dev/null
++++ b/test/fixtures/mcp-owned-tls-native/declarations/read.yaml
+@@ -0,0 +1,33 @@
++id: tori-mcp-fictional-owned-tls-static-read
++actions:
++  - id: tori.mcp-fictional-owned-tls.read-checklist
++    revision: "1"
++    kind: capability
++    capabilityId: tori.mcp-fictional-owned-tls.read-checklist.effect
++    capabilityRevision: "1"
++    inputContractId: tori.mcp-fictional-owned-tls.read-checklist.input
++    inputContractRevision: "1"
++    outputContractId: tori.mcp-fictional-owned-tls.read-checklist.result
++    outputContractRevision: "1"
++workflows:
++  - id: tori.mcp-fictional-owned-tls.read-checklist.workflow
++    revision: "1"
++    actionId: tori.mcp-fictional-owned-tls.read-checklist
++    agent:
++      id: tori
++      revision: "1"
++    graph:
++      id: tori.mcp-fictional-owned-tls.read-checklist.workflow
++      entry: read
++      nodes:
++        - id: read
++          capability: tori.mcp-fictional-owned-tls.read-checklist.effect
++      edges: []
++contractRefs:
++  - id: tori.mcp-fictional-owned-tls.read-checklist.input
++    revision: "1"
++  - id: tori.mcp-fictional-owned-tls.read-checklist.result
++    revision: "1"
++capabilityRefs:
++  - id: tori.mcp-fictional-owned-tls.read-checklist.effect
++    revision: "1"
+diff --git a/test/fixtures/mcp-owned-tls-native/extension.yaml b/test/fixtures/mcp-owned-tls-native/extension.yaml
+new file mode 100644
+index 0000000..781d3f9
+--- /dev/null
++++ b/test/fixtures/mcp-owned-tls-native/extension.yaml
+@@ -0,0 +1,43 @@
++format: tori.extension@1
++id: tori.mcp-fictional-owned-tls
++version: 1.0.0
++requires:
++  extensionApi: "^1.0"
++  vict: "0.4.0-r0.alpha.35d00e18"
++  renderer: "0.4.0-r0.alpha.35d00e18"
++modules: [declarations/read.yaml]
++contributions:
++  - kind: action
++    id: tori.mcp-fictional-owned-tls.read-checklist
++    revision: "1"
++    contract: tori.mcp-fictional-owned-tls.read-checklist.input@1
++    implementation: tori.mcp-fictional-owned-tls.static-read@1
++    effect: read
++    scope: workspace
++    module: declarations/read.yaml
++  - kind: capability
++    id: tori.mcp-fictional-owned-tls.read-checklist.effect
++    revision: "1"
++    contract: tori.mcp-fictional-owned-tls.read-checklist.input@1
++    implementation: tori.mcp-fictional-owned-tls.static-read@1
++    effect: read
++    scope: workspace
++    module: declarations/read.yaml
++  - kind: contract
++    id: tori.mcp-fictional-owned-tls.read-checklist.input
++    revision: "1"
++    contract: tori.mcp-fictional-owned-tls.read-checklist.input@1
++    implementation: tori.mcp-fictional-owned-tls.static-read@1
++    effect: read
++    scope: workspace
++    module: declarations/read.yaml
++  - kind: contract
++    id: tori.mcp-fictional-owned-tls.read-checklist.result
++    revision: "1"
++    contract: tori.mcp-fictional-owned-tls.read-checklist.result@1
++    implementation: tori.mcp-fictional-owned-tls.static-read@1
++    effect: read
++    scope: workspace
++    module: declarations/read.yaml
++grants: []
++secretSlots: []
+diff --git a/test/fixtures/mcp-owned-tls-native/native-overlay.ts b/test/fixtures/mcp-owned-tls-native/native-overlay.ts
+new file mode 100644
+index 0000000..e91ad6f
+--- /dev/null
++++ b/test/fixtures/mcp-owned-tls-native/native-overlay.ts
+@@ -0,0 +1,36 @@
++// Disposable build overlay only. Valid path is src/host/owned-tls-native-fixture.ts;
++// standard source retains the refusing implementation and empty fixture registry.
++import {createHash} from 'node:crypto';
++import {readFileSync} from 'node:fs';
++import {join} from 'node:path';
++import {isDeepStrictEqual} from 'node:util';
++import {probeOwnedTlsSettings} from '../../test/fixtures/mcp-tls-settings/owned-peer.mjs';
++import {fixtureReadBarrier} from '../../test/fixtures/mcp-owned-tls-native/read-barrier.ts';
++
++export const ownedTlsNativeId='tori.mcp-fictional-owned-tls';
++const deny=()=>{throw Error('TORI_OWNED_TLS_SCOPE_UNAVAILABLE');};
++const build='d50b737445154d596bd32263366839df4e14cbf8';
++const set='4424587d375ec7075762568a31c7cb710c13785e0223b12cf6d2f4fc5456e786';
++const profile='0.4.0-r0.alpha.35d00e18';
++// Host-approved immutable descriptor. No runtime/model user parameters.
++const identity=Object.freeze({namespace:ownedTlsNativeId,transport:'owned numeric loopback TLS',
++  path:'/mcp',endpointRevision:1,credentialVersion:'synthetic-fixture@1',peer:'owned-fictional-https-mcp@1.0.0',
++  protocol:'2026-07-28',tool:'status',input:'sample@1',output:'fixture-only@1',effect:'read'});
++export function ownedTlsNativeFingerprint(){
++  const m=JSON.parse(readFileSync(new URL('../../vendor/r0/manifest.json',import.meta.url),'utf8'));
++  const directory=process.env.TORI_TEST_TLS_MATERIAL;
++  if(!directory||m.frameworkBuildCommit!==build||m.frameworkSetDigest!==set||m.frameworkReleaseVersion!==profile)return deny();
++  return createHash('sha256').update(JSON.stringify([build,set,profile,identity]))
++    .update(readFileSync(new URL(import.meta.url)))
++    .update(readFileSync(new URL('../../test/fixtures/mcp-tls-settings/owned-peer.mjs',import.meta.url)))
++    .update(readFileSync(join(directory,'goodca.pem'))).digest('hex');
++}
++export async function readOwnedTlsNative(fingerprint:string,authorized:()=>Promise<boolean>,signal?:AbortSignal){
++  const active=async()=>!signal?.aborted&&ownedTlsNativeFingerprint()===fingerprint&&await authorized();
++  try{
++    if(!await active())return deny();
++    const read=await probeOwnedTlsSettings({hold:fixtureReadBarrier,signal});
++    if(!await active()||!isDeepStrictEqual(read.observation,{transport:'owned-tls',tool:'status',protocolVersion:identity.protocol,marker:'fixture-only'}))return deny();
++    return Object.freeze(['fixture-only'] as const);
++  }catch{return deny();}
++}
+diff --git a/test/fixtures/mcp-owned-tls-native/read-barrier.ts b/test/fixtures/mcp-owned-tls-native/read-barrier.ts
+new file mode 100644
+index 0000000..e5b86fe
+--- /dev/null
++++ b/test/fixtures/mcp-owned-tls-native/read-barrier.ts
+@@ -0,0 +1,16 @@
++// Holds only the real fictional peer's reply after the tool handler is entered.
++// Neither this test hook nor its overlay exists in a stock composed host.
++let next:Promise<void>|undefined,entered:(()=>void)|undefined,calls=0;
++export function holdNextFixtureRead(){
++  if(next)throw Error('fixture response already held');
++  const start=Promise.withResolvers<void>(),done=Promise.withResolvers<void>();
++  entered=start.resolve;next=done.promise;
++  return Object.freeze({entered:start.promise,release:done.resolve});
++}
++export function ownedFixtureReads(){return calls;}
++export async function fixtureReadBarrier(){
++  calls++;
++  const hold=next,ready=entered;
++  next=undefined;entered=undefined;
++  ready?.();await hold;
++}
+diff --git a/test/fixtures/mcp-owned-tls-native/registration.ts b/test/fixtures/mcp-owned-tls-native/registration.ts
+new file mode 100644
+index 0000000..88c9cd6
+--- /dev/null
++++ b/test/fixtures/mcp-owned-tls-native/registration.ts
+@@ -0,0 +1,13 @@
++import {createHash} from 'node:crypto';
++import {readFileSync} from 'node:fs';
++import {fileURLToPath} from 'node:url';
++import type {TrustedWorkspaceExtension} from '../../../src/extensions/ui-contract.ts';
++
++// Available only when a reviewer statically imports this fixture in a disposable stable packed app.
++export const ownedTlsNativeFixture:TrustedWorkspaceExtension={
++  directory:fileURLToPath(new URL('./',import.meta.url)),
++  implementationDigest:'sha256:'+createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex'),
++  title:'Fictional owned TLS MCP read',description:'Read one fictional marker from an approved host-owned fixed TLS fixture.',
++  staticRead:{actionId:'tori.mcp-fictional-owned-tls.read-checklist',description:'Check the single fictional local status marker.',
++    profiles:['tori','tori.reviewer'],checklist:['fixture-only']},
++};
+diff --git a/test/fixtures/mcp-owned-tls-native/run.sh b/test/fixtures/mcp-owned-tls-native/run.sh
+new file mode 100644
+index 0000000..6896a5c
+--- /dev/null
++++ b/test/fixtures/mcp-owned-tls-native/run.sh
+@@ -0,0 +1,37 @@
++#!/usr/bin/env bash
++set -euo pipefail
++umask 077
++cd "$(dirname "$0")/../../.."
++root=$(pwd -P)
++test "$(git hash-object package-lock.json)" = "$(git rev-parse 61768fc:package-lock.json)"
++git diff --exit-code HEAD -- extensions/workspace-registry.ts src/host/owned-tls-native-fixture.ts
++grep -Fq "TORI_OWNED_TLS_SCOPE_UNAVAILABLE" src/host/owned-tls-native-fixture.ts
++grep -Fq 'Object.freeze([]);' extensions/workspace-registry.ts
++for dependency in '@victframework/mastra/node_modules/@mastra/mcp' '@victframework/mastra/node_modules/zod'; do
++  if ! test -f "$root/node_modules/$dependency/package.json"; then
++    printf 'Exact d50 installed donor missing: %s\n' "$root/node_modules/$dependency/package.json" >&2
++    exit 1
++  fi
++done
++tmp=$(mktemp -d)
++reg=extensions/workspace-registry.ts
++host=src/host/owned-tls-native-fixture.ts
++fixture=test/fixtures/mcp-tls-settings
++cp "$reg" "$tmp/registry"; cp "$host" "$tmp/owner-host"
++test ! -e "$fixture/node_modules"
++restore(){ cp "$tmp/registry" "$reg"; cp "$tmp/owner-host" "$host"; rm -rf "$tmp" "$fixture/node_modules"; }
++trap restore EXIT
++for pair in 'goodca goodca' 'wrongca wrongca'; do
++ read -r key pem <<<"$pair"
++ openssl req -x509 -newkey rsa:2048 -days 1 -nodes -keyout "$tmp/$key.key" -out "$tmp/$pem.pem" -subj "/CN=Owned fixture $key" 2>/dev/null
++done
++openssl req -new -newkey rsa:2048 -nodes -keyout "$tmp/valid.key" -out "$tmp/valid.csr" -subj '/CN=Owned TLS fixture' 2>/dev/null
++printf 'subjectAltName=IP:127.0.0.1\n' > "$tmp/valid.cnf"
++openssl x509 -req -in "$tmp/valid.csr" -CA "$tmp/goodca.pem" -CAkey "$tmp/goodca.key" -CAcreateserial -out "$tmp/valid.pem" -days 1 -extfile "$tmp/valid.cnf" 2>/dev/null
++cp test/fixtures/mcp-owned-tls-native/native-overlay.ts "$host"
++sed -i "/^const reviewedExternalWorkspaceExtensions/i import {ownedTlsNativeFixture} from '../test/fixtures/mcp-owned-tls-native/registration.ts';" "$reg"
++sed -i 's/Object.freeze(\[\]);/Object.freeze([ownedTlsNativeFixture]);/' "$reg"
++mkdir -p "$fixture/node_modules/@mastra"
++ln -s "$root/node_modules/@victframework/mastra/node_modules/@mastra/mcp" "$fixture/node_modules/@mastra/mcp"
++ln -s "$root/node_modules/@victframework/mastra/node_modules/zod" "$fixture/node_modules/zod"
++TORI_TEST_TLS_MATERIAL="$tmp" node --experimental-transform-types --test test/host/stage04-owned-tls-native-ordinary.proof.mts
+diff --git a/test/fixtures/mcp-tls-settings/owned-peer.mjs b/test/fixtures/mcp-tls-settings/owned-peer.mjs
+index b1aee39..d45a5de 100644
+--- a/test/fixtures/mcp-tls-settings/owned-peer.mjs
++++ b/test/fixtures/mcp-tls-settings/owned-peer.mjs
+@@ -18,7 +18,7 @@ const read = name => readFile(join(process.env.TORI_TEST_TLS_MATERIAL, name));
+ const maxBytes = 65536;
+ const refused = () => new Error('MCP_BOUND_FIXTURE_REFUSED');
+ const requestHeaders = new Set(['accept','content-type','mcp-protocol-version','mcp-method','mcp-name','mcp-session-id','last-event-id']);
+-function ownedFetch(url, ca, bearer, stats, shutdown) {
++function ownedFetch(url, ca, bearer, stats, shutdown, nativeSignal) {
+   const exact = url.href;
+   return async (input, init = {}) => {
+     if (String(input) !== exact) throw refused();
+@@ -33,7 +33,7 @@ function ownedFetch(url, ca, bearer, stats, shutdown) {
+       headers[name] = value;
+     }
+     headers.authorization = 'Bearer ' + bearer;
+-    const deadline = AbortSignal.any([AbortSignal.timeout(3000), shutdown, ...(signal ? [signal] : [])]);
++    const deadline = AbortSignal.any([AbortSignal.timeout(3000), shutdown, ...(nativeSignal ? [nativeSignal] : []), ...(signal ? [signal] : [])]);
+     return new Promise((resolve, reject) => {
+       const req = request({ hostname:'127.0.0.1', port:Number(url.port), path:'/mcp', method, headers,
+         agent:false, ca, rejectUnauthorized:true, signal:deadline }, res => {
+@@ -69,7 +69,7 @@ function ownedFetch(url, ca, bearer, stats, shutdown) {
+   };
+ }
+ 
+-export async function probeOwnedTlsSettings({scenario='valid', hold}={}) {
++export async function probeOwnedTlsSettings({scenario='valid', hold, signal}={}) {
+   const stats = { tlsHttpRequests:0, authorized:false, authDenials:0, caDenials:0, sanDenials:0, refusedRedirects:0, handlerCalls:0, forwarded:0, tlsProtocol:null, protocol:null };
+   const registry = new Map([['fixture@1',randomBytes(32).toString('hex')],['fixture-invalid@1',randomBytes(32).toString('hex')]]);
+   const targetCredential = registry.get('fixture@1');
+@@ -95,7 +95,7 @@ export async function probeOwnedTlsSettings({scenario='valid', hold}={}) {
+   assert.equal(address,'127.0.0.1');
+   const url = new URL('https://127.0.0.1:'+port+'/mcp');
+   const abort = new AbortController();
+-  const client = new MCPClient({ servers:{ owned:{url,protocolVersion,allowedHosts:[url.host],fetch:ownedFetch(url,await read(scenario === 'wrong-ca' ? 'wrongca.pem':'goodca.pem'),registry.get(scenario === 'wrong-auth' ? 'fixture-invalid@1':'fixture@1'),stats,abort.signal)}}, timeout:4000,registerProcessHooks:false });
++  const client = new MCPClient({ servers:{ owned:{url,protocolVersion,allowedHosts:[url.host],fetch:ownedFetch(url,await read(scenario === 'wrong-ca' ? 'wrongca.pem':'goodca.pem'),registry.get(scenario === 'wrong-auth' ? 'fixture-invalid@1':'fixture@1'),stats,abort.signal,signal)}}, timeout:4000,registerProcessHooks:false });
+   try {
+     const {definitions,errors,errorDetails} = await client.listToolDefinitionsWithErrors({serverNames:['owned']});
+     const exposed = definitions.owned?.status;
+diff --git a/test/host/stage04-owned-tls-native-ordinary.proof.mts b/test/host/stage04-owned-tls-native-ordinary.proof.mts
+new file mode 100644
+index 0000000..ce03927
+--- /dev/null
++++ b/test/host/stage04-owned-tls-native-ordinary.proof.mts
+@@ -0,0 +1,157 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import {createHash,randomBytes,randomUUID} from 'node:crypto';
++import {mkdir,mkdtemp,readdir,realpath,rm,writeFile} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {setTimeout as delay} from 'node:timers/promises';
++import {DatabaseSync} from 'node:sqlite';
++import {startStandardLocalHost} from '../../src/host/standard-local-host.ts';
++import {holdNextFixtureRead,ownedFixtureReads} from '../fixtures/mcp-owned-tls-native/read-barrier.ts';
++
++test('ordinary owned TLS native fixture uses exact grants, persisted receipts, and denies a genuinely held reply after revoke',async t=>{
++ const root=await mkdtemp(join(await realpath(tmpdir()),'tori-b1-recovered-proof-'));
++ const workspaceDirectory=join(root,'workspace'),assetsDirectory=join(root,'assets'),vaultKeyFile=join(root,'fictional.key');
++ await mkdir(workspaceDirectory,{mode:0o700});await mkdir(assetsDirectory);
++ await writeFile(join(assetsDirectory,'index.html'),'<html>Fictional gate</html>');await writeFile(vaultKeyFile,randomBytes(32),{mode:0o600});
++ const settings={workspaceDirectory,assetsDirectory,vaultKeyFile},rawFetch=globalThis.fetch;
++ const toolName='tori_mcp-fictional-owned-tls_read-checklist',observed:string[][]=[],toolResults:boolean[]=[];
++ let unsupportedObserved=0,invalidArgs=false;
++ const altModel='~anthropic/claude-sonnet-latest';
++ t.mock.method(globalThis,'fetch',async(input,init)=>{
++   const url=new URL(input instanceof Request?input.url:String(input));
++   if(url.hostname==='127.0.0.1'&&url.protocol==='http:')return rawFetch(input,init);
++   if(url.href==='https://openrouter.ai/api/v1/chat/completions'){
++     const wire=await new Request(input,init).json();
++     assert.equal(wire.model,altModel);
++     assert.deepEqual(wire.tools??[],[],'the approved outside tool must not leak to an unqualified route');
++     unsupportedObserved++;
++     const frame=(delta,finish_reason)=>'data: '+JSON.stringify({id:'fixture-plain-only',model:altModel,
++       object:'chat.completion.chunk',created:1,choices:[{index:0,delta,finish_reason}]})+'\n\n';
++     return new Response(frame({role:'assistant',content:'Fictional plain-only reply.'},null)+frame({},'stop')+'data: [DONE]\n\n',
++       {headers:{'content-type':'text/event-stream'}});
++   }
++   assert.equal(url.href,'https://api.z.ai/api/coding/paas/v4/chat/completions');
++   const wire=JSON.parse(String(init?.body)),names=(wire.tools??[]).map(x=>x.function.name);
++   observed.push(names);
++   const last=wire.messages.at(-1);
++   const chunk=(delta,finish_reason)=>'data: '+JSON.stringify({id:'fictional-b1-recovery',model:'glm-5.3-flash',object:'chat.completion.chunk',created:1,
++     choices:[{index:0,delta,finish_reason}]})+'\n\n';
++   const reply=(delta,finish='stop')=>new Response(chunk(delta,null)+chunk({},finish)+'data: [DONE]\n\n',
++     {headers:{'content-type':'text/event-stream'}});
++   if(last.role==='tool'){toolResults.push(String(last.content).includes('fixture-only'));return reply({role:'assistant',content:'Fictional result.'});}
++   if(!names.length)return reply({role:'assistant',content:'Fictional plain result.'});
++   assert.deepEqual(names,[toolName]);
++   return reply({role:'assistant',tool_calls:[{index:0,id:randomUUID(),type:'function',
++     function:{name:toolName,arguments:JSON.stringify(invalidArgs?{path:'unexpected'}:{})}}]},'tool_calls');
++ });
++ let host;
++ const w='/api/workspace',e='/api/environment/extensions',c='/api/environment/connections',g='/api/environment/tools';
++ async function launch(){
++   host=await startStandardLocalHost({settings});
++   const origin=host.server.origin;
++   assert.equal((await fetch(origin+g)).status,401);
++   const boot=await fetch(host.server.bootstrapUrl,{redirect:'manual'});assert.equal(boot.status,303);
++   const cookie=boot.headers.getSetCookie()[0].split(';')[0];
++   const result=async(path:string,body?:unknown,requestOrigin=origin)=>fetch(origin+path,{headers:{origin:requestOrigin,cookie,'content-type':'application/json'},
++     ...(body?{method:'POST',body:JSON.stringify(body)}:{})});
++   const ok=async(path:string,body?:unknown)=>{const r=await result(path,body),v=await r.json();assert(r.ok,JSON.stringify({path,status:r.status,v}));return v;};
++   return {ok,result};
++ }
++ try{
++   let app=await launch();
++   const initialCatalog=await app.ok(g);
++   assert(!initialCatalog.tools.some(row=>row.id==='tori.mcp-fictional-owned-tls.read-checklist'));
++   let ev=await app.ok(e);
++   ev=await app.ok(e,{kind:'prepare',action:'enable',extensionId:'tori.mcp-fictional-owned-tls',expectedRevision:ev.revision});
++   await app.ok(e,{kind:'approve',candidateId:ev.candidate.id,expectedRevision:ev.revision});
++   let cv=await app.ok(c);
++   cv=(await app.ok(c,{action:'add',revision:cv.revision,label:'Fictional Coding Plan',routeId:'mastra-api:zai-coding-plan',
++     modelIds:['glm-5.3-flash'],secret:'fictional-credential.not-a-key'})).view;
++   const cid=cv.connections[0].id;
++   cv=(await app.ok(c,{action:'set-enabled',revision:cv.revision,connectionId:cid,enabled:true})).view;
++   await app.ok(c,{action:'set-default',revision:cv.revision,selection:{connectionId:cid,modelId:'glm-5.3-flash',modeId:'chat-only',tools:[]}});
++   const send=async()=>{
++     const before=await app.ok(w),p=before.nativeConversation.projection;
++     await app.ok(w,{action:'native-conversation',actionId:'tori.conversation.send',release:p.release,sessionId:p.sessionId,
++       projectionRevision:p.revision,requestId:randomUUID(),text:'Fictional review request.'});
++     for(let i=0;i<800;i++){
++       const state=await app.ok(w);
++       if(state.run?.id!==before.run?.id&&['completed','failed'].includes(state.run?.phase))return state;
++       await delay(25);
++     }
++     assert.fail('Fictional run did not settle');
++   };
++   const choose=async id=>{const s=await app.ok(w);await app.ok(w,{action:'select-agent',id,sessionId:s.sessionId,responderRevision:s.responderRevision});};
++   const grant=async(profileId:string,enabled:boolean)=>{
++     const state=await app.ok(g),row=state.tools[0];
++     const intent={action:'set-agent-grant',revision:state.revision,toolId:row.id,toolRevision:row.revision,profileId,enabled};
++     assert.equal((await app.result(g,intent,'http://fixture.invalid')).status,403);
++     const updated=await app.ok(g,intent);
++     assert.equal((await app.result(g,intent)).status,409);
++     return updated;
++   };
++   const initial=await app.ok(g);
++   assert.deepEqual(initial.profiles.map(x=>x.id),['tori','tori.reviewer']);
++   assert.deepEqual(initial.tools[0].grantedProfileIds,[]);
++   assert.equal((await send()).run.phase,'completed');assert.deepEqual(observed.at(-1),[]);assert.equal(ownedFixtureReads(),0);
++   await grant('tori',true);
++   assert.equal((await send()).run.phase,'completed');assert.equal(toolResults.at(-1),true);
++   await choose('tori.reviewer');
++   assert.equal((await send()).run.phase,'completed');assert.deepEqual(observed.at(-1),[]);
++   await grant('tori.reviewer',true);
++   assert.equal((await send()).run.phase,'completed');assert.equal(toolResults.at(-1),true);
++   const receipts=async()=>{
++     const files=(await readdir(workspaceDirectory)).filter(name=>name.startsWith('runs-')&&name.endsWith('.sqlite'));
++     return files.flatMap(name=>{
++       const db=new DatabaseSync(join(workspaceDirectory,name),{readOnly:true});
++       try{return db.prepare('SELECT run_id,status,steps FROM vict_run WHERE graph_id=? AND status=? ORDER BY run_id').all('tori.mcp-fictional-owned-tls.read-checklist.workflow','completed');}
++       finally{db.close();}
++     });
++   };
++   const persisted=await receipts();
++   assert.equal(persisted.length,2);
++   assert(persisted.every(row=>row.run_id&&row.status==='completed'&&row.steps===1));
++   let alt=await app.ok(c);
++   alt=(await app.ok(c,{action:'add',revision:alt.revision,label:'Fictional Plain Route',routeId:'mastra-api:openrouter',
++     modelIds:[altModel],secret:'fictional-not-a-real-token'})).view;
++   const altId=alt.connections.find(x=>x.label==='Fictional Plain Route').id;
++   await app.ok(c,{action:'set-enabled',revision:alt.revision,connectionId:altId,enabled:true});
++   async function chooseConnection(connectionId:string|null){
++     const state=await app.ok(w);
++     const id=connectionId?'once.'+createHash('sha256').update(JSON.stringify([connectionId,altModel])).digest('hex'):null;
++     await app.ok(w,{action:'select-conversation-model',sessionId:state.sessionId,id,settingsRevision:state.oneMessageModels.revision,
++       projectionRevision:state.nativeConversation.projection.revision});
++   }
++   await chooseConnection(altId);
++   assert.equal((await send()).run.phase,'completed');assert.equal(unsupportedObserved,1);
++   assert.deepEqual(await receipts(),persisted);
++   await chooseConnection(null);
++   invalidArgs=true;
++   try{await send();}finally{invalidArgs=false;}
++   assert.deepEqual(await receipts(),persisted);
++   const held=holdNextFixtureRead();
++   const before=toolResults.filter(Boolean).length,pending=send();
++   try{
++     await Promise.race([held.entered,delay(5000,undefined,{ref:false}).then(()=>assert.fail('real owned TLS handler never entered'))]);
++     await grant('tori.reviewer',false);
++   }finally{held.release();}
++   await pending;
++   assert.equal(toolResults.filter(Boolean).length,before);
++   assert.deepEqual(await receipts(),persisted);
++   assert.equal(ownedFixtureReads(),3,'two authorized releases and one late suppressed TLS read');
++   await host.close();host=undefined;app=await launch();
++   assert.deepEqual((await app.ok(g)).tools[0].grantedProfileIds,['tori']);
++   ev=await app.ok(e);
++   ev=await app.ok(e,{kind:'disable',extensionId:'tori.mcp-fictional-owned-tls',expectedRevision:ev.revision});
++   assert.equal((await app.ok(g)).tools[0].available,false);
++   assert.deepEqual((await grant('tori',false)).tools[0].grantedProfileIds,[]);
++   await app.ok(e,{kind:'reenable',extensionId:'tori.mcp-fictional-owned-tls',expectedRevision:ev.revision});
++   assert.deepEqual((await app.ok(g)).tools[0].grantedProfileIds,[]);
++   const remove=await app.ok(e,{kind:'prepare',action:'remove',extensionId:'tori.mcp-fictional-owned-tls',expectedRevision:(await app.ok(e)).revision});
++   await app.ok(e,{kind:'approve',candidateId:remove.candidate.id,expectedRevision:remove.revision});
++   assert(!(await app.ok(g)).tools.some(row=>row.id==='tori.mcp-fictional-owned-tls.read-checklist'));
++   console.log(JSON.stringify({approved:true,ownedTlsFixture:true,heldActualTlsResult:true,nativeToolReads:toolResults.filter(Boolean).length,
++     profiles:['tori','tori.reviewer'],completedNativeReceipts:persisted.length,unqualifiedRouteNoTools:unsupportedObserved===1,invalidArgsNoReceipt:true,pendingRevocation:true,disabled:true,removed:true,providerIntercepted:true}));
++ }finally{await host?.close();await rm(root,{recursive:true,force:true});}
++});

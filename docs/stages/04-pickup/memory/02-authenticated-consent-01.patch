@@ -1,0 +1,387 @@
+diff --git a/src/settings/local-memory-authority-v2.ts b/src/settings/local-memory-authority-v2.ts
+index 0470e9e..67ac8de 100644
+--- a/src/settings/local-memory-authority-v2.ts
++++ b/src/settings/local-memory-authority-v2.ts
+@@ -1,7 +1,7 @@
+ // Internal only. Called exclusively on the existing owner settings SQLite
+ // connection by a separately authorized host. No HTTP/settings composition,
+ // provider adapter, native writer, automatic activation or schema migration.
+-import {randomUUID} from 'node:crypto';
++import {createHash,randomUUID} from 'node:crypto';
+ import type {DatabaseSync} from 'node:sqlite';
+ 
+ const scopeKeys=['ownerId','workspaceId','agentId','branchId','resourceId','sourceId','sourceRevision'] as const;
+@@ -15,6 +15,21 @@ type Purpose='observe'|'reflect'|'recall';
+ const purposes=new Set<Purpose>(['observe','reflect','recall']);
+ type MutationKind='source'|'authority'|'revoke'|'erase';
+ type Readback=Readonly<{epoch:number;settingsRevision:number}>;
++type OwnerReviewContext=Readonly<{
++  ownerId:string;workspaceId:string;hostInstanceId:string;
++  ownerSessionId:string;logicalConversationId:string;selectedPhysicalBranchId:string;
++  selectedAgentId:string;responderRevision:string;releaseVersion:string;releaseOccurrence:string;
++}>;
++type TrustedOwnerReview=Readonly<{
++  /** Synchronous authenticated live selection/readback, scoped by the trusted
++   * host and its current browser session. Never build from HTTP body fields. */
++  current():OwnerReviewContext|undefined;
++  now?:()=>number;
++}>;
++const reviewKeys=['ownerId','workspaceId','hostInstanceId','ownerSessionId','logicalConversationId',
++  'selectedPhysicalBranchId','selectedAgentId','responderRevision','releaseVersion','releaseOccurrence'] as const;
++const reviewTtlMs=5*60*1000;
++const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value),'utf8').digest('hex');
+ declare const capBrand:unique symbol;
+ type Permit=Readonly<{[capBrand]:'permit'}>;
+ type Change=Readonly<{[capBrand]:'change'}>;
+@@ -45,17 +60,21 @@ function snapshot(p: Pins,ownerId:string,workspaceId:string){
+  * from a process interruption keeps the workspace blocked; there is no reset
+  * or retry method. Caller owns all product mutator/owner authentication gates.
+  */
+-export function prepareLocalMemoryAuthorityV2(db:DatabaseSync,ownerId:string,workspaceId:string){
++export function prepareLocalMemoryAuthorityV2(db:DatabaseSync,ownerId:string,workspaceId:string, review?:TrustedOwnerReview){
+   if(!token(ownerId)||!token(workspaceId)||db.isTransaction)throw deny();
+   // V1 was a dormant qualification only. It is not a source/consent migration.
+   const legacy=db.prepare(`SELECT 1 FROM sqlite_schema WHERE name COLLATE NOCASE IN(
+     'tori_local_memory_generation','tori_local_memory_operations') LIMIT 1`);
+   if(legacy.get())throw deny();
++  const installed=db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='tori_local_memory_authority_v2'").get();
++  if(installed&&!db.prepare("PRAGMA table_info('tori_local_memory_authority_v2')").all()
++    .some(column=>column.name==='review_context'))throw deny();
+   db.exec(`
+     CREATE TABLE IF NOT EXISTS tori_local_memory_authority_v2(
+       workspace_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
+-      epoch INTEGER NOT NULL CHECK(epoch > 0), settings_revision INTEGER, pins TEXT, consent_revision TEXT,
+-      CHECK((settings_revision IS NULL)=(pins IS NULL))
++      epoch INTEGER NOT NULL CHECK(epoch > 0), settings_revision INTEGER, pins TEXT, consent_revision TEXT, review_context TEXT,
++      CHECK((settings_revision IS NULL)=(pins IS NULL)),
++      CHECK((pins IS NULL)=(review_context IS NULL))
+     );
+     CREATE TABLE IF NOT EXISTS tori_local_memory_mutations_v2(
+       workspace_id TEXT NOT NULL, ticket_id TEXT NOT NULL,
+@@ -68,6 +87,15 @@ export function prepareLocalMemoryAuthorityV2(db:DatabaseSync,ownerId:string,wor
+     CREATE TABLE IF NOT EXISTS tori_local_memory_erased_sources_v2(
+       workspace_id TEXT NOT NULL, source_key TEXT NOT NULL, PRIMARY KEY(workspace_id,source_key)
+     );
++    CREATE TABLE IF NOT EXISTS tori_local_memory_reviews_v2(
++      workspace_id TEXT PRIMARY KEY, challenge_digest TEXT NOT NULL,
++      binding_digest TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
++    );
++    CREATE TABLE IF NOT EXISTS tori_local_memory_consent_receipts_v2(
++      workspace_id TEXT NOT NULL, challenge_digest TEXT NOT NULL, binding_digest TEXT NOT NULL,
++      epoch INTEGER NOT NULL, consent_revision TEXT NOT NULL, decided_at INTEGER NOT NULL,
++      PRIMARY KEY(workspace_id,challenge_digest)
++    );
+     CREATE TABLE IF NOT EXISTS tori_local_memory_receipts_v2(
+       workspace_id TEXT NOT NULL, operation_id TEXT NOT NULL,
+       epoch INTEGER NOT NULL CHECK(epoch > 0), purpose TEXT NOT NULL, source_key TEXT NOT NULL,
+@@ -76,19 +104,25 @@ export function prepareLocalMemoryAuthorityV2(db:DatabaseSync,ownerId:string,wor
+     );
+   `);
+   const q=(sql:string)=>db.prepare(sql);
+-  const head=q('SELECT owner_id,epoch,pins,settings_revision,consent_revision FROM tori_local_memory_authority_v2 WHERE workspace_id=?');
++  const head=q('SELECT owner_id,epoch,pins,settings_revision,consent_revision,review_context FROM tori_local_memory_authority_v2 WHERE workspace_id=?');
+   const settings=q('SELECT revision FROM tori_owner_settings WHERE workspace_id=?');
+   const pending=q('SELECT 1 FROM tori_local_memory_mutations_v2 WHERE workspace_id=? LIMIT 1');
+   const advance=q(`INSERT INTO tori_local_memory_authority_v2(workspace_id,owner_id,epoch) VALUES(?,?,?)
+-    ON CONFLICT(workspace_id) DO UPDATE SET epoch=excluded.epoch,settings_revision=NULL,pins=NULL
++    ON CONFLICT(workspace_id) DO UPDATE SET epoch=excluded.epoch,settings_revision=NULL,pins=NULL,review_context=NULL
+     WHERE owner_id=excluded.owner_id`);
+   const start=q('INSERT INTO tori_local_memory_mutations_v2(workspace_id,ticket_id,epoch,kind) VALUES(?,?,?,?)');
+   const settle=q('DELETE FROM tori_local_memory_mutations_v2 WHERE workspace_id=? AND ticket_id=? AND epoch=? AND kind=?');
+-  const grant=q('UPDATE tori_local_memory_authority_v2 SET settings_revision=?,pins=?,consent_revision=? WHERE workspace_id=? AND owner_id=? AND epoch=? AND pins IS NULL');
++  const grant=q('UPDATE tori_local_memory_authority_v2 SET settings_revision=?,pins=?,consent_revision=?,review_context=? WHERE workspace_id=? AND owner_id=? AND epoch=? AND pins IS NULL');
+   const retire=q('INSERT INTO tori_local_memory_retired_consents_v2 VALUES(?,?) ON CONFLICT DO NOTHING');
+   const retired=q('SELECT 1 FROM tori_local_memory_retired_consents_v2 WHERE workspace_id=? AND consent_revision=?');
+   const erase=q('INSERT INTO tori_local_memory_erased_sources_v2 VALUES(?,?) ON CONFLICT DO NOTHING');
+   const erasedSource=q('SELECT 1 FROM tori_local_memory_erased_sources_v2 WHERE workspace_id=? AND source_key=?');
++  const writeReview=q(`INSERT INTO tori_local_memory_reviews_v2 VALUES(?,?,?,?,?)
++    ON CONFLICT(workspace_id) DO UPDATE SET challenge_digest=excluded.challenge_digest,
++    binding_digest=excluded.binding_digest,issued_at=excluded.issued_at,expires_at=excluded.expires_at`);
++  const readReview=q('SELECT binding_digest,issued_at,expires_at FROM tori_local_memory_reviews_v2 WHERE workspace_id=? AND challenge_digest=?');
++  const consumeReview=q('DELETE FROM tori_local_memory_reviews_v2 WHERE workspace_id=? AND challenge_digest=? AND binding_digest=?');
++  const stampConsent=q('INSERT INTO tori_local_memory_consent_receipts_v2 VALUES(?,?,?,?,?,?)');
+   const register=q('INSERT INTO tori_local_memory_receipts_v2(workspace_id,operation_id,epoch,purpose,source_key) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING');
+   const finish=q('UPDATE tori_local_memory_receipts_v2 SET payload=?,finished=1 WHERE workspace_id=? AND operation_id=? AND epoch=? AND finished=0');
+   const result=q('SELECT payload FROM tori_local_memory_receipts_v2 WHERE workspace_id=? AND operation_id=? AND epoch=? AND finished=1');
+@@ -112,7 +146,32 @@ export function prepareLocalMemoryAuthorityV2(db:DatabaseSync,ownerId:string,wor
+   function current(b:Binding){
+     const row=scopeHead();
+     return Boolean(row&&row.epoch===b.epoch&&row.settings_revision===b.settingsRevision&&row.pins===b.pins&&
+-      !pending.get(workspaceId)&&settings.get(workspaceId)?.revision===b.settingsRevision);
++      !pending.get(workspaceId)&&settings.get(workspaceId)?.revision===b.settingsRevision&&
++      typeof row.review_context==='string'&&row.review_context===context()?.digest);
++  }
++  function admissible(expected:Readback, encoded:ReturnType<typeof snapshot>){
++    const row=scopeHead();
++    if(!row||row.epoch!==expected.epoch||row.pins!==null||pending.get(workspaceId)||
++      settings.get(workspaceId)?.revision!==expected.settingsRevision||
++      retired.get(workspaceId,encoded.consentRevision)||erasedSource.get(workspaceId,encoded.source))return;
++    return row;
++  }
++  function context(){
++    const live=review?.current();
++    if(!live||!reviewKeys.every(k=>token(live[k]))||live.ownerId!==ownerId||live.workspaceId!==workspaceId)return;
++    return {live,digest:digest(['tori.automatic-memory-owner-context@1',...reviewKeys.map(k=>live[k])])};
++  }
++  function reviewBinding(expected:Readback,pins:Pins,encoded:ReturnType<typeof snapshot>){
++    if(!pos(expected?.epoch)||!pos(expected.settingsRevision))throw deny();
++    const current=context(), live=current?.live;
++    if(!live||live.selectedPhysicalBranchId!==pins.source.branchId||live.selectedAgentId!==pins.source.agentId)return;
++    return {binding:digest(['tori.automatic-memory-review@1',current.digest,
++      expected.epoch,expected.settingsRevision,encoded.pins]),contextDigest:current.digest};
++  }
++  function clock(){
++    const value=review?.now?review.now():Date.now();
++    if(!pos(value)||!pos(value+reviewTtlMs))throw deny();
++    return value;
+   }
+   function insertMutation(kind:MutationKind){
+     const row=scopeHead();
+@@ -152,19 +211,37 @@ export function prepareLocalMemoryAuthorityV2(db:DatabaseSync,ownerId:string,wor
+         return Object.freeze({epoch:row.epoch,settingsRevision});
+       });
+     },
+-    /** Trusted owner-side policy must prove fresh explicit scoped opt-in and
+-     * native readback. Never expose this function as a browser mutation. */
+-    acceptExplicitAfterReadback(expected:Readback,pins:Pins):boolean{
+-      if(!pos(expected?.epoch)||!pos(expected.settingsRevision))return false;
++    /** Review a pinned no-egress proposal. The returned challenge is the only
++     * untrusted input a future confirmation endpoint may echo. It is not consent. */
++    issueOwnerReview(expected:Readback,pins:Pins):Readonly<{challenge:string;expiresAt:number}>|undefined{
++      if(!review)return;
++      const encoded=snapshot(pins,ownerId,workspaceId);
++      return transaction(()=>{
++        const binding=reviewBinding(expected,pins,encoded);
++        if(!binding||!admissible(expected,encoded))return;
++        const now=clock(), challenge=randomUUID(), expiresAt=now+reviewTtlMs;
++        if(writeReview.run(workspaceId,digest(challenge),binding.binding,now,expiresAt).changes!==1)throw deny();
++        return Object.freeze({challenge,expiresAt});
++      });
++    },
++    /** The route must require an explicit owner decision and reconstruct pins,
++     * selection and immutable native source server-side before calling here.
++     * Consume the review, record the receipt and grant together or not at all. */
++    confirmOwnerReview(expected:Readback,pins:Pins,challenge:string,decision:'approve-local-memory'):boolean{
++      if(!review||decision!=='approve-local-memory'||typeof challenge!=='string'||!/^[0-9a-f-]{36}$/u.test(challenge))return false;
+       const encoded=snapshot(pins,ownerId,workspaceId);
+       return transaction(()=>{
+-        const row=scopeHead();
+-        if(!row||row.epoch!==expected.epoch||row.pins!==null||pending.get(workspaceId)||
+-          settings.get(workspaceId)?.revision!==expected.settingsRevision||
+-          retired.get(workspaceId,encoded.consentRevision)||erasedSource.get(workspaceId,encoded.source))return false;
++        const row=admissible(expected,encoded), binding=reviewBinding(expected,pins,encoded);
++        if(!row||!binding)return false;
++        const key=digest(challenge), candidate=readReview.get(workspaceId,key), now=clock();
++        if(!candidate||candidate.binding_digest!==binding.binding||!pos(candidate.issued_at)||!pos(candidate.expires_at)||
++          now<candidate.issued_at||now>=candidate.expires_at)return false;
++        if(consumeReview.run(workspaceId,key,binding.binding).changes!==1)throw deny();
+         if(typeof row.consent_revision==='string'&&row.consent_revision!==encoded.consentRevision)
+           retire.run(workspaceId,row.consent_revision);
+-        return grant.run(expected.settingsRevision,encoded.pins,encoded.consentRevision,workspaceId,ownerId,expected.epoch).changes===1;
++        if(grant.run(expected.settingsRevision,encoded.pins,encoded.consentRevision,binding.contextDigest,workspaceId,ownerId,expected.epoch).changes!==1||
++          stampConsent.run(workspaceId,key,binding.binding,expected.epoch,encoded.consentRevision,now).changes!==1)throw deny();
++        return true;
+       });
+     },
+     prepare(expected:Readback,pins:Pins,purpose:Purpose,operationId:string):Permit|undefined{
+diff --git a/test/host/local-memory-authority-v2.node.test.ts b/test/host/local-memory-authority-v2.node.test.ts
+index d190171..bbad4c7 100644
+--- a/test/host/local-memory-authority-v2.node.test.ts
++++ b/test/host/local-memory-authority-v2.node.test.ts
+@@ -18,6 +18,14 @@ const pins=Object.freeze({source,observer:Object.freeze(role('observer')),reflec
+ const revision2={...pins,source:{...source,sourceRevision:'revision-2'}};
+ const unavailable=/TORI_LOCAL_MEMORY_V2_UNAVAILABLE/;
+ type Authority=ReturnType<typeof prepareLocalMemoryAuthorityV2>;
++const ownerView={ownerId:owner,workspaceId:workspace,hostInstanceId:'host-1',ownerSessionId:'session-1',
++  logicalConversationId:'chat-1',selectedPhysicalBranchId:source.branchId,selectedAgentId:source.agentId,
++  responderRevision:'1',releaseVersion:'release-1',releaseOccurrence:'1'};
++function openAuthority(db:DatabaseSync){return prepareLocalMemoryAuthorityV2(db,owner,workspace,{current:()=>ownerView});}
++function accept(a:Authority,expected:Parameters<Authority['issueOwnerReview']>[0],selection:Parameters<Authority['issueOwnerReview']>[1]){
++  const issued=a.issueOwnerReview(expected,selection);
++  return !!issued&&a.confirmOwnerReview(expected,selection,issued.challenge,'approve-local-memory');
++}
+ function harness(){
+   const dir=mkdtempSync(join(tmpdir(),'tori-memory-v2-'));
+   const path=join(dir,'settings.sqlite');
+@@ -32,7 +40,7 @@ function start(a:Authority){
+   assert.ok(a.settleMutation(a.beginMutation('source')));
+   const readback=a.captureReadback();
+   assert.ok(readback);
+-  assert.equal(a.acceptExplicitAfterReadback(readback,pins),true);
++  assert.equal(accept(a,readback,pins),true);
+   return readback;
+ }
+ const getPayloads=(db:DatabaseSync)=>db.prepare('SELECT operation_id,payload FROM tori_local_memory_receipts_v2 ORDER BY operation_id')
+@@ -42,8 +50,8 @@ test('concurrent same-workspace mutation and revocation deny awaits, stale permi
+   const h=harness();
+   try{
+     await seed(h.a);
+-    const first=prepareLocalMemoryAuthorityV2(h.a,owner,workspace);
+-    const peer=prepareLocalMemoryAuthorityV2(h.b,owner,workspace);
++    const first=openAuthority(h.a);
++    const peer=openAuthority(h.b);
+     assert.equal(first.captureReadback(),undefined);
+     const view=start(first);
+     for (const wrong of [
+@@ -75,14 +83,14 @@ test('concurrent same-workspace mutation and revocation deny awaits, stale permi
+     assert.equal(peer.settleMutation(sourceChange),true);
+     const recovered=h.c();
+     try{
+-      const reopened=prepareLocalMemoryAuthorityV2(recovered,owner,workspace);
++      const reopened=openAuthority(recovered);
+       const next=reopened.captureReadback();
+       assert.ok(next&&next.epoch>view.epoch);
+-      assert.equal(reopened.acceptExplicitAfterReadback(next,pins),false,'revoked consent cannot be replayed even with current epoch');
+-      assert.equal(reopened.acceptExplicitAfterReadback(view,{...pins,consentRevision:'explicit-2'}),false);
++      assert.equal(accept(reopened,next,pins),false,'revoked consent cannot be replayed even with current epoch');
++      assert.equal(accept(reopened,view,{...pins,consentRevision:'explicit-2'}),false);
+       assert.equal(reopened.readPublished(view,pins,'race'),undefined);
+       const selected={...pins,consentRevision:'explicit-2'};
+-      assert.ok(reopened.acceptExplicitAfterReadback(next,selected));
++      assert.ok(accept(reopened,next,selected));
+       const duplicate=reopened.prepare(next,selected,'observe','race');
+       assert.ok(duplicate);
+       assert.equal(await reopened.runLocal(duplicate,async()=>assert.fail('operation replay dispatched')),undefined);
+@@ -95,7 +103,7 @@ test('published exact revision erased without tampering with other revision; int
+   const h=harness();
+   try{
+     await seed(h.a);
+-    const g=prepareLocalMemoryAuthorityV2(h.a,owner,workspace);
++    const g=openAuthority(h.a);
+     let view=start(g);
+     async function publish(selected:Parameters<Authority['prepare']>[1],id:string,summary:string){
+       const permit=g.prepare(view,selected,'reflect',id);
+@@ -111,7 +119,7 @@ test('published exact revision erased without tampering with other revision; int
+     const next=g.captureReadback();
+     assert.ok(next);
+     view=next;
+-    assert.ok(g.acceptExplicitAfterReadback(view,revision2));
++    assert.ok(accept(g,view,revision2));
+     await publish(revision2,'source-two','FICTIONAL_TWO');
+     const transient=g.prepare(view,revision2,'recall','recall-read');
+     assert.ok(transient);
+@@ -127,8 +135,8 @@ test('published exact revision erased without tampering with other revision; int
+     assert.ok(g.settleMutation(exact.ticket));
+     const after=g.captureReadback();
+     assert.ok(after);
+-    assert.equal(g.acceptExplicitAfterReadback(after,{...pins,consentRevision:'explicit-later'}),false,'erased exact source cannot be republished');
+-    assert.ok(g.acceptExplicitAfterReadback(after,revision2));
++    assert.equal(accept(g,after,{...pins,consentRevision:'explicit-later'}),false,'erased exact source cannot be republished');
++    assert.ok(accept(g,after,revision2));
+ 
+     const url=new URL('../../src/settings/local-memory-authority-v2.ts',import.meta.url).href;
+     const child=spawnSync(process.execPath,['--input-type=module','-e',`
+@@ -143,7 +151,7 @@ test('published exact revision erased without tampering with other revision; int
+     assert.equal(child.status,19,child.stderr);
+     const restarted=h.c();
+     try{
+-      const reopened=prepareLocalMemoryAuthorityV2(restarted,owner,workspace);
++      const reopened=openAuthority(restarted);
+       assert.equal(reopened.captureReadback(),undefined);
+       assert.equal(reopened.readPublished(after,revision2,'source-two'),undefined);
+       assert.equal(reopened.settleMutation(Object.create(null)),false);
+@@ -156,7 +164,7 @@ test('new persistent settings revision refuses outstanding publication after com
+   const h=harness();
+   try{
+     await seed(h.a);
+-    const state=prepareLocalMemoryAuthorityV2(h.a,owner,workspace);
++    const state=openAuthority(h.a);
+     const a=start(state);
+     const permit=state.prepare(a,pins,'reflect','pre-publish');
+     assert.ok(permit);
+@@ -172,8 +180,94 @@ test('legacy pilot storage is neither migrated nor changed by v2',()=>{
+   const h=harness();
+   try {
+     h.a.exec("CREATE TABLE tori_local_memory_generation(key TEXT); INSERT INTO tori_local_memory_generation VALUES('fictional-legacy')");
+-    assert.throws(()=>prepareLocalMemoryAuthorityV2(h.a,owner,workspace),unavailable);
++    assert.throws(()=>openAuthority(h.a),unavailable);
+     assert.equal(h.a.prepare('SELECT key FROM tori_local_memory_generation').get()?.key,'fictional-legacy');
+     assert.equal(h.a.prepare("SELECT 1 FROM sqlite_schema WHERE name='tori_local_memory_authority_v2'").get(),undefined);
+   }finally{h.close();}
+ });
++
++test('explicit owner review is one-use, expiring, exact-session/selection bound and committed atomically with grant',async()=>{
++  const h=harness();
++  try{
++    await seed(h.a);
++    const initial={...ownerView};
++    let witness:Record<keyof typeof ownerView,string>|undefined=initial;
++    let now=1000;
++    const a=prepareLocalMemoryAuthorityV2(h.a,owner,workspace,{current:()=>witness,now:()=>now});
++    assert.ok(a.settleMutation(a.beginMutation('source')));
++    const expected=a.captureReadback();
++    assert.ok(expected);
++    witness=undefined;
++    assert.equal(a.issueOwnerReview(expected,pins),undefined);
++    witness=initial;
++    const first=a.issueOwnerReview(expected,pins);
++    assert.ok(first);
++    const table=()=>h.b.prepare('SELECT workspace_id,epoch,consent_revision FROM tori_local_memory_consent_receipts_v2').all();
++    const approve=(challenge:string)=>a.confirmOwnerReview(expected,pins,challenge,'approve-local-memory');
++    assert.equal(a.prepare(expected,pins,'observe','no-consent'),undefined,'review is not opt-in');
++    for(const patch of [{ownerId:'foreign'},{workspaceId:'foreign'},{hostInstanceId:'other-host'},{ownerSessionId:'other-session'},
++      {logicalConversationId:'other-chat'},{selectedPhysicalBranchId:'other-branch'},{selectedAgentId:'other-agent'},
++      {responderRevision:'2'},{releaseVersion:'release-2'},{releaseOccurrence:'2'}]){
++      witness={...initial,...patch};
++      assert.equal(approve(first.challenge),false);
++      assert.deepEqual(table(),[]);
++    }
++    witness=initial;
++    assert.equal(a.confirmOwnerReview(expected,{...pins,observer:{...pins.observer,credentialRevision:'changed'}},first.challenge,'approve-local-memory'),false);
++    assert.equal(a.confirmOwnerReview(expected,{...pins,source:{...source,sourceRevision:'other-source'}},first.challenge,'approve-local-memory'),false);
++    const reopened=h.c();
++    try{
++      const another=prepareLocalMemoryAuthorityV2(reopened,owner,workspace,{current:()=>({...initial,hostInstanceId:'next-host'}),now:()=>now});
++      assert.equal(another.confirmOwnerReview(expected,pins,first.challenge,'approve-local-memory'),false);
++    }finally{reopened.close();}
++    now=first.expiresAt;
++    assert.equal(approve(first.challenge),false);
++    const second=a.issueOwnerReview(expected,pins);
++    assert.ok(second);
++    assert.equal(approve(first.challenge),false,'replacement review invalidates prior challenge');
++    // Attack/fault injection: durable audit insert fails. The SQLite transaction
++    // must roll back both challenge consumption and grant, not leave a ghost opt-in.
++    h.b.exec("CREATE TRIGGER synthetic_abort_consent BEFORE INSERT ON tori_local_memory_consent_receipts_v2 BEGIN SELECT RAISE(ABORT,'fixture'); END");
++    assert.throws(()=>approve(second.challenge));
++    assert.deepEqual(table(),[]);
++    assert.equal(a.prepare(expected,pins,'observe','rollback'),undefined);
++    h.b.exec('DROP TRIGGER synthetic_abort_consent');
++    assert.equal(approve(second.challenge),true);
++    assert.equal(approve(second.challenge),false);
++    assert.equal(table().length,1);
++    const active=a.prepare(expected,pins,'observe','consented');
++    assert.ok(active);
++    const stale=await a.runLocal(active,async()=>{
++      witness={...initial,ownerSessionId:'owner-signed-out'};
++      return 'WITHHELD_AFTER_SIGN_OUT';
++    });
++    assert.equal(stale,undefined);
++    assert.equal(a.prepare(expected,pins,'observe','signed-out'),undefined);
++    witness=initial;
++    const revoke=a.beginMutation('revoke');
++    assert.ok(a.settleMutation(revoke));
++    assert.equal(a.prepare(expected,pins,'observe','revoked'),undefined);
++    const after=a.captureReadback();
++    assert.ok(after);
++    assert.equal(a.issueOwnerReview(after,pins),undefined,'old consent cannot be reviewed again after revoke');
++  }finally{h.close();}
++});
++
++test('physical branch switching away and back cannot resurrect an already reviewed challenge',async()=>{
++  const h=harness();
++  try{
++    await seed(h.a);
++    const authority=openAuthority(h.a), second=openAuthority(h.b);
++    assert.ok(authority.settleMutation(authority.beginMutation('source')));
++    const original=authority.captureReadback();
++    assert.ok(original);
++    const challenge=authority.issueOwnerReview(original,pins);
++    assert.ok(challenge);
++    assert.ok(second.settleMutation(second.beginMutation('source')));
++    assert.ok(second.settleMutation(second.beginMutation('source')));
++    const after=authority.captureReadback();
++    assert.ok(after&&after.epoch>original.epoch);
++    assert.equal(authority.confirmOwnerReview(original,pins,challenge.challenge,'approve-local-memory'),false);
++    assert.equal(authority.confirmOwnerReview(after,pins,challenge.challenge,'approve-local-memory'),false);
++  }finally{h.close();}
++});

@@ -1,0 +1,19 @@
+{
+  "pins": {
+    "old": {
+      "head": "3834a9e4fcbbddf8735d827e45c17752a6b422a9",
+      "tree": "aec2cb34f8883ed9b5d10ed9a49d8f64cc99ad8c",
+      "lock": "22286e811da343f5309510204eb41c82a9b44ecfd0f32c49459795c2d839e557",
+      "framework": "d74957360bbae63a1b2586be11449060119b3003",
+      "release": "v1_e629c0cb751c4ef83a8657a685b50b641c0000cc9cead32d839ca864013909ae"
+    },
+    "target": {
+      "head": "61768fcb49afe139b66965b5b2a5948a5ce38960",
+      "tree": "01469fa386b065367f5728b25915d96d9779f8f1",
+      "lock": "2eda000f5c8ccdbb2730ccb57c2b9bee1cf32d6136c14c4ddc2bc9f8ab3a68fa",
+      "framework": "d50b737445154d596bd32263366839df4e14cbf8",
+      "refusal": "TORI_EXTENSION_SELECTION_UNVERIFIED"
+    }
+  },
+  "run": false
+}

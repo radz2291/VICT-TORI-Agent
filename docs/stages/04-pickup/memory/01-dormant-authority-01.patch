@@ -1,0 +1,421 @@
+diff --git a/src/settings/local-memory-authority-v2.ts b/src/settings/local-memory-authority-v2.ts
+new file mode 100644
+index 0000000..0470e9e
+--- /dev/null
++++ b/src/settings/local-memory-authority-v2.ts
+@@ -0,0 +1,230 @@
++// Internal only. Called exclusively on the existing owner settings SQLite
++// connection by a separately authorized host. No HTTP/settings composition,
++// provider adapter, native writer, automatic activation or schema migration.
++import {randomUUID} from 'node:crypto';
++import type {DatabaseSync} from 'node:sqlite';
++
++const scopeKeys=['ownerId','workspaceId','agentId','branchId','resourceId','sourceId','sourceRevision'] as const;
++type Scope=Readonly<Record<typeof scopeKeys[number],string>>;
++type Role='observer'|'reflector'|'embedding';
++const roleKeys=['connectionId','providerId','routeId','modelId','routeRevision','credentialRevision'] as const;
++type RolePin<R extends Role>=Readonly<Record<typeof roleKeys[number],string>&{role:R}>;
++type Pins=Readonly<{source:Scope;observer:RolePin<'observer'>;reflector:RolePin<'reflector'>;embedding:RolePin<'embedding'>;
++  consent:'explicit-owner-opt-in';consentRevision:string}>;
++type Purpose='observe'|'reflect'|'recall';
++const purposes=new Set<Purpose>(['observe','reflect','recall']);
++type MutationKind='source'|'authority'|'revoke'|'erase';
++type Readback=Readonly<{epoch:number;settingsRevision:number}>;
++declare const capBrand:unique symbol;
++type Permit=Readonly<{[capBrand]:'permit'}>;
++type Change=Readonly<{[capBrand]:'change'}>;
++type Candidate=Readonly<{[capBrand]:'candidate'}>;
++
++const deny=()=>Error('TORI_LOCAL_MEMORY_V2_UNAVAILABLE');
++const token=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u.test(v);
++const pos=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>0;
++const opaque=<T>()=>Object.freeze(Object.create(null)) as T;
++const text=(v:unknown):v is string=>typeof v==='string'&&!!v.trim()&&!v.includes('\0');
++const sourceKey=(s:Scope)=>JSON.stringify(scopeKeys.map(k=>s[k]));
++const roleTuple=<R extends Role>(want:R,p:RolePin<R>)=>{
++  if(p?.role!==want||!roleKeys.every(k=>token(p[k])))throw deny();
++  return [want,...roleKeys.map(k=>p[k])];
++};
++function snapshot(p: Pins,ownerId:string,workspaceId:string){
++  if(!p||p.consent!=='explicit-owner-opt-in'||!token(p.consentRevision)||
++    !scopeKeys.every(k=>token(p.source?.[k]))||
++    p.source.ownerId!==ownerId||p.source.workspaceId!==workspaceId)throw deny();
++  const source=sourceKey(p.source);
++  return {source,consentRevision:p.consentRevision,pins:JSON.stringify(['tori.local-memory-authority@2',source,p.consent,p.consentRevision,
++    roleTuple('observer',p.observer),roleTuple('reflector',p.reflector),roleTuple('embedding',p.embedding)])};
++}
++
++/**
++ * Durable authority and operation receipt only, default off. Pending changes
++ * can overlap, but none can silently re-enable a generation. Any pending row
++ * from a process interruption keeps the workspace blocked; there is no reset
++ * or retry method. Caller owns all product mutator/owner authentication gates.
++ */
++export function prepareLocalMemoryAuthorityV2(db:DatabaseSync,ownerId:string,workspaceId:string){
++  if(!token(ownerId)||!token(workspaceId)||db.isTransaction)throw deny();
++  // V1 was a dormant qualification only. It is not a source/consent migration.
++  const legacy=db.prepare(`SELECT 1 FROM sqlite_schema WHERE name COLLATE NOCASE IN(
++    'tori_local_memory_generation','tori_local_memory_operations') LIMIT 1`);
++  if(legacy.get())throw deny();
++  db.exec(`
++    CREATE TABLE IF NOT EXISTS tori_local_memory_authority_v2(
++      workspace_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
++      epoch INTEGER NOT NULL CHECK(epoch > 0), settings_revision INTEGER, pins TEXT, consent_revision TEXT,
++      CHECK((settings_revision IS NULL)=(pins IS NULL))
++    );
++    CREATE TABLE IF NOT EXISTS tori_local_memory_mutations_v2(
++      workspace_id TEXT NOT NULL, ticket_id TEXT NOT NULL,
++      epoch INTEGER NOT NULL CHECK(epoch > 0), kind TEXT NOT NULL,
++      PRIMARY KEY(workspace_id,ticket_id)
++    );
++    CREATE TABLE IF NOT EXISTS tori_local_memory_retired_consents_v2(
++      workspace_id TEXT NOT NULL, consent_revision TEXT NOT NULL, PRIMARY KEY(workspace_id,consent_revision)
++    );
++    CREATE TABLE IF NOT EXISTS tori_local_memory_erased_sources_v2(
++      workspace_id TEXT NOT NULL, source_key TEXT NOT NULL, PRIMARY KEY(workspace_id,source_key)
++    );
++    CREATE TABLE IF NOT EXISTS tori_local_memory_receipts_v2(
++      workspace_id TEXT NOT NULL, operation_id TEXT NOT NULL,
++      epoch INTEGER NOT NULL CHECK(epoch > 0), purpose TEXT NOT NULL, source_key TEXT NOT NULL,
++      payload TEXT, finished INTEGER NOT NULL DEFAULT 0 CHECK(finished IN(0,1)),
++      PRIMARY KEY(workspace_id,operation_id)
++    );
++  `);
++  const q=(sql:string)=>db.prepare(sql);
++  const head=q('SELECT owner_id,epoch,pins,settings_revision,consent_revision FROM tori_local_memory_authority_v2 WHERE workspace_id=?');
++  const settings=q('SELECT revision FROM tori_owner_settings WHERE workspace_id=?');
++  const pending=q('SELECT 1 FROM tori_local_memory_mutations_v2 WHERE workspace_id=? LIMIT 1');
++  const advance=q(`INSERT INTO tori_local_memory_authority_v2(workspace_id,owner_id,epoch) VALUES(?,?,?)
++    ON CONFLICT(workspace_id) DO UPDATE SET epoch=excluded.epoch,settings_revision=NULL,pins=NULL
++    WHERE owner_id=excluded.owner_id`);
++  const start=q('INSERT INTO tori_local_memory_mutations_v2(workspace_id,ticket_id,epoch,kind) VALUES(?,?,?,?)');
++  const settle=q('DELETE FROM tori_local_memory_mutations_v2 WHERE workspace_id=? AND ticket_id=? AND epoch=? AND kind=?');
++  const grant=q('UPDATE tori_local_memory_authority_v2 SET settings_revision=?,pins=?,consent_revision=? WHERE workspace_id=? AND owner_id=? AND epoch=? AND pins IS NULL');
++  const retire=q('INSERT INTO tori_local_memory_retired_consents_v2 VALUES(?,?) ON CONFLICT DO NOTHING');
++  const retired=q('SELECT 1 FROM tori_local_memory_retired_consents_v2 WHERE workspace_id=? AND consent_revision=?');
++  const erase=q('INSERT INTO tori_local_memory_erased_sources_v2 VALUES(?,?) ON CONFLICT DO NOTHING');
++  const erasedSource=q('SELECT 1 FROM tori_local_memory_erased_sources_v2 WHERE workspace_id=? AND source_key=?');
++  const register=q('INSERT INTO tori_local_memory_receipts_v2(workspace_id,operation_id,epoch,purpose,source_key) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING');
++  const finish=q('UPDATE tori_local_memory_receipts_v2 SET payload=?,finished=1 WHERE workspace_id=? AND operation_id=? AND epoch=? AND finished=0');
++  const result=q('SELECT payload FROM tori_local_memory_receipts_v2 WHERE workspace_id=? AND operation_id=? AND epoch=? AND finished=1');
++  const purge=q('UPDATE tori_local_memory_receipts_v2 SET payload=NULL WHERE workspace_id=? AND source_key=? AND payload IS NOT NULL');
++
++  type Binding=Readonly<Readback&{pins:string;source:string}>;
++  const leases=new WeakMap<Change,Readonly<{id:string;epoch:number;kind:MutationKind}>>();
++  const permits=new WeakMap<Permit,Readonly<{binding:Binding;id:string;purpose:Purpose}>>();
++  const candidates=new WeakMap<Candidate,Readonly<{binding:Binding;id:string;purpose:Purpose;summary:string}>>();
++  function transaction<T>(work:()=>T):T {
++    if(db.isTransaction)throw deny();
++    db.exec('BEGIN IMMEDIATE');
++    try { const value=work();db.exec('COMMIT');return value; }
++    catch(error){ if(db.isTransaction)db.exec('ROLLBACK');throw error; }
++  }
++  function scopeHead(){
++    const row=head.get(workspaceId);
++    if(row&&row.owner_id!==ownerId)throw deny();
++    return row;
++  }
++  function current(b:Binding){
++    const row=scopeHead();
++    return Boolean(row&&row.epoch===b.epoch&&row.settings_revision===b.settingsRevision&&row.pins===b.pins&&
++      !pending.get(workspaceId)&&settings.get(workspaceId)?.revision===b.settingsRevision);
++  }
++  function insertMutation(kind:MutationKind){
++    const row=scopeHead();
++    if((kind==='revoke'||kind==='authority')&&typeof row?.consent_revision==='string')
++      retire.run(workspaceId,row.consent_revision);
++    const epoch=(row?Number(row.epoch):0)+1;
++    if(!pos(epoch)||advance.run(workspaceId,ownerId,epoch).changes!==1)throw deny();
++    const id=randomUUID();
++    if(start.run(workspaceId,id,epoch,kind).changes!==1)throw deny();
++    const ticket=opaque<Change>();
++    leases.set(ticket,Object.freeze({id,epoch,kind}));
++    return ticket;
++  }
++
++  return Object.freeze({
++    beginMutation(kind:Exclude<MutationKind,'erase'>):Change{
++      if(kind!=='source'&&kind!=='authority'&&kind!=='revoke')throw deny();
++      // Revocation never waits for a compatible source mutation ticket to settle.
++      return transaction(()=>insertMutation(kind));
++    },
++    settleMutation(ticket:Change):boolean{
++      const scope=leases.get(ticket);
++      if(!scope)return false;
++      return transaction(()=>{
++        scopeHead();
++        if(settle.run(workspaceId,scope.id,scope.epoch,scope.kind).changes!==1)return false;
++        leases.delete(ticket);
++        return true;
++      });
++    },
++    /** Before any async authoritative readback, capture current epoch/settings.
++     * A later source/settings mutation invalidates the pair; it isn't consent. */
++    captureReadback():Readback|undefined{
++      return transaction(()=>{
++        const row=scopeHead(), settingsRevision=settings.get(workspaceId)?.revision;
++        if(!row||row.pins!==null||pending.get(workspaceId)||!pos(row.epoch)||!pos(settingsRevision))return;
++        return Object.freeze({epoch:row.epoch,settingsRevision});
++      });
++    },
++    /** Trusted owner-side policy must prove fresh explicit scoped opt-in and
++     * native readback. Never expose this function as a browser mutation. */
++    acceptExplicitAfterReadback(expected:Readback,pins:Pins):boolean{
++      if(!pos(expected?.epoch)||!pos(expected.settingsRevision))return false;
++      const encoded=snapshot(pins,ownerId,workspaceId);
++      return transaction(()=>{
++        const row=scopeHead();
++        if(!row||row.epoch!==expected.epoch||row.pins!==null||pending.get(workspaceId)||
++          settings.get(workspaceId)?.revision!==expected.settingsRevision||
++          retired.get(workspaceId,encoded.consentRevision)||erasedSource.get(workspaceId,encoded.source))return false;
++        if(typeof row.consent_revision==='string'&&row.consent_revision!==encoded.consentRevision)
++          retire.run(workspaceId,row.consent_revision);
++        return grant.run(expected.settingsRevision,encoded.pins,encoded.consentRevision,workspaceId,ownerId,expected.epoch).changes===1;
++      });
++    },
++    prepare(expected:Readback,pins:Pins,purpose:Purpose,operationId:string):Permit|undefined{
++      if(!pos(expected?.epoch)||!pos(expected.settingsRevision)||!token(operationId)||!purposes.has(purpose))throw deny();
++      const binding=Object.freeze({...snapshot(pins,ownerId,workspaceId),epoch:expected.epoch,settingsRevision:expected.settingsRevision});
++      if(!transaction(()=>current(binding)))return;
++      const permit=opaque<Permit>();
++      permits.set(permit,Object.freeze({binding,id:operationId,purpose}));
++      return permit;
++    },
++    /** Internal pure/synthetic computation only. No provider is mounted here.
++     * Recheck before invoking and after its await; a denied outcome never
++     * returns the computation or creates a publishable result. */
++    async runLocal(permit:Permit,work:()=>Promise<string>):Promise<Candidate|undefined>{
++      const admitted=permits.get(permit);
++      if(!admitted)return;
++      permits.delete(permit);
++      const {binding,id,purpose}=admitted;
++      if(!transaction(()=>current(binding)&&register.run(workspaceId,id,binding.epoch,purpose,binding.source).changes===1))return;
++      let summary:string;
++      try {summary=await work();}catch{throw deny();}
++      if(!text(summary)||!transaction(()=>current(binding)))return;
++      const candidate=opaque<Candidate>();
++      candidates.set(candidate,Object.freeze({...admitted,summary}));
++      return candidate;
++    },
++    finishCurrent(candidate:Candidate):string|undefined{
++      const admitted=candidates.get(candidate);
++      if(!admitted)return;
++      candidates.delete(candidate);
++      const {binding,id,purpose,summary}=admitted;
++      return transaction(()=>{
++        if(!current(binding))return;
++        // Recall can return a currently checked transient string but never
++        // stores a transcript answer or another derived summary.
++        const payload=purpose==='recall'?null:summary;
++        return finish.run(payload,workspaceId,id,binding.epoch).changes===1?summary:undefined;
++      });
++    },
++    readPublished(expected:Readback,pins:Pins,operationId:string):string|undefined{
++      if(!token(operationId))throw deny();
++      const b=Object.freeze({...snapshot(pins,ownerId,workspaceId),epoch:expected.epoch,settingsRevision:expected.settingsRevision});
++      return transaction(()=>{
++        if(!current(b))return;
++        const payload=result.get(workspaceId,operationId,b.epoch)?.payload;
++        return typeof payload==='string'?payload:undefined;
++      });
++    },
++    /** Exact logical receipt erasure only, not native/vector/physical erase.
++     * Caller must already hold explicit authenticated owner erasure authority.
++     * Native work, if separately qualified, stays behind this pending ticket. */
++    beginReceiptErasure(source:Scope):Readonly<{ticket:Change;erased:number}>{
++      if(!scopeKeys.every(k=>token(source?.[k]))||source.ownerId!==ownerId||source.workspaceId!==workspaceId)throw deny();
++      const target=sourceKey(source);
++      return transaction(()=>{
++        const ticket=insertMutation('erase');
++        erase.run(workspaceId,target);
++        const erased=Number(purge.run(workspaceId,target).changes);
++        return Object.freeze({ticket,erased});
++      });
++    },
++  });
++}
+diff --git a/test/host/local-memory-authority-v2.node.test.ts b/test/host/local-memory-authority-v2.node.test.ts
+new file mode 100644
+index 0000000..d190171
+--- /dev/null
++++ b/test/host/local-memory-authority-v2.node.test.ts
+@@ -0,0 +1,179 @@
++import assert from 'node:assert/strict';
++import {spawnSync} from 'node:child_process';
++import {mkdtempSync,rmSync} from 'node:fs';
++import {join} from 'node:path';
++import {tmpdir} from 'node:os';
++import {DatabaseSync} from 'node:sqlite';
++import {test} from 'node:test';
++import {createSqliteSettingsRepository} from '../../src/settings/sqlite-settings-repository.ts';
++import {prepareLocalMemoryAuthorityV2} from '../../src/settings/local-memory-authority-v2.ts';
++
++const owner='fictional-owner', workspace='fictional-workspace';
++const source=Object.freeze({ownerId:owner,workspaceId:workspace,agentId:'tori',branchId:'branch',
++  resourceId:'resource',sourceId:'message',sourceRevision:'revision-1'});
++const role=<R extends 'observer'|'reflector'|'embedding'>(r:R)=>({role:r,providerId:'offline',routeId:'same-route',modelId:r==='embedding'?'vectors':'same-model',
++  connectionId:r,routeRevision:'1',credentialRevision:'1'});
++const pins=Object.freeze({source,observer:Object.freeze(role('observer')),reflector:Object.freeze(role('reflector')),
++  embedding:Object.freeze(role('embedding')),consent:'explicit-owner-opt-in' as const,consentRevision:'explicit-1'});
++const revision2={...pins,source:{...source,sourceRevision:'revision-2'}};
++const unavailable=/TORI_LOCAL_MEMORY_V2_UNAVAILABLE/;
++type Authority=ReturnType<typeof prepareLocalMemoryAuthorityV2>;
++function harness(){
++  const dir=mkdtempSync(join(tmpdir(),'tori-memory-v2-'));
++  const path=join(dir,'settings.sqlite');
++  const a=new DatabaseSync(path), b=new DatabaseSync(path);
++  const c=()=>new DatabaseSync(path);
++  return {a,b,c,path,close(){a.close();b.close();rmSync(dir,{recursive:true,force:true});}};
++}
++async function seed(db:DatabaseSync){
++  assert.ok(await createSqliteSettingsRepository(db,workspace).compareAndSet(0,{revision:1,instructions:'',connections:[]}));
++}
++function start(a:Authority){
++  assert.ok(a.settleMutation(a.beginMutation('source')));
++  const readback=a.captureReadback();
++  assert.ok(readback);
++  assert.equal(a.acceptExplicitAfterReadback(readback,pins),true);
++  return readback;
++}
++const getPayloads=(db:DatabaseSync)=>db.prepare('SELECT operation_id,payload FROM tori_local_memory_receipts_v2 ORDER BY operation_id')
++  .all().map(r=>[r.operation_id,r.payload]);
++
++test('concurrent same-workspace mutation and revocation deny awaits, stale permits and all reused retired consent',async()=>{
++  const h=harness();
++  try{
++    await seed(h.a);
++    const first=prepareLocalMemoryAuthorityV2(h.a,owner,workspace);
++    const peer=prepareLocalMemoryAuthorityV2(h.b,owner,workspace);
++    assert.equal(first.captureReadback(),undefined);
++    const view=start(first);
++    for (const wrong of [
++      {...pins,source:{...source,branchId:'sibling'}},
++      {...pins,source:{...source,resourceId:'nearby'}},
++      {...pins,reflector:{...pins.reflector,connectionId:pins.observer.connectionId}},
++      {...pins,reflector:{...pins.reflector,credentialRevision:'wrong'}},
++      {...pins,embedding:{...pins.embedding,modelId:'wrong'}},
++    ])assert.equal(first.prepare(view,wrong,'observe','forged'),undefined);
++    assert.throws(()=>first.prepare(view,{...pins,source:{...source,ownerId:'different-owner'}},'observe','forged'),unavailable);
++    assert.throws(()=>prepareLocalMemoryAuthorityV2(h.b,'different-owner',workspace).captureReadback(),unavailable);
++    const one=first.prepare(view,pins,'observe','race');
++    const never=first.prepare(view,pins,'reflect','not-dispatched');
++    assert.ok(one&&never);
++    let observed=0;
++    // read/write connections use the same real file and current ordinary settings revision.
++    let resume!:()=>void;
++    const block=new Promise<void>(done=>{resume=done;});
++    const inFlight=first.runLocal(one,async()=>{observed++;await block;return 'WITHHELD_STALE_DERIVED';});
++    assert.equal(observed,1);
++    const sourceChange=peer.beginMutation('source');
++    const revoke=peer.beginMutation('revoke');
++    assert.equal(peer.settleMutation(revoke),true);
++    assert.equal(first.captureReadback(),undefined,'other pending mutation still blocks');
++    assert.equal(await first.runLocal(never,async()=>{observed++;return 'forbidden';}),undefined);
++    resume();
++    assert.equal(await inFlight,undefined);
++    assert.equal(observed,1);
++    assert.equal(peer.settleMutation(sourceChange),true);
++    const recovered=h.c();
++    try{
++      const reopened=prepareLocalMemoryAuthorityV2(recovered,owner,workspace);
++      const next=reopened.captureReadback();
++      assert.ok(next&&next.epoch>view.epoch);
++      assert.equal(reopened.acceptExplicitAfterReadback(next,pins),false,'revoked consent cannot be replayed even with current epoch');
++      assert.equal(reopened.acceptExplicitAfterReadback(view,{...pins,consentRevision:'explicit-2'}),false);
++      assert.equal(reopened.readPublished(view,pins,'race'),undefined);
++      const selected={...pins,consentRevision:'explicit-2'};
++      assert.ok(reopened.acceptExplicitAfterReadback(next,selected));
++      const duplicate=reopened.prepare(next,selected,'observe','race');
++      assert.ok(duplicate);
++      assert.equal(await reopened.runLocal(duplicate,async()=>assert.fail('operation replay dispatched')),undefined);
++      assert.deepEqual(getPayloads(recovered),[['race',null]]);
++    }finally{recovered.close();}
++  }finally{h.close();}
++});
++
++test('published exact revision erased without tampering with other revision; interrupted erase is held across processes',async()=>{
++  const h=harness();
++  try{
++    await seed(h.a);
++    const g=prepareLocalMemoryAuthorityV2(h.a,owner,workspace);
++    let view=start(g);
++    async function publish(selected:Parameters<Authority['prepare']>[1],id:string,summary:string){
++      const permit=g.prepare(view,selected,'reflect',id);
++      assert.ok(permit);
++      const c=await g.runLocal(permit,async()=>summary);
++      assert.ok(c);
++      assert.equal(g.finishCurrent(c),summary);
++      assert.equal(g.finishCurrent(c),undefined);
++    }
++    await publish(pins,'source-one','FICTIONAL_ONE');
++    assert.equal(g.readPublished(view,pins,'source-one'),'FICTIONAL_ONE');
++    assert.ok(g.settleMutation(g.beginMutation('source')));
++    const next=g.captureReadback();
++    assert.ok(next);
++    view=next;
++    assert.ok(g.acceptExplicitAfterReadback(view,revision2));
++    await publish(revision2,'source-two','FICTIONAL_TWO');
++    const transient=g.prepare(view,revision2,'recall','recall-read');
++    assert.ok(transient);
++    const answer=await g.runLocal(transient,async()=> 'TRANSIENT_TEST_RESULT');
++    assert.ok(answer);
++    assert.equal(g.finishCurrent(answer),'TRANSIENT_TEST_RESULT');
++    assert.equal(g.readPublished(view,revision2,'recall-read'),undefined);
++    assert.throws(()=>g.beginReceiptErasure({...source,workspaceId:'foreign'}),unavailable);
++    const exact=g.beginReceiptErasure(source);
++    assert.equal(exact.erased,1);
++    assert.equal(g.readPublished(view,revision2,'source-two'),undefined,'during erasure all local reads fail closed');
++    assert.deepEqual(getPayloads(h.b),[['recall-read',null],['source-one',null],['source-two','FICTIONAL_TWO']]);
++    assert.ok(g.settleMutation(exact.ticket));
++    const after=g.captureReadback();
++    assert.ok(after);
++    assert.equal(g.acceptExplicitAfterReadback(after,{...pins,consentRevision:'explicit-later'}),false,'erased exact source cannot be republished');
++    assert.ok(g.acceptExplicitAfterReadback(after,revision2));
++
++    const url=new URL('../../src/settings/local-memory-authority-v2.ts',import.meta.url).href;
++    const child=spawnSync(process.execPath,['--input-type=module','-e',`
++      import {DatabaseSync} from 'node:sqlite';
++      import {prepareLocalMemoryAuthorityV2} from ${JSON.stringify(url)};
++      const db=new DatabaseSync(process.argv[1]);
++      const g=prepareLocalMemoryAuthorityV2(db,${JSON.stringify(owner)},${JSON.stringify(workspace)});
++      const receipt=g.beginReceiptErasure(${JSON.stringify(revision2.source)});
++      if(receipt.erased!==1)process.exit(1);
++      process.exit(19);
++    `,h.path],{encoding:'utf8'});
++    assert.equal(child.status,19,child.stderr);
++    const restarted=h.c();
++    try{
++      const reopened=prepareLocalMemoryAuthorityV2(restarted,owner,workspace);
++      assert.equal(reopened.captureReadback(),undefined);
++      assert.equal(reopened.readPublished(after,revision2,'source-two'),undefined);
++      assert.equal(reopened.settleMutation(Object.create(null)),false);
++      assert.deepEqual(getPayloads(restarted),[['recall-read',null],['source-one',null],['source-two',null]]);
++    }finally{restarted.close();}
++  }finally{h.close();}
++});
++
++test('new persistent settings revision refuses outstanding publication after computation',async()=>{
++  const h=harness();
++  try{
++    await seed(h.a);
++    const state=prepareLocalMemoryAuthorityV2(h.a,owner,workspace);
++    const a=start(state);
++    const permit=state.prepare(a,pins,'reflect','pre-publish');
++    assert.ok(permit);
++    const candidate=await state.runLocal(permit,async()=> 'MUST_NOT_PUBLISH');
++    assert.ok(candidate);
++    assert.ok(await createSqliteSettingsRepository(h.b,workspace).compareAndSet(1,{revision:2,instructions:'new policy',connections:[]}));
++    assert.equal(state.finishCurrent(candidate),undefined);
++    assert.deepEqual(getPayloads(h.b),[['pre-publish',null]]);
++  }finally{h.close();}
++});
++
++test('legacy pilot storage is neither migrated nor changed by v2',()=>{
++  const h=harness();
++  try {
++    h.a.exec("CREATE TABLE tori_local_memory_generation(key TEXT); INSERT INTO tori_local_memory_generation VALUES('fictional-legacy')");
++    assert.throws(()=>prepareLocalMemoryAuthorityV2(h.a,owner,workspace),unavailable);
++    assert.equal(h.a.prepare('SELECT key FROM tori_local_memory_generation').get()?.key,'fictional-legacy');
++    assert.equal(h.a.prepare("SELECT 1 FROM sqlite_schema WHERE name='tori_local_memory_authority_v2'").get(),undefined);
++  }finally{h.close();}
++});

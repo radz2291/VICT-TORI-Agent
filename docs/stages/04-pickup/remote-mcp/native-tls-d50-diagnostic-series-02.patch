@@ -1,0 +1,165 @@
+diff --git a/src/host/mcp-fixture-catalog.ts b/src/host/mcp-fixture-catalog.ts
+index 5109f3d..ed71a2f 100644
+--- a/src/host/mcp-fixture-catalog.ts
++++ b/src/host/mcp-fixture-catalog.ts
+@@ -34,7 +34,7 @@ function descriptor(reg:McpFixtureRegistration,packIdentity:string){
+   return Object.freeze({namespace:reg.connectionId,title:reg.title,endpointIdentity:reg.probe==='stdio'?
+       'host-owned-fixed-node-fixture':reg.probe==='owned-tls'?
+       'host-owned-ephemeral-127.0.0.1-tls-fixture':'host-owned-ephemeral-127.0.0.1-fixture',
+-    transport:reg.probe,credentialRevision:reg.probe==='owned-tls'?'synthetic-fixture@1':'none@1',protocol,packIdentity,
++    transport:reg.probe,...(reg.probe==='owned-tls'?{peerIdentity:Object.freeze({name:'owned-fictional-https-mcp',version:'1.0.0'})}:{}),credentialRevision:reg.probe==='owned-tls'?'synthetic-fixture@1':'none@1',protocol,packIdentity,
+     tool:Object.freeze({id:reg.connectionId+'.status',remoteName:'status',effect:'read',inputSchema:contract,outputSchema:outputContract})});
+ }
+ type Descriptor=ReturnType<typeof descriptor>;
+@@ -166,7 +166,14 @@ export function openMcpFixtureCatalog(db:DatabaseSync,workspace:string,registrat
+       return read();
+     });
+   }
+-  return {read,command};
++  // Host-only, not included in the Settings route port. A diagnostic receipt does not authorize any action.
++  function ownedTlsBinding(connectionId:string){
++    const exact=registry.get(connectionId),scope=current(),previous=row(connectionId);
++    if(!exact||!scope||exact.descriptor.transport!=='owned-tls'||!previous||!active(previous,exact.fingerprint,scope))return;
++    return Object.freeze({descriptor:exact.descriptor,fingerprint:exact.fingerprint,scope,connectionRevision:previous.revision,
++      toolRevision:sha([exact.fingerprint,previous.revision,scope])});
++  }
++  return {read,command,ownedTlsBinding};
+ }
+ 
+ export function parseMcpFixtureCatalogEnvelope(value:unknown){
+diff --git a/src/host/mcp-owned-tls-scope.ts b/src/host/mcp-owned-tls-scope.ts
+new file mode 100644
+index 0000000..2bb8403
+--- /dev/null
++++ b/src/host/mcp-owned-tls-scope.ts
+@@ -0,0 +1,46 @@
++import {isDeepStrictEqual} from 'node:util';
++import type {openMcpFixtureCatalog,McpOwnerScope} from './mcp-fixture-catalog.ts';
++
++/** Dormant host-only scope. A reviewed host must supply its existing native
++ * issued-scope predicate and exact grant revision; Settings approval alone is not sufficient.
++ * This port has no model callback, transport configuration, credential getter or receipt API. */
++type Catalog=ReturnType<typeof openMcpFixtureCatalog>;
++type Binding=NonNullable<ReturnType<Catalog['ownedTlsBinding']>>;
++type Subject=Readonly<{profileId:string;scope:McpOwnerScope;signal?:AbortSignal}>;
++type Check=Readonly<{profileId:string;toolId:string;toolRevision:string;subject:Subject}>;
++const refused=()=>new Error('TORI_MCP_OWNED_TLS_UNAVAILABLE');
++const input=(v:unknown):boolean=>{
++  if(!v||typeof v!=='object'||Object.getPrototypeOf(v)!==Object.prototype||Reflect.ownKeys(v).length!==1)return false;
++  const id=Object.getOwnPropertyDescriptor(v,'id');
++  return !!id&&'value' in id&&id.enumerable&&id.value==='sample';
++};
++export function openOwnedTlsReadScope(catalog:Pick<Catalog,'ownedTlsBinding'>,registeredNamespace:string,
++  host:Readonly<{
++    operationCurrent(subject:Subject):boolean;
++    /** Existing per-agent exact tool grant + monotonic assignment generation, undefined on denial. */
++    grantRevision(check:Check):number|undefined;
++    /** Same fixed audited host facade; resolves credentials internally, projects only exact observation. */
++    readOwnedFixture(binding:Binding):Promise<unknown>;
++  }>){
++  return Object.freeze({
++    currentBinding:()=>catalog.ownedTlsBinding(registeredNamespace),
++    async read(subject:Subject,requestedToolRevision:string,args:unknown){
++      try{
++        if(!input(args))throw refused();
++        const binding=catalog.ownedTlsBinding(registeredNamespace);
++        if(!binding||binding.toolRevision!==requestedToolRevision||!isDeepStrictEqual(binding.scope,subject.scope))throw refused();
++        const ownedCheck=Object.freeze({profileId:subject.profileId,toolId:binding.descriptor.tool.id,toolRevision:binding.toolRevision,subject});
++        const current=()=>!subject.signal?.aborted&&host.operationCurrent(subject)===true&&
++          isDeepStrictEqual(catalog.ownedTlsBinding(registeredNamespace),binding);
++        if(!current())throw refused();
++        const generation=host.grantRevision(ownedCheck);
++        if(typeof generation!=='number'||!Number.isSafeInteger(generation)||generation<0||!current()||host.grantRevision(ownedCheck)!==generation)throw refused();
++        const observed=await host.readOwnedFixture(binding);
++        if(!current()||host.grantRevision(ownedCheck)!==generation||!isDeepStrictEqual(observed,{
++          transport:'owned-tls',tool:'status',protocolVersion:binding.descriptor.protocol,marker:'fixture-only',
++        }))throw refused();
++        return Object.freeze({marker:'fixture-only'});
++      }catch{throw refused();}
++    },
++  });
++}
+diff --git a/test/host/mcp-owned-tls-scope.test.mts b/test/host/mcp-owned-tls-scope.test.mts
+new file mode 100644
+index 0000000..9378bc8
+--- /dev/null
++++ b/test/host/mcp-owned-tls-scope.test.mts
+@@ -0,0 +1,78 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import {DatabaseSync} from 'node:sqlite';
++import {openMcpFixtureCatalog} from '../../src/host/mcp-fixture-catalog.ts';
++import {openOwnedTlsReadScope} from '../../src/host/mcp-owned-tls-scope.ts';
++import {createToolSettingsCatalog,openToolAssignments} from '../../src/host/tool-assignments.ts';
++
++test('owned TLS dormant scope uses existing exact grants and withholds held or untrusted observations',async()=>{
++  const db=new DatabaseSync(':memory:');
++  const binding={workspace:'fictional-workspace',release:'fictional-review',occurrence:3,epoch:1};
++  let scope:typeof binding|undefined=binding;
++  const connectionId='owned-tls-fixture',profileId='tori';
++  let transportCalls=0, transport:()=>Promise<unknown>=async()=>observation;
++  const observation={transport:'owned-tls',tool:'status',protocolVersion:'2026-07-28',marker:'fixture-only'};
++  const inventory=openMcpFixtureCatalog(db,binding.workspace,[{connectionId,title:'Owned TLS fixture',probe:'owned-tls'}],
++    {packIdentity:'sha256:'+'a'.repeat(64),currentScope:()=>scope,async probe(){throw Error('diagnostic not part of native scope');},now:()=>1});
++  const assignments=openToolAssignments(db,binding.workspace),selection={releaseVersion:binding.release,occurrence:binding.occurrence};
++  const selected=()=>scope===binding;
++  assignments.observeSelection(selection,selected);
++  const catalog=createToolSettingsCatalog(assignments,{selection,stillCurrent:selected,profiles:()=>[
++    {id:profileId,title:'Tori',available:true},{id:'tori.reviewer',title:'Reviewer',available:true}],tools:()=>{
++      const b=inventory.ownedTlsBinding(connectionId);
++      return b?[{id:b.descriptor.tool.id,revision:b.toolRevision,title:'Owned TLS fixture',
++        description:'Fictional read',source:'Reviewed fixture',effect:'read',available:true,inputSchema:b.descriptor.tool.inputSchema}]:[];
++    }});
++  const issued=Object.freeze({profileId,scope:binding}),other=Object.freeze({profileId:'tori.reviewer',scope:binding});
++  const lane=openOwnedTlsReadScope(inventory,connectionId,{
++    operationCurrent:subject=>(subject===issued||subject===other)&&selected(),
++    grantRevision:({profileId,toolId,toolRevision})=>catalog.allows({profileId,toolId,toolRevision})?catalog.view().revision:undefined,
++    async readOwnedFixture(b){transportCalls++;assert.equal(b.descriptor.credentialRevision,'synthetic-fixture@1');
++      assert.deepEqual(b.descriptor.peerIdentity,{name:'owned-fictional-https-mcp',version:'1.0.0'});return transport();},
++  });
++  const deny=/^Error: TORI_MCP_OWNED_TLS_UNAVAILABLE$/;
++  const call=(revision:string,subject:Parameters<typeof lane.read>[0]=issued,args:unknown={id:'sample'})=>lane.read(subject,revision,args);
++  const owner=()=>true;
++  const approve=async(expectedRevision:number)=>{
++    await inventory.command({kind:'prepare',connectionId,expectedRevision},owner);
++    await inventory.command({kind:'approve',connectionId,candidateId:inventory.read().entries[0].pending!.id},owner);
++    return lane.currentBinding()!;
++  };
++  const grant=(b:NonNullable<ReturnType<typeof lane.currentBinding>>,enabled:boolean)=>catalog.command({action:'set-agent-grant',
++    revision:catalog.view().revision,toolId:b.descriptor.tool.id,toolRevision:b.toolRevision,profileId,enabled});
++  try{
++    await assert.rejects(call('unapproved'),deny);
++    const first=await approve(0);
++    await assert.rejects(call(first.toolRevision),deny);
++    grant(first,true);
++    await assert.rejects(call(first.toolRevision,other),deny);
++    await assert.rejects(call(first.toolRevision,{...issued}),deny);
++    await assert.rejects(call(first.toolRevision,issued,{id:'sample',url:'https://outside.invalid'}),deny);
++    assert.equal(transportCalls,0);
++    assert.deepEqual(await call(first.toolRevision),{marker:'fixture-only'});
++    transport=async()=>{throw Error('SECRET_SENTINEL_FROM_TLS');};
++    await assert.rejects(call(first.toolRevision),deny);
++    transport=async()=>({...observation,credential:'SECRET_SENTINEL'});
++    await assert.rejects(call(first.toolRevision),deny);
++    const held=Promise.withResolvers<unknown>();
++    transport=()=>held.promise;
++    const pending=call(first.toolRevision);
++    grant(first,false);grant(first,true);
++    held.resolve(observation);
++    await assert.rejects(pending,deny);
++    await inventory.command({kind:'disconnect',connectionId,expectedRevision:1},owner);
++    const newer=await approve(2);
++    assert.notEqual(first.toolRevision,newer.toolRevision);
++    await assert.rejects(call(first.toolRevision),deny);
++    await assert.rejects(call(newer.toolRevision),deny);
++    grant(newer,true);
++    const selectedRead=Promise.withResolvers<unknown>();
++    transport=()=>selectedRead.promise;
++    const stale=call(newer.toolRevision);
++    scope=undefined;
++    selectedRead.resolve(observation);
++    await assert.rejects(stale,deny);
++    assert.equal(transportCalls,5);
++    console.log(JSON.stringify({dormant:true,existingNativeGrantStore:true,wrongSubjectAndAgentDenied:true,tlsFailureSanitized:true,credentialOutputDenied:true,grantABADenied:true,connectionRevisionGrantIsolation:true,removedDuringReadDenied:true,nativeActionReceipts:0}));
++  }finally{db.close();}
++});
