@@ -2,6 +2,8 @@
 
 **14 December 2026 MYT · Version 1.0 · Consolidation specification for owner review and agent handoff**
 
+**Current disposition (15 December 2026 MYT):** Keep the integrated VICT and Tori source. [Tracked closure and post-merge review](../evidence/R0/closure.md) records the exact merges, proven behavior, residual Stage 02 Daily Brief gates, and rollback boundary. The focused correction passed installed controlled-provider verification. The live-account Daily Brief check on corrected source is a separate gate. Earlier plan steps and original intermediate owner reviews below remain historical, not instructions to restart R01. Revised Stage 04 is not authorized.
+
 ## 1. Owner direction and intended outcome
 
 Tori Stages 00–03 are accepted and are the product baseline. The original Stage 04 was implemented cumulatively on a separate branch, but its latest revision has not passed every required product gate. The owner has decided not to make an internal, self-modifying Builder a requirement of the standard application. Preserve that work and its discoveries as an experimental line. Future extensions will be authored and tested externally using VICT Foundry and Tori's maintained extension-builder skill, then installed through the normal governed extension lifecycle.
@@ -201,7 +203,7 @@ Submit one coordinated review with exact VICT candidate/PR and Tori candidate/PR
 
 ## 5. Evidence and handoff layout
 
-Use docs/evidence/R0/ for the actual stage evidence, not fabricated placeholder PASS files. The lead maintains:
+Use `docs/evidence/R0/` for actual stage evidence. Start at the [closure and post-merge review](../evidence/R0/closure.md) and [active framework intake](../evidence/R0/framework-intake.md). The lead maintains:
 
 | Record | Required contents |
 | --- | --- |
@@ -227,6 +229,8 @@ The proposed follow-on roadmap, to be separately specified and approved after R0
 
 Do not implement these new capabilities during R0. The intended division is Mastra provides intelligence machinery, VICT exposes/governs it, Tori provides the owner-facing experience. Future work uses the new clean foundation, not the archived experimental branch.
 
-## 7. First handoff to the agent
+## 7. First handoff to the agent (historical)
+
+The following was the initial instruction before R0 integration. Follow [STATE.md](../../STATE.md) for the focused current correction.
 
 Read STATE.md, AGENTS.md, this specification, the exact source references above, package recovery evidence and the Foundry stage gate. Recheck repository and local state. Stop new feature work and preserve the running app and all evidence. Begin with R01 read-only reconciliation and return a concrete inventory, proposed dispositions, missing-source recovery options, integration order, verification and rollback plan, and any owner decisions. **Do not start merging or reconstructing code until that plan is reviewed.** The goal is to recover the valuable work already built, not build another system around the mess.

@@ -7,7 +7,7 @@ import { currentNativeScheduleTick } from '@victframework/application';
 import type { CapabilityContext } from '@victframework/sdk';
 import { createInMemoryStores, createRuntime } from '@victframework/runtime';
 import { compileExtensionComposition } from '../../../src/host/extension-composition.ts';
-import { loadExtensionPackage, resolveExtensionCandidate } from '../../../src/extensions/index.ts';
+import { ExtensionResolutionError, loadExtensionPackage, resolveExtensionCandidate, type ExtensionKit } from '../../../src/extensions/index.ts';
 import {
   createDailyBriefCapability, DAILY_BRIEF as d, dailyBriefChatTool, dailyBriefInput, dailyBriefOutput,
   type DailyBriefActivity, type DailyBriefAuthorizedScope, type DailyBriefModelRequest, type DailyBriefRequest,
@@ -25,6 +25,29 @@ const invocation: CapabilityContext = {
   activationVersion:'fixture-activation', nodeId:'summarize', capabilityId:d.capabilityId, mode:'normal', step:1, invokedVia:'real',
 };
 const snapshotDir = fileURLToPath(new URL('../', import.meta.url));
+const {packages:activeLock}=JSON.parse(readFileSync(new URL('../../../package-lock.json',import.meta.url),'utf8')) as {
+  packages:Record<string,{version:string}>;
+};
+const activeCompatibility:ExtensionKit={
+  extensionApi:'1.0.0',vict:activeLock['node_modules/@victframework/application']!.version,
+  renderer:activeLock['node_modules/@victframework/ui-svelte']!.version,
+  packageSetDigest:'sha256:'+'d'.repeat(64), // Fixture binding; verify:r0-packages checks the installed bytes.
+};
+
+function resolveDailyBrief(compatibility:ExtensionKit=activeCompatibility) {
+  const snapshot=loadExtensionPackage(snapshotDir);
+  const implementationDigest='sha256:'+createHash('sha256')
+    .update(readFileSync(new URL('../daily-brief.ts',import.meta.url))).digest('hex');
+  return resolveExtensionCandidate({
+    packages:[{snapshot}],
+    registry:{grants:[d.activityGrant],contributions:[{
+      extensionId:d.id,id:d.capabilityId,revision:d.revision,kind:'capability',
+      contract:d.inputId+'@'+d.revision,implementation:d.implementation,implementationDigest,effect:'read',scope:'workspace',
+    }]},
+    compatibility,
+    expected:{release:null,occurrence:0},
+  });
+}
 
 function fixture(
   { overrides = {}, signals = true }: { overrides?: Partial<DailyBriefAuthorizedScope>; signals?: boolean } = {},
@@ -54,17 +77,7 @@ test('the exact VICT package compiles and retains source origin, sharing one act
   const declared=resolver.manifest.contributions[0]!;
   assert.deepEqual(resolver.manifest.grants,[d.activityGrant]);
   assert.deepEqual(resolver.manifest.secretSlots,[]);
-  const implementationDigest='sha256:'+createHash('sha256')
-    .update(readFileSync(new URL('../daily-brief.ts',import.meta.url))).digest('hex');
-  const candidate=resolveExtensionCandidate({
-    packages:[{snapshot:resolver}],
-    registry:{grants:[d.activityGrant],contributions:[{
-      extensionId:d.id,id:d.capabilityId,revision:d.revision,kind:'capability',
-      contract:d.inputId+'@'+d.revision,implementation:d.implementation,implementationDigest,effect:'read',scope:'workspace',
-    }]},
-    compatibility:{extensionApi:'1.0.0',vict:'0.4.0-rc.1',renderer:'0.4.0-rc.1',packageSetDigest:'sha256:'+'d'.repeat(64)},
-    expected:{release:null,occurrence:0},
-  });
+  const candidate=resolveDailyBrief();
   assert.equal(declared.implementation,d.implementation);
   assert.equal(candidate.config[d.id]?.localTime,'08:30');
   assert.equal(candidate.config[d.id]?.timeZone,'Asia/Kuching');
@@ -112,6 +125,13 @@ test('the exact VICT package compiles and retains source origin, sharing one act
     }
   }
 
+});
+
+test('retired RC1 application or renderer pins refuse the active Daily Brief package',()=>{
+  for(const old of [{vict:'0.4.0-rc.1'},{renderer:'0.4.0-rc.1'}]){
+    assert.throws(()=>resolveDailyBrief({...activeCompatibility,...old}),
+      (error:unknown)=>error instanceof ExtensionResolutionError&&error.code==='EXTENSION_INCOMPATIBLE_KIT');
+  }
 });
 
 test('manual and native schedule requests yield identical granted content with distinct recorded timing',async()=>{

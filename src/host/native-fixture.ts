@@ -171,6 +171,10 @@ type ExtensionRoute=Readonly<{routeId:string;providerId:string;modelId:string}>;
 type ExtensionChatSubject=Readonly<{
   actorId:string;workspaceId:string;profileId:string;releaseVersion:string;selectionRevision:number;
 }>;
+/** Native admission only. No provider selection comes from tool arguments. */
+export type NativeChatModelAdmission=Readonly<{
+  settingsRevision:number;selectionId:string;authorizes:()=>Promise<boolean>;
+}>;
 export interface NativeWorkspaceChatTool {
   readonly actionId:string;
   readonly description:string;
@@ -180,7 +184,7 @@ export interface NativeWorkspaceChatTool {
   admissionEpoch?():string|undefined;
   modelRouteSupported(route:ExtensionRoute):boolean;
   eligible(subject:ExtensionChatSubject):Promise<boolean>;
-  invoke(subject:ExtensionChatSubject & Readonly<{sessionId:string;threadId:string;turnId:string;epoch?:string;signal?:AbortSignal}>,input:unknown):NativeActionResult|Promise<NativeActionResult>;
+  invoke(subject:ExtensionChatSubject & Readonly<{sessionId:string;threadId:string;turnId:string;epoch?:string;signal?:AbortSignal;chatModel?:NativeChatModelAdmission}>,input:unknown):NativeActionResult|Promise<NativeActionResult>;
 }
 function registeredChatTools(extensions:NativeWorkspaceExtensions|undefined){
   const tools=[...(extensions?.chatTool?[extensions.chatTool]:[]),...(extensions?.chatTools??[])];
@@ -928,8 +932,32 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         const unavailable=()=>selected.tool.acceptResult?{offered:false}:denyTool();
         const admitted=await pin();
         if(!admitted||trusted.signal?.aborted)return unavailable();
+        const settingsRevision=Number(binding.settingsRevision),selectionId=binding.selectionId;
+        const sessionConnectionCurrent=()=>{
+          // A standard chat always uses its saved preference (or default if unset).
+          // Re-reading a forced selectionId alone would miss changed chat preferences.
+          const preference=shared?owner.readSession(session.id).defaultSelectionId:undefined;
+          return !shared||((preference??'')===(selectionId.startsWith('once.')?selectionId:''));
+        };
+        const chatModel:NativeChatModelAdmission=Object.freeze({settingsRevision,selectionId,async authorizes(){
+          if(closed||trusted.signal?.aborted||!sessionConnectionCurrent()||!await native.stillAuthorized())return false;
+          const currentTurn=await service.getTurn(actor,turn.turnId);
+          if(currentTurn.status!=='running'||!await pin())return false;
+          const latest=await ownerRoute(settingsRevision,selectionId);
+          const active=authorizedSession(actor,turn.threadId);
+          return !!latest&&latest.effective.endpoint===configured.effective.endpoint&&
+            latest.route.routeId===configured.route.routeId&&latest.route.credentialRef===configured.route.credentialRef&&
+            latest.route.connectionRevision===configured.route.connectionRevision&&
+            latest.route.providerConnectionId===configured.route.providerConnectionId&&
+            latest.route.providerId===configured.route.providerId&&latest.route.modelId===configured.route.modelId&&
+            !!active&&active.id===session.id&&active.workspaceId===session.workspaceId&&
+            active.profileId===session.profileId&&active.responderRevision===session.responderRevision&&
+            active.activationRootId===session.activationRootId&&visibleSession(active.id)&&
+            (!shared||!owner.readChatMetadata(active.id).archived)&&sessionConnectionCurrent()&&
+            !closed&&!trusted.signal?.aborted&&owner.readSettingsRevision()===settingsRevision;
+        }});
         const subject={
-          actorId:actor.actorId,workspaceId:session.workspaceId,profileId:session.profileId,
+          actorId:actor.actorId,workspaceId:session.workspaceId,profileId:session.profileId,chatModel,
           releaseVersion:native.selection.releaseVersion,selectionRevision:native.selectionRevision,
           sessionId:session.id,threadId:turn.threadId,turnId:turn.turnId,
           ...(admitted.epoch===undefined?{}:{epoch:admitted.epoch}),...(trusted.signal?{signal:trusted.signal}:{}),
@@ -1360,12 +1388,13 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         if(!await native.stillAuthorized())return;
         return this.readExtensionDocumentSnapshot(id,revision);
       },
-      async resolveBriefModel(subject:Readonly<{actorId:string;workspaceId:string}>){
-        if(closed||!ownerConfig||!options.extensions?.briefModelRouteSupported||
+      async resolveBriefModel(subject:Readonly<{actorId:string;workspaceId:string;authorizes:()=>Promise<boolean>;chatModel?:NativeChatModelAdmission}>){
+        if(closed||!ownerConfig||!options.extensions?.briefModelRouteSupported||typeof subject.authorizes!=='function'||
           subject.actorId!==actor.actorId||!selectedSessions.some(entry=>entry.workspaceId===subject.workspaceId)||
-          !await native.stillAuthorized())return;
-        const revision=(await owner.settings.view()).revision;
-        const configured=await ownerRoute(revision);
+          !await native.stillAuthorized()||!await subject.authorizes())return;
+        const chatModel=subject.chatModel;
+        const revision=chatModel?.settingsRevision??(await owner.settings.view()).revision;
+        const configured=await ownerRoute(revision,chatModel?.selectionId);
         const adapter=configured?.adapter;
         const mount=readMount();
         const parent=native.activations.find(entry=>entry.profile.profile.id==='tori');
@@ -1387,26 +1416,50 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         if(!pinned)return;
         const modelPin=pinned.activation.profile.profile.modelProfile;
         async function assertCurrent(){
-          if(closed||!await native.stillAuthorized())throw Error('TORI_BRIEF_MODEL_UNAVAILABLE');
-          const latest=await ownerRoute(revision);
+          if(closed||!await native.stillAuthorized()||!await subject.authorizes())throw Error('TORI_BRIEF_MODEL_UNAVAILABLE');
+          const latest=await ownerRoute(revision,chatModel?.selectionId);
           if(!latest||latest.effective.endpoint!==effective.endpoint||latest.route.credentialRef!==route.credentialRef||
             latest.route.routeId!==route.routeId||latest.route.connectionRevision!==route.connectionRevision||
             latest.route.providerId!==route.providerId||latest.route.modelId!==route.modelId||
-            latest.route.providerConnectionId!==route.providerConnectionId)
+            latest.route.providerConnectionId!==route.providerConnectionId||
+            !await subject.authorizes()||closed||owner.readSettingsRevision()!==revision)
             throw Error('TORI_BRIEF_MODEL_UNAVAILABLE');
         }
         try{
           const credential=await product.credentials.get(route.credentialRef);
           if(credential===undefined)return;
-          const model=await adapter.prepare(route.modelId,credential,modelPin,effective.endpoint);
+          const model=await adapter.prepare(route.modelId,credential,modelPin,effective.endpoint,
+            adapter.authorization==='sign-in'?async()=>{
+              await assertCurrent();
+              return true;
+            }:undefined);
           if(!model||typeof model!=='object'||!('provider' in model)||model.provider!==route.providerId||
              !('modelId' in model)||model.modelId!==route.modelId)return;
           await assertCurrent();
+          // Decorate only the nested, tool-free chat model. The installed
+          // router owns a non-configurable doStream and private class fields;
+          // leave it intact and invoke its methods on the original instance.
+          let boundModel=model;
+          if(chatModel){
+            if(!('doStream' in model)||typeof model.doStream!=='function'||
+              !('doGenerate' in model)||typeof model.doGenerate!=='function')return;
+            const {doStream,doGenerate}=model;
+            const guard=(invoke:Function)=>async (...args:unknown[])=>{
+              await assertCurrent();
+              return Reflect.apply(invoke,model,args);
+            };
+            boundModel={
+              provider:model.provider,modelId:model.modelId,
+              specificationVersion:Reflect.get(model,'specificationVersion'),
+              supportedUrls:Reflect.get(model,'supportedUrls'),
+              doStream:guard(doStream),doGenerate:guard(doGenerate),
+            } as typeof model;
+          }
           const modelFactory:NativeModelFactory=async(pin)=>{
             if(pin.provider!==modelPin.provider||pin.routerModel!==modelPin.routerModel||pin.revision!==modelPin.revision||
                pin.providerCredentialVar!==undefined)throw Error('TORI_BRIEF_MODEL_UNAVAILABLE');
             await assertCurrent();
-            return model as Awaited<ReturnType<NativeModelFactory>>;
+            return boundModel as Awaited<ReturnType<NativeModelFactory>>;
           };
           return Object.freeze({activation:pinned.activation,modelFactory,store:dedicated.store,threadCoordinator,assertCurrent,
             parentProfile:Object.freeze({id:parent.profile.profile.id,revision:parent.profile.profile.revision})});

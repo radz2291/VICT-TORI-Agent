@@ -1,16 +1,16 @@
 # Tori master specification
 
-**14 December 2026 · Version 1.4 · R0 consolidation amendment for review**
+**15 December 2026 MYT · Version 1.5 · R0 post-merge handoff**
 
-**Current direction:** Preserve Stages 00–03. Defer the in-app self-development Builder as experimental; develop extensions externally using VICT Foundry and the repo-owned Tori extension-builder skill. [R0 — Foundation Consolidation](../stages/R0-foundation-consolidation.md) is the next planned stage before new capabilities. This amendment preserves the historical design and evidence, supersedes the old internal-Builder delivery obligation, and does not authorize new implementation or release. See [STATE.md](../../STATE.md) for authority.
+**Current direction:** Stages 00–03 remain the accepted baseline. [R0 — Foundation Consolidation](../stages/R0-foundation-consolidation.md) reached source integration ([VICT `69fe05b`](https://github.com/radz2291/vict-02/commit/69fe05b84f03ceeb038df54e47dc30ebb43ecee2), then [Tori `1fe2086`](https://github.com/radz2291/VICT-TORI-Agent/commit/1fe2086ebd1426fd89f1648661b2c0244b06958d)); [post-merge review](../evidence/R0/closure.md) records the focused Daily Brief and maintainer correction with installed, controlled-provider proofs. Keep live qualification of the correction separate from those proofs and from earlier provider results. No new stage is authorized. The original in-app Builder remains experimental; extensions are authored externally with VICT Foundry and the repo-owned Tori extension-builder skill. See [STATE.md](../../STATE.md) for current scope and authority.
 
 Tori starts as one private workspace where you can talk to an agent and choose which model it uses. Conversation is the first workspace surface. Other surfaces can use the same sessions, permissions, runs and artifacts. Tori grows when you choose to give it a new capability. You can see the proposed change, try it in a preview, approve the exact version you tested, and remove it later. The first development cycle builds and proves that path. The future scenarios test how far it reaches.
 
-**Stage 00 is accepted and Stage 01 is authorized.** The starting point is a fresh Tori application, with new source, configuration and data. The earlier TORI platform is retired. This repository holds the architecture, evidence and current handoff. See [STATE.md](../../STATE.md) for current authority and progress.
+**Original programme baseline (historical).** The starting point is a fresh Tori application, with new source, configuration and data. The earlier TORI platform is retired. This repository holds the architecture, evidence and current handoff. See [STATE.md](../../STATE.md) for current authority and progress.
 
 Start with [the first experience](#1-what-using-tori-feels-like), [how Tori changes itself](#7-how-tori-changes-itself) and [the stage gates](#10-development-roadmap-and-stage-gates). The [framework amendments](#8-vict-amendments-and-limits), [limits and data integrity rules](#limits-and-data-integrity) and [scenario matrix](#9-extensibility-qualification-matrix) give the builder the proof obligations.
 
-All delivery stages and product revisions follow the [VICT Foundry stage gate](FOUNDRY-STAGE-GATE.md) before feature implementation and at closure. Foundry is the external development method. The earlier requirement to implement it as an in-app Stage 04 Builder is deferred. R0 reconciles source and package provenance before new development.
+All delivery stages and product revisions follow the [VICT Foundry stage gate](FOUNDRY-STAGE-GATE.md) before feature implementation and at closure. Foundry is the external development method. The earlier requirement to implement it as an in-app Stage 04 Builder is deferred. R0 reconciled source and package provenance; finish the current parity proof before new development.
 
 ## Capacity and execution policy
 
@@ -31,7 +31,7 @@ The initial product is a private, single-owner browser app on one supported host
 | **Mastra** | Run the selected agent and stream its output. Reuse its model router and request options, scoped memory and workspace integration, compatible workflow and delegation primitives, MCP, standard Skills and Voice where applicable. Its orchestration and tools sit behind the VICT boundary for product effects. |
 | **VICT** | Authenticate actors and establish scopes. Resolve and admit governed work. Own the authoritative turn, effect, approval, cancellation, workflow and release contracts. Validate tool inputs, fence duplicates and stale work, and record what happened. Supply the native application declaration, UI composition and installed App Map. |
 | **Tori core** | Compose the VICT app and host its owner-facing shell. Maintain workspace and work-session identity, agent settings, provider catalog, extension selection and the product's references to runs, interactions and artifacts. Give replaceable views and authorized external clients the same typed intents and projections. Pass those intents into VICT and make the installed environment understandable to the owner. |
-| **Extensions** | Supply capabilities such as specialized agents, workflows, skills, connectors, artifact types, domain storage and optional surfaces. Carry their own configuration, contracts, tests and removal behavior. The self-evolution authoring workflow is a shipped extension. The authority to approve and activate it stays with the owner and governed host. |
+| **Extensions** | Supply capabilities such as specialized agents, workflows, skills, connectors, artifact types, domain storage and optional surfaces. Carry their own configuration, contracts, tests and removal behavior. Author trusted extensions externally. The normal governed lifecycle handles their approval and activation. The in-app self-evolution prototype is not part of standard Tori. |
 
 ```mermaid
 flowchart TB
@@ -372,7 +372,7 @@ Before beginning an authorized stage, complete its [Foundry brief and first qual
 
 ### First authorized implementation task after review
 
-**Historical Stage 01 handoff below.** The current proposed task is R01 read-only reconciliation per [R0 specification](../stages/R0-foundation-consolidation.md#7-first-handoff-to-the-agent). Follow STATE.md; do not restart an earlier stage or begin the old Stage 04.
+**Historical Stage 01 handoff below.** Follow [STATE.md](../../STATE.md) and the [R0 post-merge evidence](../evidence/R0/closure.md) for current work. Do not restart R01 or begin either version of Stage 04.
 
 Start with the [Stage 01 handoff](../stages/01-minimal-core.md) on the exact CF03 baseline in section 2. Build the needed VICT changes in its repository, consume the exact packs in a fresh Tori app and qualify the native package path. Use deterministic fixtures to prove selection, concurrency and the approved reasoning projection before the live walkthroughs. A provider-access hold leaves the deterministic evidence intact and the live gates open.
 

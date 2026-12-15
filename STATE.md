@@ -1,16 +1,14 @@
 # Project state
 
-## R0 foundation consolidation — 15 December 2026 MYT
+## R0 foundation consolidation · post-merge correction · 15 December 2026 MYT
 
-Accepted Stages 00–03 remain the product baseline. The original Stage 04 Builder remains experimental and outside the standard app. The [R0 plan](docs/stages/R0-foundation-consolidation.md) governs this work; revised Stage 04 is not started.
+Accepted Stages 00–03 remain the product baseline. R0 source was integrated into [VICT main at `69fe05b`](https://github.com/radz2291/vict-02/commit/69fe05b84f03ceeb038df54e47dc30ebb43ecee2) first, then [Tori main at `1fe2086`](https://github.com/radz2291/VICT-TORI-Agent/commit/1fe2086ebd1426fd89f1648661b2c0244b06958d). Keep both merges. No deployment, npm publication, owner workspace activation, or owner-data migration occurred.
 
-- **R01 passed:** audited the branch, package and source ledger without modifying the starting repositories.
-- **R02 passed:** recovered maintained source and checked it independently against accepted archive behavior.
-- **R03 passed for the exact Tori-alpha framework set and representative neutral Quellight compatibility:** fresh Windows and Linux builds reproduced 14 archives byte for byte. A separate installed packed consumer exercised native skill and SQLite behavior. The pinned Foundry workflow authored a new declared app; installed native inspection, action denial and cold reopening passed.
-- **R04 in progress:** the private Tori candidate pins and has installed the exact R03 set. Ordinary launch, retained app behavior, installed external extension lifecycle, and inactive internal Builder remain cumulative checks.
-- **R05 not started:** no main merge, release, deployment, live provider authentication, or owner workspace activation is claimed.
+- **R01–R04 foundation and external authoring:** read-only inventory, recovery, reproducible 14-package opt-in framework set, tested native behavior, and external authoring evidence remain recorded. The installed app contains no internal self-development Builder.
+- **R05 source integration:** the exact pre-correction app built on Windows and Linux; live ChatGPT and GLM Thinking survived restart, and GLM used Scene Review and durably saved a fictional choice. VICT Foundry passed on both the PR and merged main. Those checks did not qualify populated Daily Brief on ChatGPT Plan or real Daily Brief chat invocation.
+- **Post-merge correction:** the focused repair passed installed tests for populated Run now and the trusted timer, window boundaries, revocation, same-occurrence recovery, and exact-route GLM chat admission. Chat-triggered summaries use the admitted Coding Plan connection even with a different or absent workspace default; Settings and the timer keep using the workspace default. These tests intercepted provider traffic. A fresh live-account check of the corrected Daily Brief remains separate from the pre-correction live chat and Scene Review evidence.
 
-See [framework intake and retained risks](docs/evidence/R0/framework-intake.md). The owner delegated R01–R05 execution and internal independent checks. Production and owner-data actions remain subject to their separate authority.
+[Closure evidence and rollback reference](docs/evidence/R0/closure.md) · [Active framework intake and build instructions](docs/evidence/R0/framework-intake.md). Keep the two original source merges. Track the review correction and its live-account qualification separately. Do not reopen foundation inventory or start revised Stage 04. The earlier Builder branch is retained as an experiment, not a release or a product requirement.
 
 ## Historical state
 **14 December 2026 (MYT) · Stages 00–03 accepted on main · experimental Stage 04 separate · R0 consolidation plan for review**

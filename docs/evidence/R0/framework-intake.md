@@ -1,10 +1,10 @@
 # R0 framework intake for Tori
 
-The accepted Tori base is `774cb6d450dc18925ce76427e289c49d07be0798`. This source candidate is not an owner workspace migration, npm publication, deployment, or Stage 04 Builder activation. The earlier Windows R04 walkthrough is historical evidence on a different dependency set, not qualification of this exact registry-Core candidate.
+The accepted Tori base is `774cb6d450dc18925ce76427e289c49d07be0798`. This records the framework intake for the [merged Tori R0 baseline](https://github.com/radz2291/VICT-TORI-Agent/commit/1fe2086ebd1426fd89f1648661b2c0244b06958d). It was source integration, not owner workspace migration, npm publication, deployment, or Stage 04 Builder activation. The earlier Windows R04 walkthrough on a different dependency set remains historical. See [closure and post-merge review](closure.md) for later exact-build tests, evidence limits and rollback.
 
 | Item | Exact identity |
 | --- | --- |
-| Maintained VICT registration and frozen replay instructions | `69fe05b84f03ceeb038df54e47dc30ebb43ecee2`, tree `c1439f27516e79d58c629f14660a03a65859667f`, `profiles/tori-alpha/` (candidate source; [commit link once published](https://github.com/radz2291/vict-02/tree/69fe05b84f03ceeb038df54e47dc30ebb43ecee2/profiles/tori-alpha)) |
+| Maintained VICT registration and frozen replay instructions | `69fe05b84f03ceeb038df54e47dc30ebb43ecee2`, tree `c1439f27516e79d58c629f14660a03a65859667f`, `profiles/tori-alpha/` ([maintained source](https://github.com/radz2291/vict-02/tree/69fe05b84f03ceeb038df54e47dc30ebb43ecee2/profiles/tori-alpha)) |
 | Replayed alpha seed and tree | `3ab4301a25fce578337e6ebce9edd02d0fcca590` / `fb1d71c2f0fba5862fe7d375447ce4bd7b71e8e8` |
 | Projected build commit and tree | `efb28f27f6553b95346e11a9abb0eb4f3f41a673` / `48d293e4d1d649e0bcc769b380da22e6e8739d0e` |
 | Frozen alpha lock SHA-256 | `a75955e40c7590cf5e48e137cce422b0ea6722bb381318a23a817582bc85fa3c` |
