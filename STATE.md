@@ -1,5 +1,9 @@
 # Project state
 
+## Revised Stage 04 specification · 15 December 2026 MYT
+
+[Stage 04 — Standard Agent Capability Foundation](docs/stages/04-standard-agent-foundation.md) records the proposed next product stage: centralized tools, native JIT skills, MCP, Workspace/files, memory and provider completeness. The original internal Builder remains experimental. Both R0 source merges were observed on GitHub (VICT 69fe05b; Tori 1fe2086); the [post-merge correction PR #17](https://github.com/radz2291/VICT-TORI-Agent/pull/17) was still open at this specification snapshot, with separately held live-account evidence. Preserve the latest actual R0 disposition and do not reopen the recovery programme. The detailed specification is for review, not a claim of completed R0 follow-up or new Stage 04 implementation authority. At kickoff, verify the current handoff, package receipt and review/authorization; then begin 04A.
+
 ## R0 foundation consolidation — 15 December 2026 MYT
 
 Accepted Stages 00–03 remain the product baseline. The original Stage 04 Builder remains experimental and outside the standard app. The [R0 plan](docs/stages/R0-foundation-consolidation.md) governs this work; revised Stage 04 is not started.

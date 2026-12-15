@@ -13,6 +13,11 @@ Before writing feature code, record the [Foundry stage brief and first native pr
 - Read [R0 — Foundation Consolidation](docs/stages/R0-foundation-consolidation.md) before any new feature or upstream integration work. Preserve Stages 00–03 and experimental Stage 04 evidence. The first task is read-only R01 reconciliation; owner review precedes source recovery and merging. The in-app self-development Builder is deferred from the standard product. External extension development still uses the repo-local Tori skill and VICT Foundry.
 - Follow the R0 source-before-packages, upstream-first, one coordinated release, cumulative verification and closure-before-progression rules. No permanent Tori-side VICT dist patches, missing-source package pins, blind merges, force pushes or stage advancement with an unresolved required upstream dependency. Do not change the owner workspace or deploy from this recovery plan.
 
+## Revised Stage 04 · standard agent capabilities (specification for review)
+
+- Read [Stage 04 — Standard Agent Capability Foundation](docs/stages/04-standard-agent-foundation.md). Once the current R0 handoff and implementation authority are confirmed, begin with 04A's exact installed Mastra–VICT exposure matrix and Foundry brief. Do not restart R0 or work on the archived internal Builder. All new model-callable tools, including native/skill/MCP/Workspace/memory helpers, must participate in one centrally governed catalog and the same VICT admission path.
+- Extend the maintained [Tori-alpha profile](https://github.com/radz2291/vict-02/tree/69fe05b84f03ceeb038df54e47dc30ebb43ecee2/profiles/tori-alpha) and coordinated package release path; preserve stable VICT root separation. Native public APIs before custom machinery. Do not promote latest upstream docs to installed proof, patch distributions or add a competing runtime. Follow the package and cumulative gates in the Stage 04 spec. This specification is not implementation, merge or activation authority.
+
 ## Architecture rules
 
 - Build this fresh application in `radz2291/VICT-TORI-Agent`. The retired TORI platform carries no implementation, data or compatibility obligations. Its comparisons in the retained audit are historical.
