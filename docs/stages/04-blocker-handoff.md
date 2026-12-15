@@ -6,6 +6,8 @@
 
 ## Starting point for the next agent
 
+The implementation is available through the separate [Git source pickup](04-source-pickup.md). Read the [Tori method, Tori skill, and pinned VICT references](04-method-and-references.md) before choosing a branch or changing a seam.
+
 Use the revised standard capability foundation, not the archived self-building experiment. Keep the VICT profile and Tori pins aligned. The exact private baseline verified on Windows was Tori `61768fcb49afe139b66965b5b2a5948a5ce38960` with VICT `d50b737445154d596bd32263366839df4e14cbf8`. Its clean install, build, isolated launch, cold reopen, and browser rendering passed without live providers. A later Windows DPAPI patch `83d117362990be2a3fe16f30523c6da4b849c7b5` passed actual stock boot and cold reopen with an encrypted workspace key only, and refused unsafe key inputs. The later ChatGPT-identity candidate `d9cc749ccac1318653d26eb6e5f2349945fe7633` reached Windows **check-only** preflight; it was not started. These are three distinct checkpoints, not a single release pass.
 
 The implementation checkpoints and evidence were retained privately. They are **not** ancestors of this documentation branch and should not be assumed fetchable from GitHub. Recover them through an owner-authorized source/evidence handoff; verify their exact hashes and locked package provenance before using them. Do not copy credentials, profiles, or private dependency packages into Git. Preserve the regular Tori installation. A desktop ChatGPT tab was not opened for the isolated app; that display request is separate from release qualification.

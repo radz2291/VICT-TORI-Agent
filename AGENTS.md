@@ -1,5 +1,7 @@
 # Working on Tori
 
+**Current Git handoff (15 December 2026 MYT): Stage 04 is on hold.** Start with the [source pickup and method](docs/stages/04-source-pickup.md) and [five blockers](docs/stages/04-blocker-handoff.md). The dated entries below are history, not authorization to begin work.
+
 1. Read [STATE.md](STATE.md), the active stage record it links to and [the master specification](docs/architecture/MASTER-SPEC.md). Verify the checkout, remote, scope and exact upstream VICT source and package pins before making changes.
 2. Reconstruct the latest decision and evidence from this repository. Follow current owner instructions and record decisions that change product scope, authority or acceptance. Use [DECISIONS.md](docs/architecture/DECISIONS.md) for architectural changes.
 3. Own the authorized stage through implementation, evidence, correction and handoff. Give the owner a working way to inspect the result. Stop at that stage's review boundary.

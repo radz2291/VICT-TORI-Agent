@@ -9,6 +9,10 @@
 
 The [blocker report](04-blocker-handoff.md) records verified results and the five release gates. The [migration pickup files](04-pickup/migration/exact-inputs/README.md) include retained descriptors and standalone fixture source, not release authority.
 
+## Tori method and VICT references
+
+Read the [operator and development method](04-method-and-references.md) before using the branches: both pinned skills, native ownership, exact repository entry points, project standards and the 04A–04G pickup map.
+
 ## Exact build remains blocked
 
 The application lock expects 17 local inputs. Fourteen are the first-party VICT packages built together from the matching VICT tree; the mapping and expected hashes are in Tori's [framework package receipt](../../vendor/r0/framework-package-receipt.json) and [manifest](../../vendor/r0/manifest.json). Use the recorded package version `0.4.0-r0.alpha.35d00e18`, Node 24.24.0 and npm 11.21.3. Ordinary public dependencies such as Mastra Core 1.88.0 and the pinned MCP/schema dependencies must come from their official registries and match the lock. Inherited Runed is already present in the Tori public base; verify it against the lock before using it.
