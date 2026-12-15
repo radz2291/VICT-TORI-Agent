@@ -1,0 +1,62 @@
+{
+  "schema": "tori.private-build-receipt@1",
+  "appCommit": "61768fcb49afe139b66965b5b2a5948a5ce38960",
+  "appTree": "01469fa386b065367f5728b25915d96d9779f8f1",
+  "lockSha256": "2eda000f5c8ccdbb2730ccb57c2b9bee1cf32d6136c14c4ddc2bc9f8ab3a68fa",
+  "frameworkReceiptSha256": "2b5d861e08249a4763099ab07af14248204378cca0f09e0952e6f766a2a871f0",
+  "packageVerification": {
+    "packages": 20,
+    "localArchives": 17,
+    "registryPackages": 3,
+    "registryCore": {
+      "name": "@mastra/core",
+      "version": "1.88.0",
+      "url": "https://registry.npmjs.org/@mastra/core/-/core-1.88.0.tgz",
+      "integrity": "sha512-rslEml9PozhgrZ8yTom+Z48VHH0G+daIPkYSxYLuBqUnXYvBHC4Cq2hMNI3kaKq3aN9/MPPM1IUcJ0OPqxrLug=="
+    },
+    "physicalRegistryCore": {
+      "verified": 2555,
+      "owners": 7,
+      "ownerPaths": [
+        "",
+        "node_modules/@mastra/libsql",
+        "node_modules/@mastra/memory",
+        "node_modules/@mastra/observability",
+        "node_modules/@mastra/pg",
+        "node_modules/@victframework/mastra",
+        "node_modules/@victframework/mastra/node_modules/@mastra/mcp"
+      ]
+    },
+    "packageSetDigest": "sha256:f8a4fea838730f312ce680163979beee55dc84255ce8bc05d5c9118683b8b023",
+    "installed": true,
+    "frameworkReleaseVersion": "0.4.0-r0.alpha.35d00e18",
+    "frameworkBuildCommit": "d50b737445154d596bd32263366839df4e14cbf8",
+    "lockVersion": 3
+  },
+  "htmlAndAssetSha256": {
+    "assets/css-DPfMkruS.js": "ecb96a4c835492cc7ca23bbfbfaa97e5213dddb412363bdb4d2ca4851057f193",
+    "assets/diff-D97Zzqfu.js": "071f6c7f36d51227bb0701147c7508f96a0f342ba5df808ed83a820ee486c17b",
+    "assets/fraunces-ukD16Tqj.woff2": "7f9d191d999336d3b9790afa72e1358e50a13b06d4f289341e92a311967a80f9",
+    "assets/github-dark-DHJKELXO.js": "8f7ccd8274e8950ef099d389c70d379782cf17f39424090949ba45833eeee022",
+    "assets/github-light-DAi9KRSo.js": "9ad9f268476dc0edc85cdb9a9ae940ee7d0ad267d5de82810fef40d2f13462ab",
+    "assets/html-GMplVEZG.js": "b50c5444419c4bdd9464606b005a02ec2dab4f9a21f26651bee94332f213c567",
+    "assets/index-CaCOQkld.js": "99257ee0c3a0cdf53a95b4da31b8a59d28e46aac046f565cbea9fcd57f69b31b",
+    "assets/index-Ck0nCi4f.css": "30100a1c550d049d822eaf24eec6ed49741ddb18b9d6d3af20239c8f973eb173",
+    "assets/javascript-wDzz0qaB.js": "a4a56cc72c7d0f1ecbbeb1ba6bf5f532193c8d13fc3de19910f8d64c70aec4e9",
+    "assets/jetbrains-mono-B9CIFXIH.woff2": "18be452724bfdc236c074ca94a249a7f41a86752c7d04ab258ce9ed5651f6a7e",
+    "assets/json-Cp-IABpG.js": "ca32840cab9c2eb61da2afd6581e7a22c9937229f6b1a47115eea432794e7740",
+    "assets/jsx-g9-lgVsj.js": "abb8a7007d9a1f743c33283c233a509dc702eb618d1447d128b1330b73851bf2",
+    "assets/manrope-B6Sd7_ZV.woff2": "8c2def024c1bf31aacf3624ae3c4d701269b4ec3dc765c04830839f0d36b2d9e",
+    "assets/markdown-Cvjx9yec.js": "ce6a8b1a6ed9b803b1847231214ba37621c2fa51611ec3037d38b561b360c278",
+    "assets/python-B6aJPvgy.js": "7652ab863f920a5959c4aa52d6decb8c11d23fd590773977ce8aa0fbb3c555c4",
+    "assets/shellscript-Yzrsuije.js": "6a7311ff85af4098e170435bf140299e6be66e458e51d97ff91b2cea51300438",
+    "assets/sql-BLtJtn59.js": "e2621cd8e6d6bc3aad625e5da5afd16b8f1c64a40c77649ac6948a4b306174e5",
+    "assets/svelte-C4raTWjj.js": "b68603d003a50a885d1a72e812af2a55ad9d5b1cd50facc04b8fed2accf0f62a",
+    "assets/tsx-COt5Ahok.js": "6f65bdaf80285d2241cf747f58b0c2bdd7485e25bbfbc0144840ed8e13f31a4d",
+    "assets/typescript-BPQ3VLAy.js": "fcdcca54a7ccb637627d4dba50774a3dc7a5bae93a9f0a43c7748114b1d1d75f",
+    "assets/yaml-Buea-lGh.js": "a7a8b4fc14fa7ba338598f61185a3a13e49d7450830af367407ae61b9634bede",
+    "index.html": "6f51f3b4015172494d8d00ff1c5f2bc2538e347fafa0530470dd8e67aa7d6247"
+  },
+  "node": "v24.24.0",
+  "npm": "11.21.3"
+}

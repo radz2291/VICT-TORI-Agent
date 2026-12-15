@@ -1,0 +1,141 @@
+diff --git a/packages/control/src/control-plane.ts b/packages/control/src/control-plane.ts
+index f4677db..bcf556d 100644
+--- a/packages/control/src/control-plane.ts
++++ b/packages/control/src/control-plane.ts
+@@ -408,6 +408,36 @@ export class ControlPlaneService {
+     return updated;
+   }
+ 
++  /**
++   * Record only a decision for the explicitly presented content identity. This
++   * does not select a release. The store must own the draft/expiry/quorum CAS.
++   */
++  async decideReviewed(
++    actor: AuthenticatedActorContext,
++    input: { changesetId: string; expectedContentHash: string; decision: 'approved' | 'declined' },
++  ): Promise<{ record: ChangeSetRecord; decision: ChangeSetApprovalDecision }> {
++    this.#assertScope(actor, 'changeset.approve');
++    const { changesetId, expectedContentHash, decision } = captureClosedControlRecord(
++      input, 'Reviewed ChangeSet decision', ['changesetId', 'expectedContentHash', 'decision'],
++    );
++    if (typeof changesetId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(changesetId) ||
++        typeof expectedContentHash !== 'string' || !/^v1_[a-f0-9]{64}$/.test(expectedContentHash) ||
++        (decision !== 'approved' && decision !== 'declined')) {
++      throw new VictControlError('VICT_CONTROL_CONTENT_HASH_MISMATCH', 'An exact reviewed content identity is required.');
++    }
++    const store = this.#stores.control;
++    if (!store.recordReviewedChangeSetDecision) {
++      throw new VictControlError('VICT_CONTROL_REVIEW_UNSUPPORTED', 'The installed store has no native reviewed-decision transaction.');
++    }
++    const result = await store.recordReviewedChangeSetDecision({
++      approvalId: this.#ids.changesetApprovalId(), changesetId, contentHash: expectedContentHash,
++      approverActorId: actor.actorId, decision, decidedAt: this.#clock(),
++    }, () => this.#clock());
++    await this.#audit(actor.actorId, decision === 'approved' ? 'changeset.approved' : 'changeset.declined',
++      'changeset', changesetId, 'exact reviewed decision recorded');
++    return result;
++  }
++
+   /**
+    * Record one approval decision. The decision binds to the ChangeSet's
+    * CURRENT immutable content hash; decisions against older content can
+diff --git a/packages/runtime/src/control-types.ts b/packages/runtime/src/control-types.ts
+index ba0bf52..6e1601e 100644
+--- a/packages/runtime/src/control-types.ts
++++ b/packages/runtime/src/control-types.ts
+@@ -1217,6 +1217,10 @@ export interface ControlPlaneStore {
+     changesetId: string,
+     revise: (record: ChangeSetRecord) => ChangeSetRecord,
+   ): Promise<ChangeSetRecord>;
++  /** Optional native writer-transaction fence: exact draft/digest/expiry; same-transaction quorum. */
++  recordReviewedChangeSetDecision?(
++    decision: ChangeSetApprovalDecision, sampleClock: () => number,
++  ): Promise<{ record: ChangeSetRecord; decision: ChangeSetApprovalDecision }>;
+   recordChangeSetApproval(decision: ChangeSetApprovalDecision): Promise<void>;
+   listChangeSetApprovals(changesetId: string): Promise<readonly ChangeSetApprovalDecision[]>;
+ 
+diff --git a/packages/store-sqlite/src/agent-control-adapter.ts b/packages/store-sqlite/src/agent-control-adapter.ts
+index dec2703..b21925e 100644
+--- a/packages/store-sqlite/src/agent-control-adapter.ts
++++ b/packages/store-sqlite/src/agent-control-adapter.ts
+@@ -43,6 +43,7 @@ import {
+   type ReleaseSelectionRecord,
+ } from '@victframework/runtime';
+ import { inTransaction, openDatabase, safeRun, type OpenDatabase } from './driver.js';
++import { writeReviewedDecisionInsideImmediate } from './reviewed-decision-sqlite.js';
+ import { runMigrations } from './migrations.js';
+ 
+ /**
+@@ -1037,6 +1038,19 @@ export function createSqliteAgentControlStores(
+       );
+     },
+ 
++    async recordReviewedChangeSetDecision(decision: ChangeSetApprovalDecision, sampleClock: () => number) {
++      return safeRun('control.recordReviewedChangeSetDecision', () =>
++        inTransaction(db, () => {
++          const written = writeReviewedDecisionInsideImmediate(db, decision, sampleClock, (code, message) => {
++            throw new VictControlError(code, message);
++          });
++          const row = db.prepare('SELECT * FROM vict_changeset WHERE changeset_id = ?;')
++            .get(decision.changesetId) as unknown as ChangeSetRow;
++          return { record: rowToChangeSet(row), decision: written.decision };
++        }),
++      );
++    },
++
+     async recordChangeSetApproval(decision: ChangeSetApprovalDecision): Promise<void> {
+       safeRun('control.recordChangeSetApproval', () =>
+         inTransaction(db, () => {
+diff --git a/packages/store-sqlite/src/reviewed-decision-sqlite.ts b/packages/store-sqlite/src/reviewed-decision-sqlite.ts
+new file mode 100644
+index 0000000..aa433bb
+--- /dev/null
++++ b/packages/store-sqlite/src/reviewed-decision-sqlite.ts
+@@ -0,0 +1,44 @@
++import type {DatabaseSync} from 'node:sqlite';
++
++type ReviewedDecision = Readonly<{
++  approvalId:string; changesetId:string; contentHash:string; approverActorId:string;
++  decision:'approved'|'declined'; decidedAt:number;
++}>;
++type ReviewedRow = {
++  changeset_id:string; status:string; content_hash:string; expires_at:string; required_approver_count:number;
++};
++type Refuse = (code:string,message:string)=>never;
++
++// Internal helper. The exact adapter's BEGIN IMMEDIATE must own every read and write;
++// the transaction cannot encompass application callbacks or asynchronous work.
++export function writeReviewedDecisionInsideImmediate(
++  db:DatabaseSync, decision:ReviewedDecision, sampleClock:()=>number, refuse:Refuse,
++): {decision:ReviewedDecision; promoted:boolean} {
++  if (!db.isTransaction) return refuse('VICT_CONTROL_REVIEW_LOCK_REQUIRED','A reviewed decision requires a writer transaction.');
++  const row=db.prepare('SELECT changeset_id,status,content_hash,expires_at,required_approver_count FROM vict_changeset WHERE changeset_id=?')
++    .get(decision.changesetId) as ReviewedRow|undefined;
++  if (!row) return refuse('VICT_CONTROL_CHANGESET_MISSING','The ChangeSet does not exist.');
++  if (row.content_hash!==decision.contentHash)
++    return refuse('VICT_CONTROL_CONTENT_HASH_MISMATCH','The reviewed content is no longer current.');
++  if (row.status!=='draft') return refuse('VICT_CONTROL_CHANGESET_NOT_DRAFT','The reviewed draft is no longer open.');
++  const clock=sampleClock(), expiry=Date.parse(row.expires_at);
++  if (!Number.isSafeInteger(clock)||clock<0||!Number.isSafeInteger(expiry)||clock>=expiry)
++    return refuse('VICT_CONTROL_CHANGESET_EXPIRED','The reviewed draft has expired.');
++  if (db.prepare('SELECT approval_id FROM vict_changeset_approval WHERE changeset_id=? AND approver_actor_id=?')
++    .get(decision.changesetId,decision.approverActorId))
++    return refuse('VICT_CONTROL_APPROVAL_CONFLICT','A durable decision already exists for this ChangeSet and approver.');
++  const durable={...decision,decidedAt:clock};
++  db.prepare(`INSERT INTO vict_changeset_approval
++    (approval_id,changeset_id,content_hash,approver_actor_id,decision,decided_at) VALUES (?,?,?,?,?,?)`)
++    .run(durable.approvalId,durable.changesetId,durable.contentHash,durable.approverActorId,
++      durable.decision,new Date(clock).toISOString());
++  const count=db.prepare(`SELECT COUNT(*) AS count FROM vict_changeset_approval
++    WHERE changeset_id=? AND content_hash=? AND decision='approved'`).get(durable.changesetId,durable.contentHash)?.count;
++  if (!Number.isSafeInteger(row.required_approver_count)||row.required_approver_count<1||typeof count!=='number')
++    return refuse('VICT_CONTROL_REVIEW_INVALID_QUORUM','Invalid reviewed quorum.');
++  const promoted=durable.decision==='approved'&&count>=row.required_approver_count;
++  if(promoted&&db.prepare("UPDATE vict_changeset SET status='approved' WHERE changeset_id=? AND status='draft' AND content_hash=?")
++    .run(durable.changesetId,durable.contentHash).changes!==1)
++    return refuse('VICT_CONTROL_CONTENT_HASH_MISMATCH','The approved content compare-and-set did not hold.');
++  return {decision:durable,promoted};
++}
+-- 
+2.56.1
+

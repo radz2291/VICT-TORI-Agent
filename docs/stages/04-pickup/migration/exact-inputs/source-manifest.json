@@ -1,0 +1,72 @@
+[
+  {
+    "relative": "README.md",
+    "bytes": 2330,
+    "sha256": "33f0ae4b0e754a190bf6e2e97f55992fca37f2b0cb12217eec6cc0002873ca2a"
+  },
+  {
+    "relative": "windows-negative/windows-refusal-rollback.mjs",
+    "bytes": 10916,
+    "sha256": "2168746b51439268105d441f575e4fc224d23b176b9220c0252b9435f1bc11f9"
+  },
+  {
+    "relative": "windows-negative/exact-pins.json",
+    "bytes": 742,
+    "sha256": "d3b6bce03a6c8594708b85bf3787aebad4936940e3229c1d3549fc17d700ac40"
+  },
+  {
+    "relative": "windows-negative/preparation-receipt.json",
+    "bytes": 122,
+    "sha256": "7b66ab1c42ab099658def8366e10506294d892500cc9bc2942e25d259d16ccc5"
+  },
+  {
+    "relative": "windows-negative/README.md",
+    "bytes": 3912,
+    "sha256": "dcc2650044862a9dbf03c62602b3e5ec2bf00bd840975b9c53c34f4c2c27a187"
+  },
+  {
+    "relative": "retained-gate/integrated-input-gate.mjs",
+    "bytes": 3475,
+    "sha256": "2e8d14a4be7019f04596cc0e1d9425b5ea8a74dc9d43d88fcee40a273c542963"
+  },
+  {
+    "relative": "retained-gate/retained-gate.test.mjs",
+    "bytes": 825,
+    "sha256": "f87435d33d5aa6b35e07c1603c7af1912e6be6457ce67829af5ba2379d73dc96"
+  },
+  {
+    "relative": "stopped-fixture/donor.sha256",
+    "bytes": 668,
+    "sha256": "044719cd548ce5b0ac52185d7e360af0847337e73ca6e8794835239a7ad4568b"
+  },
+  {
+    "relative": "stopped-fixture/purpose-fixture.ts",
+    "bytes": 9405,
+    "sha256": "783afbe91f19ad43343bdbcd7334798f791a7a7af69c3fcfc0303c2a26097821"
+  },
+  {
+    "relative": "stopped-fixture/stopped-installer.mjs",
+    "bytes": 7856,
+    "sha256": "7471940312803ee649dcf0c4abed303a4a172e5ed39de5d43bee3ba7c80c8df2"
+  },
+  {
+    "relative": "stopped-fixture/stopped.test.mjs",
+    "bytes": 12039,
+    "sha256": "9b467794a8322be7091a1b0a72e613ff697b0ad60579b07968bc410002355c45"
+  },
+  {
+    "relative": "stopped-fixture/emit-native-fixture.mjs",
+    "bytes": 2015,
+    "sha256": "b3a919ff7c5e03d9c2462c326901dbec0d0a6131f093430ef74b65522e58cd16"
+  },
+  {
+    "relative": "retained-gate/install-evidence/target-manifest.json",
+    "bytes": 3623,
+    "sha256": "952fda91006118a07e1f247f231456ae2d56c0ccec46a0be47e7960d17c32e5b"
+  },
+  {
+    "relative": "retained-gate/install-evidence/app-build-receipt.json",
+    "bytes": 3698,
+    "sha256": "add31b5494024a178d609bc48861acc02e7f56cbd4b29419cffb6a645b3bc06b"
+  }
+]

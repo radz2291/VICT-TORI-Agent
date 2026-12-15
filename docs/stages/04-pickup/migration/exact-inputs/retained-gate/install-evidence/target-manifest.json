@@ -1,0 +1,82 @@
+{
+  "schema": "tori.private.target-qualification@1",
+  "appCommit": "61768fcb49afe139b66965b5b2a5948a5ce38960",
+  "appBuildReceiptSha256": "add31b5494024a178d609bc48861acc02e7f56cbd4b29419cffb6a645b3bc06b",
+  "lockSha256": "2eda000f5c8ccdbb2730ccb57c2b9bee1cf32d6136c14c4ddc2bc9f8ab3a68fa",
+  "frameworkReceiptSha256": "2b5d861e08249a4763099ab07af14248204378cca0f09e0952e6f766a2a871f0",
+  "kitPackageSetDigest": "sha256:f8a4fea838730f312ce680163979beee55dc84255ce8bc05d5c9118683b8b023",
+  "extension": {
+    "id": "tori.scene-review",
+    "version": "1.0.2",
+    "packageDigest": "sha256:e0e254e66f312e4ca71e6fb312523f04d522a4b113901992465f9c1cd90c3d8a",
+    "implementationDigest": "sha256:c7c484d048697c704374d57e6df2fa9de5adf9b576b762fde7dd7beb6ce8d749"
+  },
+  "target": {
+    "releaseVersion": "v1_08fa465c05c444541e1e7cd480fb58840270d4d90f5343d7985ae644bd1c3fc0",
+    "applicationVersion": "v1_5db2586dba3a5332a5fbf33270914ec130793a654249b76563fe5e11be9af5b5",
+    "nativeManifestSha256": "a251bc1b18d6219e2559c0328dd4b46246032d89c1a5f206173e6c586aaa896b",
+    "activationBinding": "ncasm1_b02ebd8a9d2d50ef6261131fabed38d2c7d8a691fcf7d67b28fb1aa9be48c07a",
+    "contributionLock": "sha256:ac1df9baace5546b069700e519676b2912a787081a82cd07c620d499770c465b",
+    "candidateDigest": "sha256:4e01f584399651721032e6a2604238766e42782aa98ffc7a778a419a454b5195",
+    "workflowCount": 6
+  },
+  "migrationBase": {
+    "syntheticReviewedPriorOnly": true,
+    "sourceKit": {
+      "commit": "d74957360bbae63a1b2586be11449060119b3003",
+      "version": "0.4.0-r0.alpha.9c8e164f",
+      "digest": "sha256:ea3c92d7e139fa74e48f0e2a738a619306a144923c5f6d296b0e329789eeef44"
+    },
+    "expected": {
+      "release": "v1_e629c0cb751c4ef83a8657a685b50b641c0000cc9cead32d839ca864013909ae",
+      "occurrence": 1
+    }
+  },
+  "nativeManifest": {
+    "schema": "vict.application-release@1",
+    "applicationId": "tori.stage01-native-conversation",
+    "applicationRevision": "1",
+    "applicationVersion": "v1_5db2586dba3a5332a5fbf33270914ec130793a654249b76563fe5e11be9af5b5",
+    "renderer": {
+      "id": "tori.headless-fixture",
+      "revision": "1"
+    },
+    "dataAdapter": {
+      "id": "tori.workspace.authoring-runtime",
+      "revision": "1"
+    },
+    "victCompatibility": "^0.1.0",
+    "activation": {
+      "kind": "references",
+      "references": [
+        {
+          "graphId": "tori.scene-review.answer.workflow",
+          "activationVersion": "v1_837386276b56ff6a1c13cbcbd4860052958a53f3342c6d9d69b078c429797a91"
+        },
+        {
+          "graphId": "tori.scene-review.artifact.observe.workflow",
+          "activationVersion": "v1_1401169e4bcb16b299a6367df10d0381b338795b4ceaab7f9ae45d7d04fe6f4b"
+        },
+        {
+          "graphId": "tori.scene-review.artifact.save.workflow",
+          "activationVersion": "v1_bc28f7fd757d6ee6bfadb4d91927cae9800ca29112f3e9c92a0f8dee4613dea8"
+        },
+        {
+          "graphId": "tori.scene-review.card.answer.workflow",
+          "activationVersion": "v1_f19dc571da5c58e43c69b8ae590b82d6f34c3c5b84adc1a11988d9729ac137f1"
+        },
+        {
+          "graphId": "tori.scene-review.card.offer.workflow",
+          "activationVersion": "v1_9d3d95aaa7b12df8728a5250c470b18fcddb83e4ad728631dcfb5d7a7860c2b9"
+        },
+        {
+          "graphId": "tori.scene-review.start.workflow",
+          "activationVersion": "v1_4b1619a4f2acc1ed7a359554a55c9549db38701f529fd40beba7761fde06c31d"
+        }
+      ],
+      "compositionVersion": "ncasm1_b02ebd8a9d2d50ef6261131fabed38d2c7d8a691fcf7d67b28fb1aa9be48c07a"
+    }
+  },
+  "writeOrApproval": false,
+  "selection": false
+}
