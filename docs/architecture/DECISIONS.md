@@ -30,3 +30,7 @@ Use cancellation-only execution by default, provide optional explicit budgets an
 ## S4-D01 · Native capability exposure and centralized governance (for review)
 
 15 December 2026 MYT: the proposed [revised Stage 04 specification](../stages/04-standard-agent-foundation.md) replaces the internal Builder delivery obligation under R0-D01. Keep Mastra native machinery, VICT declaration/admission/effect authority, and Tori owner-facing management. Every model-callable tool from any source must be centrally registered/eligible and governed; native skill discovery, MCP, Workspace and memory use the same boundary. Reuse the maintained opt-in Tori-alpha profile without changing the stable root or introducing dist overlays. Exact-version exposure audit and installed proof precede implementation claims; external extension authoring remains the supported development path. Pending owner review and current R0 handoff/authority.
+
+## S4-D02 · Readiness per capability (for review)
+
+15 December 2026 MYT. Track installed native behavior, VICT authority and ordinary owner outcomes separately throughout [Stage 04](../stages/04-standard-agent-foundation.md#continuous-framework-readiness). Repair missing reusable bindings upstream through the coordinated profile before product exposure. Use 04B1 as the common permission prerequisite. Governed skills do not depend on generic tool search. Preserve separate host, provider and live-account holds.
