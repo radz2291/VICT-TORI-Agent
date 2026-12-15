@@ -1,5 +1,7 @@
 # Stage 04 blocker report and handoff
 
+**Git pickup update:** The [source branches and install blockers](https://github.com/radz2291/VICT-TORI-Agent/blob/24689ba08eca239c67b855c3207f2602f4148ccb/docs/stages/04-source-pickup.md) and [Tori method, Tori skill, and VICT references](https://github.com/radz2291/VICT-TORI-Agent/blob/24689ba08eca239c67b855c3207f2602f4148ccb/docs/stages/04-method-and-references.md) are now available. This older branch remains report-only; use the source handoff branch for implementation and diagnostic source.
+
 **Status: on hold. Do not merge, deploy, or resume implementation without the owner's direction.**  
 **Recorded:** 15 December 2026 (MYT).  
 **Scope:** [Stage 04 specification v1.1](04-standard-agent-foundation.md) / [PR #18](https://github.com/radz2291/VICT-TORI-Agent/pull/18). This branch publishes the handoff only. It does not merge the spec or publish the implementation, test packages, or private evidence.
