@@ -1360,10 +1360,10 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         if(!await native.stillAuthorized())return;
         return this.readExtensionDocumentSnapshot(id,revision);
       },
-      async resolveBriefModel(subject:Readonly<{actorId:string;workspaceId:string}>){
-        if(closed||!ownerConfig||!options.extensions?.briefModelRouteSupported||
+      async resolveBriefModel(subject:Readonly<{actorId:string;workspaceId:string;authorizes:()=>Promise<boolean>}>){
+        if(closed||!ownerConfig||!options.extensions?.briefModelRouteSupported||typeof subject.authorizes!=='function'||
           subject.actorId!==actor.actorId||!selectedSessions.some(entry=>entry.workspaceId===subject.workspaceId)||
-          !await native.stillAuthorized())return;
+          !await native.stillAuthorized()||!await subject.authorizes())return;
         const revision=(await owner.settings.view()).revision;
         const configured=await ownerRoute(revision);
         const adapter=configured?.adapter;
@@ -1387,18 +1387,23 @@ async function openQualificationRuntime(options:RuntimeOptions,route:Route,switc
         if(!pinned)return;
         const modelPin=pinned.activation.profile.profile.modelProfile;
         async function assertCurrent(){
-          if(closed||!await native.stillAuthorized())throw Error('TORI_BRIEF_MODEL_UNAVAILABLE');
+          if(closed||!await native.stillAuthorized()||!await subject.authorizes())throw Error('TORI_BRIEF_MODEL_UNAVAILABLE');
           const latest=await ownerRoute(revision);
           if(!latest||latest.effective.endpoint!==effective.endpoint||latest.route.credentialRef!==route.credentialRef||
             latest.route.routeId!==route.routeId||latest.route.connectionRevision!==route.connectionRevision||
             latest.route.providerId!==route.providerId||latest.route.modelId!==route.modelId||
-            latest.route.providerConnectionId!==route.providerConnectionId)
+            latest.route.providerConnectionId!==route.providerConnectionId||
+            !await subject.authorizes()||closed||owner.readSettingsRevision()!==revision)
             throw Error('TORI_BRIEF_MODEL_UNAVAILABLE');
         }
         try{
           const credential=await product.credentials.get(route.credentialRef);
           if(credential===undefined)return;
-          const model=await adapter.prepare(route.modelId,credential,modelPin,effective.endpoint);
+          const model=await adapter.prepare(route.modelId,credential,modelPin,effective.endpoint,
+            adapter.authorization==='sign-in'?async()=>{
+              await assertCurrent();
+              return true;
+            }:undefined);
           if(!model||typeof model!=='object'||!('provider' in model)||model.provider!==route.providerId||
              !('modelId' in model)||model.modelId!==route.modelId)return;
           await assertCurrent();

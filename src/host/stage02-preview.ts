@@ -20,7 +20,7 @@ import {openStage02Environment,type Stage02Selection,type SelectedStage02Package
 import {openStage02ScheduleJournal} from './stage02-schedule-journal.ts';
 import {createStage02Dispatch} from './stage02-dispatch.ts';
 import {createStage02PreviewPorts} from './stage02-preview-ports.ts';
-import {stage03DevelopmentProvider} from './stage03-development-provider.ts';
+import {stage03DevelopmentGlm,stage03DevelopmentProvider} from './stage03-development-provider.ts';
 import {Stage02Error} from './stage02-http.ts';
 import {openWorkspaceExtensions} from './workspace-extensions.ts';
 import type {ExtensionActivation,TrustedWorkspaceExtension} from '../extensions/ui-contract.ts';
@@ -34,7 +34,7 @@ const digest=(path:string)=>'sha256:'+createHash('sha256').update(readFileSync(p
 const actor=(id:string,scopes:ActorScope[])=>authenticatedActorContext({actorId:id,scopes,createdAt:0,roles:[],status:'active'},id);
 type Workspace=Awaited<ReturnType<typeof openOwnerConfiguredNativeConversation>>;
 type ExtensionMount=NonNullable<Workspace['extensionNative']>;
-type BriefModelPort=Readonly<{resolveBriefModel?:(input:{actorId:string;workspaceId:string})=>Promise<SelectedStage02Model|undefined>}>;
+type BriefModelPort=Readonly<{resolveBriefModel?:(input:{actorId:string;workspaceId:string;authorizes:()=>Promise<boolean>})=>Promise<SelectedStage02Model|undefined>}>;
 const stagedOnly=new Error('STAGE02_PREVIEW_STAGED_NOT_SELECTED');
 
 /** Opt-in generated local preview, never opened on a serving owner workspace.
@@ -169,7 +169,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     return !!a&&s.releaseVersion===a.releaseVersion&&s.occurrence===a.occurrence;
   }
   const dispatch=createStage02Dispatch({
-    current:loadPort,now,journal,
+    current:loadPort,now,journal,policyEpoch:id=>environment.extensionEpoch(id),
     async canDispatch(scope){
       const selected=await readRelease();
       return !!selected&&selected.releaseVersion===scope.active.selection.releaseVersion&&
@@ -183,7 +183,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       if(scope!==workspaceId)throw new Stage02Error('DENIED');
       if(standard){
         const rows=(await environment.read()).activity;
-        return rows.filter(row=>row.at>=window.since&&row.at<=window.through&&row.status!=='uncertain').map(row=>({
+        return rows.filter(row=>row.at>window.since&&row.at<=window.through&&row.status!=='uncertain').map(row=>({
           workspaceId,kind:'run' as const,label:row.title,occurredAt:row.at,
           status:row.status==='paused'?'waiting' as const:row.status as 'completed'|'missed'|'failed',
         }));
@@ -192,9 +192,9 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       const sample=new Date(Date.parse(window.through)-60000).toISOString();
       return [{workspaceId,kind:'task',label:'Generated rehearsal note',status:'waiting',occurredAt:sample}];
     },
-    async summarize(scope,request:DailyBriefModelRequest,runId,signal){
+    async summarize(scope,request:DailyBriefModelRequest,runId,authorizes,signal){
       const ext=workspace?.extensionNative as (ExtensionMount&BriefModelPort)|undefined;
-      const model=await ext?.resolveBriefModel?.({actorId:ownerId,workspaceId:scope.active.workspaceId});
+      const model=await ext?.resolveBriefModel?.({actorId:ownerId,workspaceId:scope.active.workspaceId,authorizes});
       if(!model)throw new Stage02Error('UNAVAILABLE');
       return summarizeInStage02Model(model,request,runId,signal);
     },
@@ -229,6 +229,20 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       adapter.routeId===route.routeId&&adapter.providerId===route.providerId&&
       (adapter.normalizeEndpoint!==undefined||adapter.models.some(model=>model.id===route.modelId))):
       route.routeId===routeId&&route.providerId===OFFLINE_MODEL_PROVIDER&&route.modelId===OFFLINE_MODEL_ID;
+  // A route that can summarize a brief is not necessarily allowed to expose a
+  // workflow tool in chat. Qualify only the exact already-supported GLM route.
+  const supportsBriefChat:typeof supportsBrief=route=>{
+    if(!standard)return supportsBrief(route);
+    const pinned=stage03DevelopmentGlm;
+    if(route.routeId!==pinned.routeId||route.providerId!==pinned.providerId||route.modelId!==pinned.modelId)
+      return false;
+    return standard.adapters.some(adapter=>adapter.routeId===pinned.routeId&&adapter.providerId===pinned.providerId&&
+      adapter.models.some(model=>model.id===pinned.modelId)&&adapter.describeModel?.(pinned.modelId)?.nativeTools==='supported');
+  };
+  const briefChatEpoch=()=>{
+    const epoch=policyEpoch?.(DAILY_BRIEF.id);
+    return epoch===undefined?undefined:String(epoch);
+  };
   const offers=packages.map(p=>({id:p.id,version:p.snapshot.manifest.version,title:p.title,description:p.description,
     scheduleLabel:p.scheduleLabel,access:p.snapshot.manifest.grants}));
   const refs=(items:readonly {id:string;revision:string}[])=>items.map(({id,revision})=>({id,revision}));
@@ -269,14 +283,20 @@ export async function openStage02Coordinator(input:CoordinatorInput){
       briefModelRouteSupported:supportsBrief,
       ...(enabled.some(x=>x.id===DAILY_BRIEF.id)?{chatTool:{
         actionId:DAILY_BRIEF.actionId,description:'Run Daily Brief for the authorized workspace.',
-        modelRouteSupported:route=>!standard&&supportsBrief(route),
+        modelRouteSupported:supportsBriefChat,
+        admissionEpoch:briefChatEpoch,
         async eligible(subject){
           const current=await readRelease();
           return !!current&&subject.actorId===ownerId&&subject.workspaceId===workspaceId&&subject.profileId==='tori'&&
             subject.releaseVersion===current.releaseVersion&&subject.selectionRevision===current.occurrence&&
             installed.some(p=>p.id===DAILY_BRIEF.id)&&environment.extensionEnabled(DAILY_BRIEF.id);
         },
-        invoke:subject=>dispatch.run(DAILY_BRIEF.id,subject.actorId,'chat',subject.signal),
+        invoke(subject){
+          // Reject a stale admitted tool even if the owner disabled and
+          // re-enabled the same bound release while the provider was streaming.
+          if(subject.epoch===undefined||subject.epoch!==briefChatEpoch())throw new Stage02Error('DENIED');
+          return dispatch.run(DAILY_BRIEF.id,subject.actorId,'chat',subject.signal);
+        },
       }}:{}),
       capturePrepared(candidate){capture?.(candidate);},
       async authorizeSelection(candidate){

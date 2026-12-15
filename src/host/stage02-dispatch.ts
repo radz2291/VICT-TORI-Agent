@@ -30,7 +30,7 @@ const entries:readonly Entry[]=[
 ];
 type Source='settings'|'chat'|'schedule';
 type Scope=Readonly<{
-  active:Selected;entry:Entry;source:Source;actorId:string;tick?:NativeScheduleTick;signal?:AbortSignal;requestId:string;
+  active:Selected;entry:Entry;source:Source;actorId:string;policyEpoch:number|undefined;tick?:NativeScheduleTick;signal?:AbortSignal;requestId:string;
 }>;
 
 type Inputs=Readonly<{
@@ -40,8 +40,9 @@ type Inputs=Readonly<{
   current():Selected|undefined;
   // Trusted host policies: exact live grant + admitted actor/context, not from a DTO.
   canDispatch(scope:Scope):Promise<boolean>;
+  policyEpoch(extensionId:string):number|undefined;
   activity(workspaceId:string,window:ActivityWindow,signal?:AbortSignal):Promise<readonly DailyBriefActivity[]>;
-  summarize(scope:Scope,request:DailyBriefModelRequest,runId:string,signal?:AbortSignal):Promise<{text:string}>;
+  summarize(scope:Scope,request:DailyBriefModelRequest,runId:string,authorizes:()=>Promise<boolean>,signal?:AbortSignal):Promise<{text:string}>;
   recordActivity(workspaceId:string,row:Stage02Activity):void;
   // Re-read only the workspace's expected eligible occurrences.
   readWorkspaceOccurrences(scope:Scope):readonly ScheduledJobObservation[]|Promise<readonly ScheduledJobObservation[]>;
@@ -60,10 +61,12 @@ export function createStage02Dispatch(options:Inputs){
   const scoped=new AsyncLocalStorage<Scope>();
   const valid=new WeakSet<Scope>();
   let queued=false;
-  const matches=async(scope:Scope)=>{
+  const currentScope=(scope:Scope)=>{
     const mounted=options.current();
-    return !scope.signal?.aborted&&!!mounted&&sameMount(scope.active,mounted)&&valid.has(scope)&&await options.canDispatch(scope);
+    return !scope.signal?.aborted&&!!mounted&&sameMount(scope.active,mounted)&&valid.has(scope)&&
+      scope.policyEpoch===options.policyEpoch(scope.entry.id);
   };
+  const matches=async(scope:Scope)=>currentScope(scope)&&await options.canDispatch(scope)&&currentScope(scope);
   function sameInput(request:unknown,scope:Scope){
     if(!request||typeof request!=='object'||Array.isArray(request))return false;
     const input=request as Record<string,unknown>;
@@ -86,19 +89,21 @@ export function createStage02Dispatch(options:Inputs){
     return {actor:scope.actorId,permissions:[scope.entry.permission]};
   }
   const brief=createDailyBriefCapability({
-    async openAuthorizedScope({request,runId}){
+    async openAuthorizedScope({request,runId,signal:capabilitySignal}){
       const scope=scoped.getStore();
       if(!scope||scope.entry.id!==DAILY_BRIEF.id||!sameInput(request,scope)||!await matches(scope))return;
-      return {workspaceId:scope.active.workspaceId,now:options.now,assertCurrent:()=>matches(scope),
+      const authorizes=async(signal?:AbortSignal)=>!capabilitySignal?.aborted&&!signal?.aborted&&
+        await matches(scope)&&!capabilitySignal?.aborted&&!signal?.aborted;
+      return {workspaceId:scope.active.workspaceId,now:options.now,assertCurrent:()=>authorizes(),
         async readActivity(window,signal){
           signal?.throwIfAborted();
-          if(!await matches(scope))throw new Stage02Error('DENIED');
+          if(!await authorizes(signal))throw new Stage02Error('DENIED');
           return options.activity(scope.active.workspaceId,window,signal);
         },
         async summarize(request,signal){
           signal?.throwIfAborted();
-          if(!await matches(scope))throw new Stage02Error('DENIED');
-          return options.summarize(scope,request,runId,signal);
+          if(!await authorizes(signal))throw new Stage02Error('DENIED');
+          return options.summarize(scope,request,runId,()=>authorizes(signal),signal);
         },
       };
     },
@@ -139,11 +144,12 @@ export function createStage02Dispatch(options:Inputs){
   async function run(extensionId:string,actorId:string,source:'settings'|'chat',signal?:AbortSignal){
     const active=options.current(),entry=entries.find(x=>x.id===extensionId);
     if(!active||!entry)throw new Stage02Error('DENIED');
-    const scope:Scope={active,entry,actorId,source,signal,requestId:randomUUID()};
+    const scope:Scope={active,entry,actorId,source,policyEpoch:options.policyEpoch(entry.id),signal,requestId:randomUUID()};
     return enter(scope,async()=>{
       if(!await matches(scope))throw new Stage02Error('DENIED');
       const outcome=await active.host.dispatch({actionId:entry.actionId,generation:active.generation,input:{}},scope);
       if(!outcome.ok)throw new Stage02Error('UNAVAILABLE');
+      if(!await matches(scope))throw new Stage02Error('DENIED');
       observe(scope,outcome);
       return outcome;
     });
@@ -161,14 +167,14 @@ export function createStage02Dispatch(options:Inputs){
         const journalScope=scheduleScope(active,schedule);
         if(options.journal.policyAt(journalScope,schedule,tick.scheduledAt)!=='enabled'||
           options.journal.policyAt(journalScope,schedule,now.toISOString())!=='enabled')continue;
-        const scope:Scope={active,entry,actorId,source:'schedule',tick,requestId:randomUUID()};
+        const scope:Scope={active,entry,actorId,source:'schedule',policyEpoch:options.policyEpoch(entry.id),tick,requestId:randomUUID()};
         await enter(scope,async()=>{
           const runner=createNativeScheduleRunner({host:active.host,claimStore:options.journal.claimStore(journalScope),
             now:options.now,authorizeTick:async identity=>identity===scope&&await matches(scope)?
               {producer:schedule.producer,permissions:[schedule.permission],dispatchContext:scope}:undefined});
           const result=await runner.tick(tick,scope);
           options.journal.recordOutcome(journalScope,schedule,tick,result);
-          if(result.ok)observe(scope,result.result);
+          if(result.ok&&await matches(scope))observe(scope,result.result);
         });
       }
     }finally{queued=false;}
