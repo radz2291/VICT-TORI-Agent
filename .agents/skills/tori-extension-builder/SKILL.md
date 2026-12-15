@@ -46,7 +46,7 @@ From the repository root with the Node version in the active evidence:
 npm ci --ignore-scripts
 npm run verify:r0-packages
 npm run build
-node --disable-warning=ExperimentalWarning --test test/extensions/resolver.test.ts test/extensions/scheduled-job-check.test.mts
+node --disable-warning=ExperimentalWarning --test test/extensions/resolver.test.ts test/extensions/scheduled-job-check.test.mts extensions/daily-brief/test/daily-brief.test.ts
 npm run start:local -- <absolute-isolated-settings-file>
 ```
 

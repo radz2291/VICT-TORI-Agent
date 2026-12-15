@@ -1,10 +1,10 @@
-# Stage 02 local extension packages
+# Tori local extension packages
 
-The Stage 02 resolver is a **read-only intake boundary**, not a VICT runtime, installer, or authority. The trusted Tori host selects a local directory from an allowlisted package source, obtains the exact installed kit and implementation catalog, and calls `loadExtensionPackage` and `resolveExtensionCandidate` from `index.ts`. Never accept a package directory, registry or kit identity from chat/browser request content. Treat intake directories as immutable snapshots during loading; extension manifests and source are untrusted data. No code is loaded from these directories.
+The extension resolver is a **read-only intake boundary**, not a VICT runtime, installer, or authority. The trusted Tori host selects a local directory from an allowlisted package source, obtains the exact installed kit and implementation catalog, and calls `loadExtensionPackage` and `resolveExtensionCandidate` from `index.ts`. Never accept a package directory, registry or kit identity from chat/browser request content. Treat intake directories as immutable snapshots during loading; extension manifests and source are untrusted data. No code is loaded from these directories.
 
 ## Package format
 
-Use `extension.yaml` at the root and separate native VICT YAML module files:
+Use `extension.yaml` at the root and separate native VICT YAML module files. Match `vict` and `renderer` to the target Tori checkout’s locked application and UI renderer versions. The example uses the [active R0 pins](../../vendor/r0/manifest.json):
 
 ```yaml
 format: tori.extension@1
@@ -12,8 +12,8 @@ id: tori.daily-brief
 version: 1.0.0
 requires:
   extensionApi: "^1.0"
-  vict: "0.4.0-rc.1"
-  renderer: "0.4.0-rc.1"
+  vict: "0.4.0-r0.alpha.3ab4301a"
+  renderer: "0.4.0-r0.alpha.3ab4301a"
   extensions: {}
 configSchema: config.schema.json
 modules: [declaration/daily.yaml]
@@ -43,8 +43,10 @@ Optional `configSchema` is a local JSON file using the launch subset of JSON Sch
 3. Compile via the installed public VICT composite compiler and verify its checked source against the snapshot. `bindCompiledExtensionCandidate` binds the compiled application and release versions, lock and expected native occurrence into an approval target digest. It is never a release selection or approval. The trusted host still checks actual selection and grants at commit and dispatch, stages migrations separately, and must not infer authority from a digest.
 4. Per-file 2 MiB and per-package 32 MiB defaults are intake resource-exhaustion protections, not app/execution limits. A trusted host may configure these caps in `loadExtensionPackage`. Over-limit data gets a named refusal and no partial snapshot; successful reads keep exact bytes. No restriction is added to conversation content or job runs.
 
-Run focused tests after `npm ci`:
+Install and verify the active kit before running focused tests:
 
 ```sh
-node --disable-warning=ExperimentalWarning --test test/extensions/resolver.test.ts
+npm ci --ignore-scripts
+npm run verify:r0-packages
+node --disable-warning=ExperimentalWarning --test test/extensions/resolver.test.ts extensions/daily-brief/test/daily-brief.test.ts
 ```

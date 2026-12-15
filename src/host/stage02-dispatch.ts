@@ -1,3 +1,4 @@
+import type {NativeChatModelAdmission} from './native-fixture.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomUUID} from 'node:crypto';
 import {createNativeScheduleRunner,currentNativeScheduleTick,
@@ -30,7 +31,7 @@ const entries:readonly Entry[]=[
 ];
 type Source='settings'|'chat'|'schedule';
 type Scope=Readonly<{
-  active:Selected;entry:Entry;source:Source;actorId:string;policyEpoch:number|undefined;tick?:NativeScheduleTick;signal?:AbortSignal;requestId:string;
+  active:Selected;entry:Entry;source:Source;actorId:string;policyEpoch:number|undefined;tick?:NativeScheduleTick;signal?:AbortSignal;chatModel?:NativeChatModelAdmission;requestId:string;
 }>;
 
 type Inputs=Readonly<{
@@ -66,7 +67,8 @@ export function createStage02Dispatch(options:Inputs){
     return !scope.signal?.aborted&&!!mounted&&sameMount(scope.active,mounted)&&valid.has(scope)&&
       scope.policyEpoch===options.policyEpoch(scope.entry.id);
   };
-  const matches=async(scope:Scope)=>currentScope(scope)&&await options.canDispatch(scope)&&currentScope(scope);
+  const matches=async(scope:Scope)=>currentScope(scope)&&await options.canDispatch(scope)&&
+    (scope.source!=='chat'||!!scope.chatModel&&await scope.chatModel.authorizes())&&currentScope(scope);
   function sameInput(request:unknown,scope:Scope){
     if(!request||typeof request!=='object'||Array.isArray(request))return false;
     const input=request as Record<string,unknown>;
@@ -141,10 +143,10 @@ export function createStage02Dispatch(options:Inputs){
       }
     }
   }
-  async function run(extensionId:string,actorId:string,source:'settings'|'chat',signal?:AbortSignal){
+  async function run(extensionId:string,actorId:string,source:'settings'|'chat',signal?:AbortSignal,chatModel?:NativeChatModelAdmission){
     const active=options.current(),entry=entries.find(x=>x.id===extensionId);
     if(!active||!entry)throw new Stage02Error('DENIED');
-    const scope:Scope={active,entry,actorId,source,policyEpoch:options.policyEpoch(entry.id),signal,requestId:randomUUID()};
+    const scope:Scope={active,entry,actorId,source,policyEpoch:options.policyEpoch(entry.id),signal,chatModel,requestId:randomUUID()};
     return enter(scope,async()=>{
       if(!await matches(scope))throw new Stage02Error('DENIED');
       const outcome=await active.host.dispatch({actionId:entry.actionId,generation:active.generation,input:{}},scope);

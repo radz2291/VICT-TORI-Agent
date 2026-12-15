@@ -15,7 +15,7 @@ import {loadExtensionPackage,resolveExtensionCandidate,type RegisteredContributi
 import {openWorkspaceStore} from '../workspace/store.ts';
 import {createWorkspacePorts} from './workspace-projection.ts';
 import {startLocalWorkspaceServer} from './local-http.ts';
-import {openOwnerConfiguredNativeConversation,type NativeWorkspaceExtensions,type NativeWorkspaceExtensionCandidate} from './native-fixture.ts';
+import {openOwnerConfiguredNativeConversation,type NativeWorkspaceExtensions,type NativeWorkspaceExtensionCandidate,type NativeChatModelAdmission} from './native-fixture.ts';
 import {openStage02Environment,type Stage02Selection,type SelectedStage02Package} from './stage02-environment.ts';
 import {openStage02ScheduleJournal} from './stage02-schedule-journal.ts';
 import {createStage02Dispatch} from './stage02-dispatch.ts';
@@ -34,7 +34,7 @@ const digest=(path:string)=>'sha256:'+createHash('sha256').update(readFileSync(p
 const actor=(id:string,scopes:ActorScope[])=>authenticatedActorContext({actorId:id,scopes,createdAt:0,roles:[],status:'active'},id);
 type Workspace=Awaited<ReturnType<typeof openOwnerConfiguredNativeConversation>>;
 type ExtensionMount=NonNullable<Workspace['extensionNative']>;
-type BriefModelPort=Readonly<{resolveBriefModel?:(input:{actorId:string;workspaceId:string;authorizes:()=>Promise<boolean>})=>Promise<SelectedStage02Model|undefined>}>;
+type BriefModelPort=Readonly<{resolveBriefModel?:(input:{actorId:string;workspaceId:string;authorizes:()=>Promise<boolean>;chatModel?:NativeChatModelAdmission})=>Promise<SelectedStage02Model|undefined>}>;
 const stagedOnly=new Error('STAGE02_PREVIEW_STAGED_NOT_SELECTED');
 
 /** Opt-in generated local preview, never opened on a serving owner workspace.
@@ -194,7 +194,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
     },
     async summarize(scope,request:DailyBriefModelRequest,runId,authorizes,signal){
       const ext=workspace?.extensionNative as (ExtensionMount&BriefModelPort)|undefined;
-      const model=await ext?.resolveBriefModel?.({actorId:ownerId,workspaceId:scope.active.workspaceId,authorizes});
+      const model=await ext?.resolveBriefModel?.({actorId:ownerId,workspaceId:scope.active.workspaceId,authorizes,chatModel:scope.chatModel});
       if(!model)throw new Stage02Error('UNAVAILABLE');
       return summarizeInStage02Model(model,request,runId,signal);
     },
@@ -295,7 +295,7 @@ export async function openStage02Coordinator(input:CoordinatorInput){
           // Reject a stale admitted tool even if the owner disabled and
           // re-enabled the same bound release while the provider was streaming.
           if(subject.epoch===undefined||subject.epoch!==briefChatEpoch())throw new Stage02Error('DENIED');
-          return dispatch.run(DAILY_BRIEF.id,subject.actorId,'chat',subject.signal);
+          return dispatch.run(DAILY_BRIEF.id,subject.actorId,'chat',subject.signal,subject.chatModel);
         },
       }}:{}),
       capturePrepared(candidate){capture?.(candidate);},
