@@ -1,6 +1,6 @@
 # Tori's VICT Foundry stage gate
 
-This is the development method for **every Tori stage and product revision**, including Stage 01 corrections. It is separate from Stage 04, when Tori learns to run the Foundry instruments itself. It does not authorize a new stage, apply a release, or reopen the separate VICT App Map redesign.
+This is the external development method for **every Tori stage and product revision**, including corrections and the [revised Stage 04](../stages/04-standard-agent-foundation.md). The historical in-app Builder is deferred. It does not authorize a new stage, apply a release, or reopen the separate VICT App Map redesign.
 
 ## 1. Before writing feature code
 
@@ -43,6 +43,6 @@ These are entry and evidence checks for the existing roadmap, not new features o
 | --- | --- |
 | 02: Extensions | Install and describe one declared extension end to end. Verify exact lock, source-backed installed bindings and use of native release/selection before proving two profiles, two workflows and two schedules together. Trace a real scheduled occurrence and deny a duplicate or an ungranted/stale binding. |
 | 03: Interaction and workspace | Discover stock cards, panels and the task/run surface, or qualify the exact public extension seam. Trace one persisted question/answer or revisioned artifact from control to authorized state. Prove the replacement surface uses the same session and cannot access another workspace. |
-| 04: Self-evolution | Run the six pinned Foundry instruments against the actual Tori lane on one isolated change. Separate draft/check/evidence from approval and activation. Verify stale approval, denied self-approval, actual selected release and rollback. |
-| 05: Extensibility qualification | Each matrix row links its exact native/extension path, evidence and limits. Re-run an independent install and validate declared flows in both external directions without a parallel runner or extra grants. |
+| 04: Standard agent capability foundation | Complete the exact-version matrix, early provider corrections and dependency checks. Trace Scene Review with two agents and independently verify a fresh external contribution from ordinary Settings and agent assignment through declared native admission, actual invocation/receipt and revocation on the consolidated app. Record installed native, VICT and ordinary allowed and denied evidence for skills, MCP, Workspace/files, memory and providers. Use external Foundry/extension authoring; no in-app Builder. |
+| 05: Everyday AI product capabilities (proposed) | Trace each approved daily-use journey through the installed Stage 04 native foundations. Use relevant architectural qualification scenarios; no parallel runner or extra grants. |
 | 06: Product qualification | Reproduce the private install from exact packages on the target host. Walk owner setup and a resumed session in the current app, reconcile selected release/description with browser and receipts, and exercise export/restore on authorized isolated data. |

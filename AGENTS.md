@@ -8,10 +8,17 @@ During R0, use the exact active package receipt in vendor/r0/manifest.json. Keep
 
 Before writing feature code, record the [Foundry stage brief and first native proof](docs/architecture/FOUNDRY-STAGE-GATE.md). The same gate governs future stages and revisions, with independent verification before closure.
 
-## Current recovery direction · R0
+## R0 foundation and permanent recovery governance
 
-- Read [R0 — Foundation Consolidation](docs/stages/R0-foundation-consolidation.md) before any new feature or upstream integration work. Preserve Stages 00–03 and experimental Stage 04 evidence. The first task is read-only R01 reconciliation; owner review precedes source recovery and merging. The in-app self-development Builder is deferred from the standard product. External extension development still uses the repo-local Tori skill and VICT Foundry.
+- Read [R0 — Foundation Consolidation](docs/stages/R0-foundation-consolidation.md) before any new feature or upstream integration work. Preserve Stages 00–03 and experimental Stage 04 evidence. R01 was the historical first recovery task. Follow the latest R0 disposition in STATE.md and do not restart completed recovery work. The in-app self-development Builder is deferred from the standard product. External extension development still uses the repo-local Tori skill and VICT Foundry.
 - Follow the R0 source-before-packages, upstream-first, one coordinated release, cumulative verification and closure-before-progression rules. No permanent Tori-side VICT dist patches, missing-source package pins, blind merges, force pushes or stage advancement with an unresolved required upstream dependency. Do not change the owner workspace or deploy from this recovery plan.
+
+## Revised Stage 04 · standard agent capabilities (specification for review)
+
+- Read [Stage 04 — Standard Agent Capability Foundation](docs/stages/04-standard-agent-foundation.md). Once the current R0 handoff and implementation authority are confirmed, begin with 04A's exact installed Mastra–VICT exposure matrix and Foundry brief. Do not restart R0 or work on the archived internal Builder. All new model-callable tools, including native/skill/MCP/Workspace/memory helpers, must participate in one centrally governed catalog and the same VICT admission path.
+- Extend the maintained [Tori-alpha profile](https://github.com/radz2291/vict-02/tree/69fe05b84f03ceeb038df54e47dc30ebb43ecee2/profiles/tori-alpha) and coordinated package release path; preserve stable VICT root separation. Native public APIs before custom machinery. Do not promote latest upstream docs to installed proof, patch distributions or add a competing runtime. Follow the package and cumulative gates in the Stage 04 spec. This specification is not implementation, merge or activation authority.
+
+- Apply the Stage 04 readiness checks per capability. Complete provider corrections and dependency checks in 04A. Prove Scene Review per-agent control in 04B1. Skills can then proceed independently of 04B2 tool discovery. Verify missing framework bindings upstream and consume coordinated packages before claiming ordinary support.
 
 ## Architecture rules
 
@@ -20,7 +27,7 @@ Before writing feature code, record the [Foundry stage brief and first native pr
 - Keep workspace, identity, owner settings and product assembly in Tori. Keep extension-specific work behind declared contracts. Conversation is the first replaceable surface. A surface sends typed intents and reads authorized projections.
 - Use the pinned VICT Foundry paths to author, inspect, test and evolve the app. Demonstrate stock VICT composition before adding a specialist component. Keep the application declaration readable and use typed adapters at supported boundaries.
 - Make necessary framework changes in [VICT](https://github.com/radz2291/vict-02). Record the exact VICT source commit, package names and versions, archive integrity, tool pins and installed Tori proof in stage evidence. Route missing authority or composition behavior through those upstream contracts.
-- Preserve actor and workspace isolation, exact run bindings and owner control. A builder can prepare a candidate. Activation requires the separately authorized VICT decision for the exact release and selection occurrence.
+- Preserve actor and workspace isolation, exact run bindings and owner control. External development agents can prepare reviewed source/package candidates; standard Tori does not author its own executable code. Activation requires the separately authorized VICT decision for the exact release and selection occurrence.
 - Avoid arbitrary hardcoded limits across Tori and its dependencies. Use VICT's `until-completion-or-cancel` policy for ordinary agent turns and make operational budgets explicit. Preserve accepted inputs, outputs, history and artifacts in full. Apply justified provider, infrastructure, security and owner limits at their actual boundary, using streaming, paging, chunking or visible refusal where applicable. [Limits and data integrity](docs/architecture/MASTER-SPEC.md#limits-and-data-integrity)
 
 - Audit inherited and new bounds. Do not invent arbitrary caps or silently truncate content. Use VICT until-completion-or-cancel unless the owner chose an operational budget; preserve explicit security and infrastructure protections. See D11.
